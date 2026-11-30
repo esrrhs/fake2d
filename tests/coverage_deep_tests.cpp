@@ -977,6 +977,139 @@ static void sprite_batch_primitives(Renderer &renderer) {
     end();
     for(auto pt:std::vector<Vec2>{{12,91},{12,96},{96,96},{80,48}}){auto c=pixel(int(pt.x),int(pt.y));EXPECT_TRUE((c.r>.99f&&c.g>.99f&&c.b>.99f) && (++checks, true));}
     black(96,91);black(80,43);black(80,52);
+    begin();
+    const Color red{1,0,0,1}, blue{0,0,1,1}, green{0,1,0,1}, clear{0,0,0,0};
+    batch.DrawRoundedQuad({4,4,0,10},4,red);
+    batch.DrawRoundedQuad({4,4,10,10},4,clear);
+    batch.DrawRoundedGradientQuad({4,4,-1,10},4,red,blue,true);
+    batch.DrawRoundedGradientQuad({4,4,10,10},4,clear,clear,false);
+    batch.DrawRoundedFrame({4,4,10,0},4,2,red);
+    batch.DrawRoundedFrame({4,4,10,10},4,0,red);
+    batch.DrawDropShadow({4,4,10,10},4,2,4,0);
+    batch.DrawCircleFilled({20,20},0,8,red);
+    batch.DrawCircleFilled({20,20},8,8,clear);
+    batch.DrawLineThick({0,0},{10,10},0,red);
+    batch.DrawLineThick({0,0},{10,10},2,clear);
+    batch.DrawLineThick({5,5},{5,5},2,red);
+    batch.DrawRoundedQuad({8,8,20,20},0,red);
+    batch.DrawRoundedGradientQuad({36,8,20,20},0.2f,red,blue,false);
+    batch.DrawRoundedGradientQuad({64,8,20,20},0.2f,red,blue,true);
+    batch.DrawRoundedFrame({92,8,20,20},0,2,blue);
+    batch.DrawRoundedQuad({8,40,28,28},8,red);
+    batch.DrawRoundedGradientQuad({44,40,28,28},8,red,blue,false);
+    batch.DrawRoundedGradientQuad({80,40,28,28},8,red,blue,true);
+    batch.DrawRoundedFrame({8,76,28,28},8,3,green);
+    batch.DrawDropShadow({48,76,24,20},6,3,4,0.6f);
+    batch.DrawCircleFilled({110,20},8,3,{1,1,0,1});
+    batch.DrawCircleFilled({110,52},10,16,{0,1,1,1});
+    batch.DrawLineThick({80,90},{120,110},4,{1,1,1,1});
+    end();
+    auto sharp=pixel(18,18);EXPECT_TRUE((sharp.r>.99f&&sharp.g<.01f&&sharp.b<.01f) && (++checks, true));
+    auto fill=pixel(22,54);EXPECT_TRUE((fill.r>.5f) && (++checks, true));
+    auto circ=pixel(110,52);EXPECT_TRUE((circ.g>.5f&&circ.b>.5f) && (++checks, true));
+    renderer.GetRenderTargets().Destroy(target);EXPECT_TRUE((!renderer.GetRenderTargets().Get(target)) && (++checks, true));
+}
+
+static void chrome_canvas_and_padding_contracts(Renderer &renderer) {
+    Camera2D camera; camera.SetViewport(256,256);
+    Input input; UISystem ui; ui.Bind(&input,&camera,&renderer);
+    const int target=renderer.GetRenderTargets().Create(256,256);
+    EXPECT_TRUE((target>0) && (++checks, true));
+    auto frame=[&](auto body){
+        input.InjectFrame({-100,-100},{},{});
+        ui.NewFrame();
+        renderer.BeginFrame(0,0,0,1);
+        EXPECT_TRUE((renderer.BeginRenderTarget(target)) && (++checks, true));
+        renderer.ClearActiveTarget({0,0,0,1});
+        body();
+        renderer.EndRenderTarget();
+        renderer.EndFrame();
+    };
+    const Color red{1,0,0,1}, blue{0,0,1,1}, brd{1,1,0,1};
+    frame([&]{
+        ui.DrawRoundedQuadAt({0,0,0,10},4,red,brd,1);
+        ui.DrawRoundedGradientAt({0,0,10,0},4,red,blue,true);
+        ui.DrawRoundedFrameAt({0,0,10,10},4,0,brd);
+        ui.DrawDropShadowAt({0,0,10,10},4,2,4,0);
+        ui.DrawQuadAt({0,0,0,10},red);
+        ui.DrawRoundedQuadAt({8,8,40,40},8,red,brd,2);
+        ui.DrawRoundedGradientAt({56,8,40,40},8,red,blue,false);
+        ui.DrawRoundedGradientAt({104,8,40,40},8,red,blue,true);
+        ui.DrawRoundedFrameAt({8,56,40,40},8,2,brd);
+        ui.DrawDropShadowAt({56,56,40,40},8,4,8,0.5f);
+        ui.DrawFrameAt({8,104,20,20},brd,2);
+    });
+    frame([&]{
+        ui.NextPad(5,6,7,8);
+        ui.RootBegin(10,20,UISize::Fixed(200),UISize::Fixed(120),40.0f,true);
+        ui.NextSize(UISize::Grow(),UISize::Grow());
+        ui.VStackBegin();
+        ui.RememberBox("inset");
+        ui.StackEnd();
+        ui.RootEnd();
+        const Rect inset=ui.NamedRect("inset");
+        EXPECT_TRUE((inset.x==15&&inset.y==26&&inset.width==188&&inset.height==106) && (++checks, true));
+        ui.NextPad(2,3,4,5);
+        ui.RootAnchorBegin("left","top",UISize::Fixed(80),UISize::Fixed(60),10,10,40.0f,true,true);
+        ui.NextSize(UISize::Grow(),UISize::Grow());
+        ui.VStackBegin();
+        ui.RememberBox("anchored");
+        ui.StackEnd();
+        ui.RootEnd();
+        const Rect ar=ui.NamedRect("anchored");
+        EXPECT_TRUE((ar.x==12&&ar.y==13&&ar.width==74&&ar.height==52) && (++checks, true));
+    });
+    frame([&]{
+        ui.RootBegin(0,0,UISize::Fixed(256),UISize::Fixed(256),0,true);
+        ui.NextSize(UISize::Fixed(200),UISize::Fixed(120));
+        ui.NextBg({0.15f,0.18f,0.28f,1},10);
+        ui.NextGradient({0.25f,0.1f,0.1f,1},{0.1f,0.1f,0.3f,1},true);
+        ui.NextBorder({1,1,1,0.8f},2);
+        ui.NextRadius(10);
+        ui.NextShadow(4,8,0.45f);
+        ui.NextFontFace(0);
+        ui.NextTextAlign(1);
+        ui.NextInnerHighlight({1,1,1,0.45f});
+        ui.NextInnerFrame({1,0.85f,0.4f,0.9f},3,1);
+        ui.NextCornerOrnaments({1,0.85f,0.4f,1},14);
+        ui.NextLeftAccent({0.2f,0.7f,1,1},3);
+        ui.CardBegin();
+        ui.Text("Chrome");
+        ui.CardEnd();
+        ui.NextPad(8,4,8,4);
+        ui.NextFontFace(0);
+        ui.NextTextAlign(2);
+        ui.Button("styled","OK");
+        ui.RootEnd();
+    });
+    frame([&]{
+        ui.RootBegin(0,0,UISize::Fixed(256),UISize::Fixed(256),0,true);
+        ui.NextSize(UISize::Fixed(220),UISize::Fixed(180));
+        ui.CanvasBegin(UISize::Fixed(220),UISize::Fixed(180),0);
+        ui.DrawQuadAt({8,8,24,24},red);
+        ui.DrawFrameAt({40,8,24,24},brd,2);
+        ui.DrawRoundedQuadAt({8,40,40,40},8,red,brd,2);
+        ui.DrawRoundedGradientAt({56,40,40,40},8,red,blue,true);
+        ui.DrawRoundedFrameAt({104,40,40,40},8,2,brd);
+        ui.DrawDropShadowAt({8,90,40,30},6,3,6,0.5f);
+        ui.DrawTextPx(60,96,"Hi",16,{1,1,1,1},0,0);
+        ui.DrawWrappedTextPx(60,120,80,"wrap text here",14,{1,1,1,1},0);
+        ui.CanvasEnd();
+        ui.RootEnd();
+    });
+    {
+        UISystem bare;
+        bare.DrawRoundedQuadAt({8,8,10,10},4,red,brd,1);
+        bare.DrawRoundedGradientAt({8,8,10,10},4,red,blue,true);
+        bare.DrawRoundedFrameAt({8,8,10,10},4,1,brd);
+        bare.DrawDropShadowAt({8,8,10,10},4,2,4,0.5f);
+        bare.NextFontFace(-1);
+        bare.NextTextAlign(9);
+        bare.NextInnerHighlight(red);
+        bare.NextInnerFrame(brd,-1,-1);
+        bare.NextCornerOrnaments(brd,1);
+        bare.NextLeftAccent(blue,-2);
+    }
     renderer.GetRenderTargets().Destroy(target);EXPECT_TRUE((!renderer.GetRenderTargets().Get(target)) && (++checks, true));
 }
 
@@ -1092,6 +1225,7 @@ protected:
 };
 TEST_F(DeepGraphics, SharedWhiteContext) { shared_white_context_regression(context->renderer); }
 TEST_F(DeepGraphics, SpritePrimitives) { sprite_batch_primitives(context->renderer); }
+TEST_F(DeepGraphics, ChromeCanvasAndPadding) { chrome_canvas_and_padding_contracts(context->renderer); }
 TEST_F(DeepGraphics, SpriteMeshCapacity) { sprite_mesh_capacity_regression(context->renderer); }
 TEST_F(DeepGraphics, Shaders) { shader_tests(); }
 TEST_F(DeepGraphics, ResourceAtlas) { resource_atlas_contracts(*deep_files->files); }
