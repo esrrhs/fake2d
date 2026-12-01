@@ -520,6 +520,16 @@ void Renderer::DrawSpriteRotated(const Texture2D &texture, const Rect &src, cons
     batch_.DrawSpriteRotated(texture, src, dst, angle_rad, origin, tint);
 }
 
+void Renderer::DrawSpriteStack(const Texture2D &atlas, const Rect *srcs, int count,
+                               const SpriteStackParams &params) {
+    batch_.DrawSpriteStack(atlas, srcs, count, params);
+}
+
+void Renderer::DrawSpriteStack(const Texture2D *const *slices, int count,
+                               const SpriteStackParams &params) {
+    batch_.DrawSpriteStack(slices, count, params);
+}
+
 void Renderer::DrawNineSlice(const Texture2D &texture, const Rect &src, const Rect &dst,
                              float corner_x, float corner_y, const Color &tint) {
     batch_.DrawNineSlice(texture, src, dst, corner_x, corner_y, tint);

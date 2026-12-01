@@ -127,6 +127,9 @@ function says otherwise.
 | `sprite_draw_rotated_tinted(handle, sx, sy, sw, sh, dx, dy, dw, dh, angle_rad, ox, oy, r, g, b, a)` | Rotated region with a tint — the combination a tumbling wooden block or a tinted debris sprite needs. |
 | `sprite_draw_flip(handle, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y)` | Region mirrored horizontally/vertically (pass `1`/`0`). Mirroring only swaps UVs — one right-facing asset covers both walk directions without breaking the batch. |
 | `sprite_draw_flip_tinted(handle, ..., flip_x, flip_y, r, g, b, a)` | Mirrored region plus a tint: palette-swapped enemies and white hit flashes from one sheet. |
+| `sprite_draw_stack(handle, sx, sy, sw, sh, count, stride_x, stride_y, x, y, w, h, yaw, tilt, spacing)` | Sprite stacking: draw `count` slices from a strip or grid in one atlas (`stride_*` is the pixel step to the next slice). `position` `(x, y)` is the centre of layer 0; `yaw` rotates every slice; `tilt` lifts later slices up the screen by `spacing * sin(tilt)` (spacing is in source pixels and scales with `w`). `tilt = 0` is a flat top-down view. |
+| `sprite_draw_stack_tinted(..., yaw, tilt, spacing, r, g, b, a)` | The same stack with a tint applied to every slice. |
+
 
 Draw calls are batched into one vertex stream; texture switches flush the
 batch, so grouping draws by texture keeps draw calls low.

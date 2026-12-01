@@ -1226,4 +1226,59 @@ void SpriteBatch::FlushLines() {
     current_lines_ = 0;
 }
 
+
+Vec2 SpriteStackLayerOffset(int index, float spacing, float tilt_rad) {
+    if (index <= 0) {
+        return {0.0f, 0.0f};
+    }
+    const float lift = static_cast<float>(index) * spacing * std::sin(tilt_rad);
+    return {0.0f, -lift};
+}
+
+namespace {
+constexpr int kMaxSpriteStackLayers = 256;
+
+void DrawOneStackLayer(SpriteBatch &batch, const Texture2D &texture, const Rect &src,
+                       const SpriteStackParams &p, int index) {
+    if (!texture.IsValid() || src.width <= 0.0f || src.height <= 0.0f) {
+        return;
+    }
+    const float dw = p.width > 0.0f ? p.width : src.width;
+    const float dh = p.height > 0.0f ? p.height : src.height;
+    const float scale = dw / src.width;
+    const Vec2 off = SpriteStackLayerOffset(index, p.spacing * scale, p.tilt_rad);
+    const Vec2 origin{dw * 0.5f, dh * 0.5f};
+    const Rect dst{p.position.x - origin.x + off.x, p.position.y - origin.y + off.y, dw, dh};
+    batch.DrawSpriteRotated(texture, src, dst, p.yaw_rad, origin, p.tint);
+}
+} // namespace
+
+void SpriteBatch::DrawSpriteStack(const Texture2D &atlas, const Rect *srcs, int count,
+                                  const SpriteStackParams &params) {
+    if (!atlas.IsValid() || srcs == nullptr || count <= 0 || params.tint.a <= 0.0f) {
+        return;
+    }
+    const int n = count < kMaxSpriteStackLayers ? count : kMaxSpriteStackLayers;
+    for (int i = 0; i < n; ++i) {
+        DrawOneStackLayer(*this, atlas, srcs[i], params, i);
+    }
+}
+
+void SpriteBatch::DrawSpriteStack(const Texture2D *const *slices, int count,
+                                  const SpriteStackParams &params) {
+    if (slices == nullptr || count <= 0 || params.tint.a <= 0.0f) {
+        return;
+    }
+    const int n = count < kMaxSpriteStackLayers ? count : kMaxSpriteStackLayers;
+    for (int i = 0; i < n; ++i) {
+        const Texture2D *tex = slices[i];
+        if (tex == nullptr) {
+            continue;
+        }
+        const Rect src{0.0f, 0.0f, static_cast<float>(tex->Width()),
+                       static_cast<float>(tex->Height())};
+        DrawOneStackLayer(*this, *tex, src, params, i);
+    }
+}
+
 } // namespace fake2d

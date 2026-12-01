@@ -90,11 +90,11 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 
 ## 🎮 Runnable Demos Matrix
 
-Fake2D comes with 35 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, spatial audio, immediate UI, and graphical post-processing:
+Fake2D comes with 36 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, sprite stacking, spatial audio, immediate UI, and graphical post-processing:
 
 | Demo Flag | Topic | Key Highlighted Features |
 |---|---|---|
-| `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 35 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
+| `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 36 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
 | `--breakout-demo` | **Breakout** | Ball physics reflections, brick destruction, particle debris, HUD text, and procedural audio chirps |
 | `--mario-demo` | **Super Mario Bros 1-1** | Faithful SMB 1-1 recreation; small/big Mario forms, Goomba patrols & squashing, ? blocks, brick shatter particles, flag pole sequence, attract AI |
 | `--angry-birds-demo` | **Angry Birds Sandbox** | Slingshot impulse launch, stacked towers that sleep and wake, contact-driven pig pops, camera follow, synthesized SFX |
@@ -110,6 +110,7 @@ Fake2D comes with 35 rich, self-contained demos plus an in-engine launcher for p
 | `--slope-demo` | **Slopes & Terrain** | Tiled slope calculation (`map_slope_dir` / `map_ground_y`), smooth angle traversal and live ground overlays |
 | `--path-demo` | **Maze Chase: Flow Field + A\*** | Generated maze; chasers share one cost-to-go flow field, player autopilot keeps A* with live polyline path drawing |
 | `--tile-demo` | **Animated Tiles** | Tiled tileset animations driven by a single engine clock; rippling pond water and torch flames |
+| `--stack-demo` | **Sprite Stacking** | A 2.5D car made of 18 layered slice images; yaw and camera tilt only change per-layer angle and screen offset — no 3D mesh |
 | `--fog-demo` | **Fog of War** | Procedural world; multiply blend mask, cumulative exploration reveal, clickable minimap, and `rt_sample` probes |
 | `--light-demo` | **2D Lighting & Projected Shadows** | Moving light sources with hard projected shadows: a carried lantern, a flickering torch, an orbiting orb, a shadowless fill, sliding crates and a physics-simulated crate that drag their shadows; 24 lights burst on one keypress, whole pass in 4 draw calls |
 | `--skeleton-mesh-demo` | **Soft-skinned Mesh** | A weighted flag: tip verts follow a bone, the root edge soft-binds across two bones, and a deform timeline adds a flutter without a second tooling chain |

@@ -919,6 +919,17 @@ static void binding_tests(Fixtures &f){
     fakelua::CompileConfig cc;cc.debug_mode=false;fakelua::DisableAllJit(cc);cc.disable_jit[fakelua::JIT_INTERP]=false;
     fakelua::CompileFile(st,"tests/coverage_deep_bindings.lua",cc);
     int result=0;fakelua::Call(st,fakelua::JIT_INTERP,"deep_contract",result,f.dir.string(),mapfile);EXPECT_TRUE((result==321) && (++checks, true));
+    {
+        std::string ppm="P6\n8 16\n255\n";
+        for(int i=0;i<64;++i){ppm+=char(255);ppm+=char(0);ppm+=char(0);}
+        for(int i=0;i<64;++i){ppm+=char(0);ppm+=char(255);ppm+=char(0);}
+        f.write("stack.ppm",ppm);
+        f.write("resource-sheet.ppm",std::string("P6\n2 2\n255\n")+std::string(12,char(255)));
+    }
+    engine.GetRenderer().BeginFrame(0,0,0,1);
+    result=0;fakelua::Call(st,fakelua::JIT_INTERP,"stack_contract",result,f.dir.string());
+    engine.GetRenderer().EndFrame();
+    EXPECT_TRUE((result==18) && (++checks, true));
     for(const auto &invalid:std::vector<std::string>{std::string(1,char(0xff)),std::string(1,char(0xc2)),std::string("\xe4\xb8",2),std::string("\xc2x",2)}){result=0;fakelua::Call(st,fakelua::JIT_INTERP,"deep_bad_glyph",result,invalid);EXPECT_TRUE((result==1) && (++checks, true));}
     EXPECT_TRUE((engine.GetSaves().GetString("cross-language","")=="verified"&&engine.GetEntities().Count()==0) && (++checks, true));
     EXPECT_TRUE((engine.GetAnimations().FrameIndex(999999)==-1) && (++checks, true)); // stale handle remains harmless
@@ -945,6 +956,110 @@ static void binding_tests(Fixtures &f){
 
 }
 #endif
+
+static void sprite_stack_contracts(Renderer &renderer) {
+    const float kPi = 3.14159265f;
+    const Vec2 z0 = SpriteStackLayerOffset(0, 4.0f, kPi * 0.5f);
+    EXPECT_TRUE((z0.x==0&&z0.y==0) && (++checks, true));
+    const Vec2 neg = SpriteStackLayerOffset(-3, 4.0f, kPi * 0.5f);
+    EXPECT_TRUE((neg.x==0&&neg.y==0) && (++checks, true));
+    const Vec2 flat = SpriteStackLayerOffset(5, 4.0f, 0.0f);
+    EXPECT_TRUE((flat.x==0&&flat.y==0) && (++checks, true));
+    const Vec2 side = SpriteStackLayerOffset(4, 3.0f, kPi * 0.5f);
+    EXPECT_TRUE((side.x==0&&std::abs(side.y + 12.0f)<1e-4f) && (++checks, true));
+    const Vec2 mid = SpriteStackLayerOffset(2, 10.0f, kPi / 6.0f);
+    EXPECT_TRUE((mid.x==0&&std::abs(mid.y + 10.0f)<1e-3f) && (++checks, true));
+    const Vec2 down = SpriteStackLayerOffset(1, 8.0f, -kPi * 0.5f);
+    EXPECT_TRUE((down.x==0&&std::abs(down.y - 8.0f)<1e-4f) && (++checks, true));
+
+    // Two 8x8 slices in one atlas: red then green, stacked vertically.
+    std::vector<std::uint8_t> pixels(8 * 16 * 4, 0);
+    for (int i = 0; i < 8 * 8; ++i) {
+        pixels[static_cast<std::size_t>(i) * 4 + 0] = 255;
+        pixels[static_cast<std::size_t>(i) * 4 + 3] = 255;
+        const int g = 8 * 8 + i;
+        pixels[static_cast<std::size_t>(g) * 4 + 1] = 255;
+        pixels[static_cast<std::size_t>(g) * 4 + 3] = 255;
+    }
+    Texture2D atlas;
+    EXPECT_TRUE((atlas.Create(8, 16, pixels.data(), 4, TextureFilter::Nearest)) && (++checks, true));
+    Texture2D slice0, slice1;
+    EXPECT_TRUE((slice0.Create(8, 8, pixels.data(), 4, TextureFilter::Nearest)) && (++checks, true));
+    EXPECT_TRUE((slice1.Create(8, 8, pixels.data() + 8 * 8 * 4, 4, TextureFilter::Nearest)) && (++checks, true));
+    const Texture2D *slices[2] = {&slice0, &slice1};
+    const Rect srcs[2] = {{0, 0, 8, 8}, {0, 8, 8, 8}};
+
+    const int target = renderer.GetRenderTargets().Create(64, 64);
+    EXPECT_TRUE((target>0) && (++checks, true));
+    auto begin=[&]{
+        renderer.BeginFrame(0,0,0,1);
+        EXPECT_TRUE((renderer.BeginRenderTarget(target)) && (++checks, true));
+        renderer.ClearActiveTarget({0,0,0,1});
+    };
+    auto end=[&]{renderer.EndRenderTarget();renderer.EndFrame();};
+    Color px{};
+    auto *rt = renderer.GetRenderTargets().Get(target);
+    auto read=[&](int x,int y){
+        EXPECT_TRUE((rt->ReadPixel(x,y,px)) && (++checks, true));
+        return px;
+    };
+
+    auto &batch = renderer.GetSpriteBatch();
+    SpriteStackParams p;
+    p.position = {32, 40};
+    p.width = 8;
+    p.height = 8;
+    p.yaw_rad = 0;
+    p.tilt_rad = kPi * 0.5f;
+    p.spacing = 8; // 8 source px * scale 1 = 8 dst px lift
+    begin();
+    batch.DrawSpriteStack(atlas, srcs, 2, p);
+    end();
+    auto base = read(32, 40); // centre of layer 0
+    EXPECT_TRUE((base.r>.5f&&base.g<.2f) && (++checks, true));
+    auto top = read(32, 40 - 8); // layer 1 lifted 8px up
+    EXPECT_TRUE((top.g>.5f&&top.r<.2f) && (++checks, true));
+
+    // Pointer overload, default dest size, plus Renderer wrappers.
+    p.spacing = 4;
+    p.width = 0;
+    p.height = 0;
+    begin();
+    renderer.DrawSpriteStack(slices, 2, p);
+    end();
+    auto top2 = read(32, 40 - 4);
+    EXPECT_TRUE((top2.g>.5f) && (++checks, true));
+
+    // Early returns and skipped empty src / null slice / zero alpha / bad args.
+    Texture2D dead;
+    SpriteStackParams skip = p;
+    skip.tint.a = 0;
+    const Texture2D *mixed[3] = {&slice0, nullptr, &slice1};
+    const Rect empty_src[2] = {{0,0,0,8}, {0,8,8,8}};
+    begin();
+    batch.DrawSpriteStack(atlas, nullptr, 2, p);
+    batch.DrawSpriteStack(atlas, srcs, 0, p);
+    batch.DrawSpriteStack(atlas, srcs, -1, p);
+    batch.DrawSpriteStack(dead, srcs, 2, p);
+    batch.DrawSpriteStack(atlas, srcs, 2, skip);
+    batch.DrawSpriteStack(atlas, empty_src, 2, p);
+    batch.DrawSpriteStack(static_cast<const Texture2D *const *>(nullptr), 2, p);
+    batch.DrawSpriteStack(mixed, 3, p);
+    const Texture2D *with_dead[2] = {&dead, &slice1};
+    batch.DrawSpriteStack(with_dead, 2, p);
+    std::vector<Rect> many(257, srcs[0]);
+    batch.DrawSpriteStack(atlas, many.data(), 257, p);
+    // count>256: cap both overloads without reading off a short array
+    std::vector<const Texture2D *> slice_many(257, &slice0);
+    batch.DrawSpriteStack(slice_many.data(), 257, p);
+    renderer.DrawSpriteStack(atlas, srcs, 2, skip);
+    renderer.DrawSpriteStack(static_cast<const Texture2D *const *>(nullptr), 2, p);
+    end();
+
+    renderer.GetRenderTargets().Destroy(target);
+    EXPECT_TRUE((!renderer.GetRenderTargets().Get(target)) && (++checks, true));
+}
+
 static void sprite_batch_primitives(Renderer &renderer) {
     auto &batch=renderer.GetSpriteBatch();
     const int target=renderer.GetRenderTargets().Create(128,128);
@@ -1225,6 +1340,7 @@ protected:
 };
 TEST_F(DeepGraphics, SharedWhiteContext) { shared_white_context_regression(context->renderer); }
 TEST_F(DeepGraphics, SpritePrimitives) { sprite_batch_primitives(context->renderer); }
+TEST_F(DeepGraphics, SpriteStack) { sprite_stack_contracts(context->renderer); }
 TEST_F(DeepGraphics, ChromeCanvasAndPadding) { chrome_canvas_and_padding_contracts(context->renderer); }
 TEST_F(DeepGraphics, SpriteMeshCapacity) { sprite_mesh_capacity_regression(context->renderer); }
 TEST_F(DeepGraphics, Shaders) { shader_tests(); }

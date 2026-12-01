@@ -187,3 +187,19 @@ function deep_bad_glyph(text)
     deep_expect(not font_has_glyph(text), "unsupported or malformed first codepoint")
     return 1
 end
+
+function stack_contract(dir)
+    sprite_draw_stack(0, 0, 0, 8, 8, 2, 0, 8, 16, 16, 8, 8, 0, 1, 1)
+    sprite_draw_stack_tinted(0, 0, 0, 8, 8, 2, 0, 8, 16, 16, 8, 8, 0, 1, 1, 1, 1, 1, 1)
+    -- A 2-slice PPM strip (red then green).
+    local path = dir .. "/stack.ppm"
+    local h = sprite_load(path)
+    deep_expect(h ~= 0, "stack strip loaded")
+    sprite_draw_stack(h, 0, 0, 8, 8, 2, 0, 8, 24, 24, 8, 8, 0, 1.570796, 8)
+    sprite_draw_stack_tinted(h, 0, 0, 8, 8, 2, 0, 8, 40, 24, 8, 8, 0.2, 0.8, 4, 1, 1, 1, 1)
+    sprite_draw_stack(h, 0, 0, 8, 8, 0, 0, 8, 16, 16, 8, 8, 0, 1, 1)
+    sprite_draw_stack(h, 0, 0, 8, 8, 300, 0, 0, 16, 16, 8, 8, 0, 0, 1)
+    sprite_draw_stack_tinted(h, 0, 0, 8, 8, 300, 0, 0, 16, 16, 8, 8, 0, 0, 1, 1, 1, 1, 0)
+    sprite_free(h)
+    return 18
+end

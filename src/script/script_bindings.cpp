@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cmath>
 #include <functional>
+#include <vector>
 #include <string_view>
 
 namespace fake2d {
@@ -3338,6 +3339,90 @@ void RegisterSpriteApi(fakelua::State *state, Engine *engine) {
                                                 Color{static_cast<float>(r), static_cast<float>(g),
                                                       static_cast<float>(b), static_cast<float>(a)});
                 }
+            }));
+
+    fakelua::RegisterNativeFunction(
+        state, "sprite_draw_stack", false,
+        std::function<void(fakelua::State *, std::int64_t,
+                           double, double, double, double,
+                           double, double, double,
+                           double, double, double, double,
+                           double, double, double)>(
+            [resources, renderer](fakelua::State *, std::int64_t handle,
+                                  double sx, double sy, double sw, double sh,
+                                  double count, double stride_x, double stride_y,
+                                  double x, double y, double w, double h,
+                                  double yaw, double tilt, double spacing) {
+                const Texture2D *texture = resources->GetTexture(ResolveTexture(handle));
+                if (!texture) {
+                    return;
+                }
+                int n = static_cast<int>(count);
+                if (n > 256) {
+                    n = 256;
+                }
+                if (n <= 0) {
+                    return;
+                }
+                std::vector<Rect> srcs(static_cast<std::size_t>(n));
+                for (int i = 0; i < n; ++i) {
+                    srcs[static_cast<std::size_t>(i)] = {
+                        static_cast<float>(sx + stride_x * i),
+                        static_cast<float>(sy + stride_y * i),
+                        static_cast<float>(sw), static_cast<float>(sh)};
+                }
+                SpriteStackParams params;
+                params.position = {static_cast<float>(x), static_cast<float>(y)};
+                params.width = static_cast<float>(w);
+                params.height = static_cast<float>(h);
+                params.yaw_rad = static_cast<float>(yaw);
+                params.tilt_rad = static_cast<float>(tilt);
+                params.spacing = static_cast<float>(spacing);
+                renderer->DrawSpriteStack(*texture, srcs.data(), n, params);
+            }));
+
+    fakelua::RegisterNativeFunction(
+        state, "sprite_draw_stack_tinted", false,
+        std::function<void(fakelua::State *, std::int64_t,
+                           double, double, double, double,
+                           double, double, double,
+                           double, double, double, double,
+                           double, double, double,
+                           double, double, double, double)>(
+            [resources, renderer](fakelua::State *, std::int64_t handle,
+                                  double sx, double sy, double sw, double sh,
+                                  double count, double stride_x, double stride_y,
+                                  double x, double y, double w, double h,
+                                  double yaw, double tilt, double spacing,
+                                  double r, double g, double b, double a) {
+                const Texture2D *texture = resources->GetTexture(ResolveTexture(handle));
+                if (!texture) {
+                    return;
+                }
+                int n = static_cast<int>(count);
+                if (n > 256) {
+                    n = 256;
+                }
+                if (n <= 0) {
+                    return;
+                }
+                std::vector<Rect> srcs(static_cast<std::size_t>(n));
+                for (int i = 0; i < n; ++i) {
+                    srcs[static_cast<std::size_t>(i)] = {
+                        static_cast<float>(sx + stride_x * i),
+                        static_cast<float>(sy + stride_y * i),
+                        static_cast<float>(sw), static_cast<float>(sh)};
+                }
+                SpriteStackParams params;
+                params.position = {static_cast<float>(x), static_cast<float>(y)};
+                params.width = static_cast<float>(w);
+                params.height = static_cast<float>(h);
+                params.yaw_rad = static_cast<float>(yaw);
+                params.tilt_rad = static_cast<float>(tilt);
+                params.spacing = static_cast<float>(spacing);
+                params.tint = Color{static_cast<float>(r), static_cast<float>(g),
+                                    static_cast<float>(b), static_cast<float>(a)};
+                renderer->DrawSpriteStack(*texture, srcs.data(), n, params);
             }));
 
     fakelua::RegisterNativeFunction(

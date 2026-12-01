@@ -32,6 +32,22 @@ enum class BlendMode : std::uint8_t {
     Multiply = 2,
 };
 
+/// 2.5D sprite stacking parameters.
+/// Layer 0 is the ground/bottom slice; later layers are lifted along
+/// screen-up (−Y) by `spacing * sin(tilt)` (spacing is in source pixels
+/// and scales with the destination size). Every slice is rotated by
+/// `yaw_rad` around the destination centre. `position` is the centre of
+/// layer 0. `tilt_rad` = 0 is a flat top-down view (slices coincide).
+struct SpriteStackParams {
+    Vec2 position{};
+    float width = 0.0f;
+    float height = 0.0f;
+    float yaw_rad = 0.0f;
+    float tilt_rad = 0.0f;
+    float spacing = 1.0f;
+    Color tint = Color::White();
+};
+
 class SpriteBatch {
 public:
     SpriteBatch();
@@ -102,6 +118,13 @@ public:
     void DrawDropShadow(const Rect &dst, float radius, float off_y, float spread, float alpha);
     void DrawCircleFilled(const Vec2 &center, float radius, int segments, const Color &color);
     void DrawLineThick(const Vec2 &a, const Vec2 &b, float thickness, const Color &color);
+
+    /// See SpriteStackParams: draws horizontal slices with yaw and view tilt.
+    void DrawSpriteStack(const Texture2D &atlas, const Rect *srcs, int count,
+                         const SpriteStackParams &params);
+    void DrawSpriteStack(const Texture2D *const *slices, int count,
+                         const SpriteStackParams &params);
+
 
     /// Low-level: submit a pre-transformed quad. Corners are world-space
     /// positions ordered TL, TR, BR, BL; uvs map the same corners.
@@ -271,5 +294,10 @@ private:
     size_t draw_call_count_ = 0;
     size_t total_quad_count_ = 0;
 };
+
+/// Screen-space offset of stack layer `index` (0 = bottom). `tilt_rad` = 0
+/// keeps every layer at the origin; `tilt_rad` = π/2 separates layers by
+/// `spacing` pixels along screen-up (−Y). Non-positive indices return zero.
+Vec2 SpriteStackLayerOffset(int index, float spacing, float tilt_rad);
 
 } // namespace fake2d

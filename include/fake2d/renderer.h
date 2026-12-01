@@ -129,6 +129,11 @@ public:
                            bool flip_x, bool flip_y, const Color &tint = Color::White());
     void DrawSpriteRotated(const Texture2D &texture, const Rect &src, const Rect &dst,
                            float angle_rad, const Vec2 &origin, const Color &tint = Color::White());
+    void DrawSpriteStack(const Texture2D &atlas, const Rect *srcs, int count,
+                         const SpriteStackParams &params);
+    void DrawSpriteStack(const Texture2D *const *slices, int count,
+                         const SpriteStackParams &params);
+
 
     /// Nine-slice panel (see SpriteBatch::DrawNineSlice): corners keep their
     /// source pixel size, edges/center stretch.
