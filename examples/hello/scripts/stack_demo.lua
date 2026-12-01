@@ -1,26 +1,39 @@
 -- fake2d sprite-stacking demo (--stack-demo).
 --
--- A car is a stack of 18 horizontal slice images. Each slice is drawn at the
+-- A car is a stack of 20 horizontal slice images. Each slice is drawn at the
 -- same yaw; the camera tilt lifts later slices up the screen so the pile
 -- reads as a 3D object. There is no mesh — only SpriteBatch quads.
 --
 -- FakeLua notes: file-level locals must be initialised, and native calls are
 -- strict-arity. Mutable state lives in a NativeObject (SCRIPTING.md rule 3).
 
-local SLICE = 40 + 0
-local LAYERS = 18 + 0
-local SPACING = 1.15 + 0
-local SCALE = 3.2 + 0
+local SLICE = 64 + 0
+local LAYERS = 20 + 0
+local SPACING = 1.45 + 0
+local SCALE = 6.0 + 0
 
 local S = new_global_obj("stack_demo", "state")
 
 local function reset_state()
     S.tex = 0 + 0
-    S.yaw = 0.55 + 0
-    S.tilt = 0.95 + 0
+    S.yaw = 0.70 + 0
+    S.tilt = 1.05 + 0
     S.auto = true
     S.drag = false
     S.failed = false
+    S.freeze = false
+    local y = os.getenv("STACK_YAW")
+    local ti = os.getenv("STACK_TILT")
+    if y ~= nil then
+        S.yaw = tonumber(y) + 0
+        S.auto = false
+        S.freeze = true
+    end
+    if ti ~= nil then
+        S.tilt = tonumber(ti) + 0
+        S.auto = false
+        S.freeze = true
+    end
 end
 
 local function istr(n)
@@ -54,12 +67,12 @@ end
 
 local function draw_ground(cx, cy, scale)
     -- A simple tarmac ellipse under the car, plus a heading tick.
-    local rx = 18.0 * scale
-    local ry = 8.0 * scale
-    draw_quad(cx - rx, cy - ry + 10, rx * 2, ry * 2, 0.12, 0.13, 0.16, 1.0)
+    local rx = 22.0 * scale
+    local ry = 12.0 * scale
+    draw_quad(cx - rx, cy - ry + 16, rx * 2, ry * 2, 0.12, 0.13, 0.16, 1.0)
     local ang = S.yaw
-    local tx = cx + math.sin(ang) * 22.0 * scale * 0.15
-    local ty = cy - math.cos(ang) * 10.0
+    local tx = cx + math.sin(ang) * 26.0 * scale * 0.15
+    local ty = cy - math.cos(ang) * 14.0
     draw_quad(tx - 3, ty - 3, 6, 6, 0.95, 0.85, 0.3, 0.8)
 end
 
@@ -105,9 +118,10 @@ local function update_body(dt)
         end
     end
     if input_key_pressed("r") then
-        S.yaw = 0.55 + 0
-        S.tilt = 0.95 + 0
+        S.yaw = 0.70 + 0
+        S.tilt = 1.05 + 0
         S.auto = true
+        S.freeze = false
     end
 
     if input_mouse_pressed(0) then
@@ -123,7 +137,7 @@ local function update_body(dt)
     end
 
     -- Headless / idle: keep spinning so the 3D read is obvious on a still frame.
-    if S.auto or ai_mode() then
+    if (S.auto or ai_mode()) and not S.freeze then
         S.yaw = S.yaw + 0.55 * dt
     end
     S.tilt = clamp(S.tilt, 0.05, 1.45)
@@ -135,7 +149,8 @@ local function update_body(dt)
     local dw = SLICE * SCALE
     local dh = SLICE * SCALE
     local cx = vw * 0.5
-    local cy = vh * 0.58
+    local body_half = 24.5 * SCALE
+    local cy = vh - 36.0 - body_half
     draw_ground(cx, cy, SCALE)
     sprite_draw_stack(S.tex, 0, 0, SLICE, SLICE, LAYERS, 0, SLICE,
                       cx, cy, dw, dh, S.yaw, S.tilt, SPACING)
@@ -145,7 +160,7 @@ local function update_body(dt)
               0.75, 0.78, 0.85, 1.0)
     draw_text("yaw " .. two_dp(S.yaw) .. "   tilt " .. two_dp(S.tilt) .. "   " ..
               istr(LAYERS) .. " slices", 32, 84, 0.7, 0.9, 0.85, 0.55, 1.0)
-    draw_text("18 layered images, no 3D mesh", 32, vh - 40, 0.65,
+    draw_text("20 layered images, no 3D mesh", 32, vh - 40, 0.65,
               0.6, 0.65, 0.7, 1.0)
     return 0
 end
