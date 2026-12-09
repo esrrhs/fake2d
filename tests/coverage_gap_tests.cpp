@@ -542,15 +542,28 @@ TEST(GapCore, SettingsAndIme) {
                 again.GetBinding("a") == "b" && !again.Has("skip") && (++checks, true));
     EXPECT_TRUE(again.SaveConfig() && again.LoadConfig() && (++checks, true));
     {
+        // Cover Settings::Load failing when the stream cannot open. Unix
+        // chmod(0) does that; Windows ACLs still let the creating user read
+        // after perms::none, so probe first and only assert denial when the
+        // OS actually blocked the open. The directory Load below still hits
+        // the fail path on every platform.
         auto locked = gap_files->files->dir / "locked-settings.json";
         {
             std::ofstream out(locked);
             out << "{}";
         }
-        std::filesystem::permissions(locked, std::filesystem::perms::none);
+        std::error_code pec;
+        std::filesystem::permissions(locked, std::filesystem::perms::none, pec);
         fake2d::Settings denied;
-        EXPECT_TRUE(!denied.Load(locked.string()) && (++checks, true));
-        std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+        {
+            std::ifstream probe(locked, std::ios::binary);
+            if (!probe) {
+                EXPECT_TRUE(!denied.Load(locked.string()) && (++checks, true));
+            } else {
+                EXPECT_TRUE(denied.Load(locked.string()) && (++checks, true));
+            }
+        }
+        std::filesystem::permissions(locked, std::filesystem::perms::owner_all, pec);
     }
     {
         // A directory exists but cannot be opened as a stream: Load must fail
