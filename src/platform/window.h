@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 struct GLFWwindow;
 struct GLFWcursor;
 
@@ -66,6 +68,32 @@ public:
         int height = 0;
     };
     [[nodiscard]] ImeRect ImeCursorRect() const { return ime_rect_; }
+
+    /// Replace the window icon (32-bit RGBA, top-left origin). No-op when
+    /// headless / width or height <= 0 / pixels null. Copies pixels into GLFW.
+    void SetIcon(const unsigned char *rgba, int width, int height);
+    /// Enable or disable vertical sync (glfwSwapInterval 1/0).
+    void SetVSync(bool enabled);
+    [[nodiscard]] bool VSync() const { return vsync_; }
+    /// True when the OS window currently has input focus (false when headless).
+    [[nodiscard]] bool IsFocused() const;
+    struct VideoMode {
+        int width = 0;
+        int height = 0;
+        int refresh_hz = 0;
+    };
+    /// Primary-monitor video modes from GLFW (may be empty headless / no monitor).
+    [[nodiscard]] std::vector<VideoMode> VideoModes() const;
+    /// One-shot pump: PollEvents + SwapBuffers. Used by hosts that need a
+    /// loading-frame present without running the full Engine::Run loop.
+    void PumpFrame();
+
+    /// Optional sink for OS IME composition (preedit) UTF-8. User pointer is
+    /// typically the Input instance; null handler disables the bridge.
+    using ImeCompositionHandler = void (*)(void *user, const char *utf8, int bytes);
+    void SetImeCompositionHandler(void *user, ImeCompositionHandler handler);
+    void EmitImeComposition(const char *utf8, int bytes);
+
     /// Logical window size in points.
     [[nodiscard]] int Width() const { return width_; }
     [[nodiscard]] int Height() const { return height_; }
@@ -81,6 +109,9 @@ public:
 
 private:
     bool CreateGLFW(const WindowDesc &desc, int major, int minor, bool core_profile);
+#if defined(_WIN32)
+    void InstallWin32ImeHooks();
+#endif
 #if defined(__APPLE__)
     bool CreateCGLHeadless(int width, int height);
     void *cgl_context_ = nullptr; // CGLContextObj
@@ -103,6 +134,9 @@ private:
     int min_height_ = 0;
     int cursor_shape_ = 0;
     ImeRect ime_rect_{};
+    bool vsync_ = true;
+    void *ime_user_ = nullptr;
+    ImeCompositionHandler ime_handler_ = nullptr;
     GLFWcursor *cursors_[6] = {}; // lazily created standard cursors
     // Windowed geometry saved when entering fullscreen for a clean restore.
     int windowed_x_ = 0;

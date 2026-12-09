@@ -141,12 +141,19 @@ public:
         int clips = 0;         ///< clips across every asset
     };
 
-    /// One key on a track. `stepped` holds the previous value until this key
-    /// instead of easing into it — what you want for a pose change.
+    /// One key on a track. `stepped` holds the previous value until the next
+    /// key (or this key, for older assets that tagged the landing key).
+    /// `bezier` stores Spine-style cubic controls on the *outgoing* segment
+    /// from this key: curve = [cx1, cy1, cx2, cy2] in unit time/value space.
     struct Key {
         float time = 0.0f;
         float value = 0.0f;
         bool stepped = false;
+        bool bezier = false;
+        float cx1 = 0.0f;
+        float cy1 = 0.0f;
+        float cx2 = 1.0f;
+        float cy2 = 1.0f;
     };
 
     struct TrackData {
@@ -170,6 +177,11 @@ public:
         std::vector<float> values;
         int offset = 0;
         bool stepped = false;
+        bool bezier = false;
+        float cx1 = 0.0f;
+        float cy1 = 0.0f;
+        float cx2 = 1.0f;
+        float cy2 = 1.0f;
     };
 
     struct DeformTrack {
@@ -292,12 +304,34 @@ public:
         std::vector<int> per_slot;
     };
 
+    /// Spine-style transform constraint: mix a target bone's world (or local)
+    /// transform into one or more bones. Mix values are 0..1 (JSON often uses
+    /// 0..100 percentages — the loader divides by 100).
+    struct TransformConstraint {
+        std::string name;
+        std::vector<int> bones;  ///< constrained bone indices
+        int target = -1;         ///< source bone
+        float mix_rotate = 1.0f;
+        float mix_x = 1.0f;
+        float mix_y = 1.0f;
+        float mix_scale_x = 1.0f;
+        float mix_scale_y = 1.0f;
+        float offset_rotation = 0.0f;
+        float offset_x = 0.0f;
+        float offset_y = 0.0f;
+        float offset_scale_x = 0.0f;
+        float offset_scale_y = 0.0f;
+        bool local = false;
+        bool relative = false;
+    };
+
     struct Asset {
         std::vector<Bone> bones;
         std::vector<Slot> slots;
         std::vector<Attachment> attachments;
         std::vector<Clip> clips;
         std::vector<Skin> skins;
+        std::vector<TransformConstraint> transform_constraints;
         TextureHandle sheet = kInvalidTextureHandle;
         std::string texture_path;
         bool in_use = false;
@@ -400,6 +434,8 @@ public:
     int SetSkin(int id, const std::string &skin_name);
     [[nodiscard]] int AttachmentCount(int id) const;
     [[nodiscard]] std::string AttachmentName(int id, int attachment) const;
+    [[nodiscard]] int TransformConstraintCount(int id) const;
+    [[nodiscard]] std::string TransformConstraintName(int id, int index) const;
 
     // --- mesh / soft-skin ----------------------------------------------------
     [[nodiscard]] bool AttachmentIsMesh(int id, int attachment) const;
@@ -520,6 +556,7 @@ private:
     [[nodiscard]] int FindClip(const Asset &asset, const std::string &name) const;
     void SamplePose(const Asset &asset, Instance &inst) const;
     void ComposeWorld(Instance &inst) const;
+    void ApplyTransformConstraints(const Asset &asset, Instance &inst) const;
     void ApplyClip(const Asset &asset, Instance &inst, const Clip &clip, float time,
                    float weight) const;
     void ApplyDeform(const Asset &asset, Instance &inst, const Clip &clip, float time,

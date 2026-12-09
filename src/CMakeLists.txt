@@ -4,6 +4,7 @@ set(FAKE2D_SOURCES
     core/engine.cpp
     core/resource_manager.cpp
     core/save_store.cpp
+    core/settings.cpp
     core/entity_store.cpp
     core/font_set.cpp
     core/i18n.cpp

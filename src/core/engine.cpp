@@ -11,6 +11,8 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <string_view>
+#include <vector>
 
 namespace fake2d {
 
@@ -29,6 +31,7 @@ struct Engine::Impl {
     TilemapLibrary tilemaps;
     UISystem ui;
     SaveStore saves;
+    Settings settings;
     EntityStore entities;
     I18n i18n;
     Achievements achievements;
@@ -103,6 +106,17 @@ bool Engine::Init(const EngineConfig &config) {
                            impl_->window.Width(), impl_->window.Height(),
                            impl_->window.ContentScale());
     impl_->input.Attach(impl_->window.Handle());
+    impl_->window.SetImeCompositionHandler(&impl_->input, [](void *user, const char *utf8, int bytes) {
+        auto *input = static_cast<Input *>(user);
+        if (!input) {
+            return;
+        }
+        if (utf8 == nullptr || bytes <= 0) {
+            input->ClearComposition();
+        } else {
+            input->SetComposition(std::string_view(utf8, static_cast<size_t>(bytes)));
+        }
+    });
 
     if (!impl_->config.record_path.empty() && !impl_->config.replay_path.empty()) {
         std::fprintf(stderr,
@@ -457,6 +471,43 @@ Rect Engine::WindowImeCursorRect() const {
     return {static_cast<float>(r.x), static_cast<float>(r.y), 2.0f, static_cast<float>(r.height)};
 }
 
+void Engine::SetWindowIcon(const unsigned char *rgba, int width, int height) {
+    if (impl_) {
+        impl_->window.SetIcon(rgba, width, height);
+    }
+}
+
+void Engine::SetVSync(bool enabled) {
+    if (impl_) {
+        impl_->window.SetVSync(enabled);
+    }
+}
+
+bool Engine::VSync() const {
+    return impl_ && impl_->window.VSync();
+}
+
+bool Engine::WindowFocused() const {
+    return impl_ && impl_->window.IsFocused();
+}
+
+std::vector<Engine::VideoMode> Engine::VideoModes() const {
+    std::vector<VideoMode> out;
+    if (!impl_) {
+        return out;
+    }
+    for (const auto &m : impl_->window.VideoModes()) {
+        out.push_back({m.width, m.height, m.refresh_hz});
+    }
+    return out;
+}
+
+void Engine::PumpWindowFrame() {
+    if (impl_) {
+        impl_->window.PumpFrame();
+    }
+}
+
 bool Engine::IsRunning() const {
     return impl_ && impl_->running;
 }
@@ -592,6 +643,14 @@ UISystem &Engine::GetUI() {
 
 const UISystem &Engine::GetUI() const {
     return impl_->ui;
+}
+
+Settings &Engine::GetSettings() {
+    return impl_->settings;
+}
+
+const Settings &Engine::GetSettings() const {
+    return impl_->settings;
 }
 
 SaveStore &Engine::GetSaves() {

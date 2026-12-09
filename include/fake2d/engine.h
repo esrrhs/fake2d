@@ -15,6 +15,7 @@
 #include "fake2d/resource_manager.h"
 #include "fake2d/rng.h"
 #include "fake2d/save_store.h"
+#include "fake2d/settings.h"
 #include "fake2d/tilemap.h"
 #include "fake2d/ui.h"
 #include "fake2d/version.h"
@@ -25,6 +26,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fake2d {
 
@@ -153,6 +155,19 @@ public:
     [[nodiscard]] int WindowCursorShape() const;
     /// Last native IME candidate rect pushed to the OS window (window points, top-left origin).
     [[nodiscard]] Rect WindowImeCursorRect() const;
+    /// Window icon from 32-bit RGBA pixels (top-left). No-op when headless.
+    void SetWindowIcon(const unsigned char *rgba, int width, int height);
+    void SetVSync(bool enabled);
+    [[nodiscard]] bool VSync() const;
+    [[nodiscard]] bool WindowFocused() const;
+    struct VideoMode {
+        int width = 0;
+        int height = 0;
+        int refresh_hz = 0;
+    };
+    [[nodiscard]] std::vector<VideoMode> VideoModes() const;
+    /// PollEvents + SwapBuffers without running a full frame callback.
+    void PumpWindowFrame();
 
     [[nodiscard]] bool IsRunning() const;
     /// Gameplay delta after time scale / hitstop. This is the `dt` scripts
@@ -246,6 +261,10 @@ public:
     /// Persistent save-slot key/value store (see save_dir).
     SaveStore &GetSaves();
     [[nodiscard]] const SaveStore &GetSaves() const;
+
+    /// Typed settings + key bindings (JSON at AppPaths::ConfigPath()).
+    Settings &GetSettings();
+    [[nodiscard]] const Settings &GetSettings() const;
 
     /// Runtime localization table (language packs + instant switching).
     I18n &GetI18n();

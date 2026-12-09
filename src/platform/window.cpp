@@ -11,6 +11,8 @@
 namespace fake2d::platform::detail {
 void SetCocoaImeCursorRect(GLFWwindow *handle, int window_x, int window_y, int line_height);
 void ClearCocoaImeCursorRect(GLFWwindow *handle);
+void InstallCocoaImeCompositionHooks(GLFWwindow *handle, Window *owner);
+void ClearCocoaImeCompositionHooks(GLFWwindow *handle);
 } // namespace fake2d::platform::detail
 #elif defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
@@ -19,7 +21,11 @@ void ClearCocoaImeCursorRect(GLFWwindow *handle);
 #include <imm.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
+#include <string>
+#include <vector>
+#include <cstring>
 
 namespace fake2d::platform {
 
@@ -54,6 +60,7 @@ bool Window::CreateGLFW(const WindowDesc &desc, int major, int minor, bool core_
     }
 
     glfwMakeContextCurrent(handle_);
+    vsync_ = desc.vsync;
     glfwSwapInterval(desc.vsync ? 1 : 0);
     width_ = desc.width;
     height_ = desc.height;
@@ -389,5 +396,149 @@ void Window::SetFullscreen(bool fullscreen) {
         fullscreen_ = false;
     }
 }
+
+
+void Window::SetIcon(const unsigned char *rgba, int width, int height) {
+    if (!handle_ || rgba == nullptr || width <= 0 || height <= 0) {
+        return;
+    }
+    GLFWimage image{};
+    image.width = width;
+    image.height = height;
+    image.pixels = const_cast<unsigned char *>(rgba);
+    glfwSetWindowIcon(handle_, 1, &image);
+}
+
+void Window::SetVSync(bool enabled) {
+    vsync_ = enabled;
+    if (handle_) {
+        glfwSwapInterval(enabled ? 1 : 0);
+    }
+}
+
+bool Window::IsFocused() const {
+    if (!handle_) {
+        return false;
+    }
+    return glfwGetWindowAttrib(handle_, GLFW_FOCUSED) == GLFW_TRUE;
+}
+
+std::vector<Window::VideoMode> Window::VideoModes() const {
+    std::vector<VideoMode> out;
+    GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+    if (!monitor) {
+        return out;
+    }
+    int count = 0;
+    const GLFWvidmode *modes = glfwGetVideoModes(monitor, &count);
+    if (!modes || count <= 0) {
+        return out;
+    }
+    out.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        out.push_back({modes[i].width, modes[i].height, modes[i].refreshRate});
+    }
+    return out;
+}
+
+void Window::PumpFrame() {
+    PollEvents();
+    SwapBuffers();
+}
+
+void Window::SetImeCompositionHandler(void *user, ImeCompositionHandler handler) {
+    ime_user_ = user;
+    ime_handler_ = handler;
+#if defined(__APPLE__)
+    if (handle_) {
+        if (handler) {
+            detail::InstallCocoaImeCompositionHooks(handle_, this);
+        } else {
+            detail::ClearCocoaImeCompositionHooks(handle_);
+        }
+    }
+#elif defined(_WIN32)
+    if (handle_ && handler) {
+        InstallWin32ImeHooks();
+    }
+#endif
+}
+
+void Window::EmitImeComposition(const char *utf8, int bytes) {
+    if (!ime_handler_) {
+        return;
+    }
+    if (utf8 == nullptr || bytes <= 0) {
+        ime_handler_(ime_user_, "", 0);
+        return;
+    }
+    ime_handler_(ime_user_, utf8, bytes);
+}
+
+#if defined(_WIN32)
+namespace {
+struct Win32ImeState {
+    WNDPROC prev = nullptr;
+    Window *owner = nullptr;
+};
+const wchar_t *kWin32ImeProp = L"fake2d.ime";
+
+LRESULT CALLBACK Fake2dImeWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    auto *state = reinterpret_cast<Win32ImeState *>(GetPropW(hwnd, kWin32ImeProp));
+    WNDPROC prev = state ? state->prev : nullptr;
+    if (state && state->owner) {
+        if (msg == WM_IME_COMPOSITION) {
+            if (HIMC himc = ImmGetContext(hwnd)) {
+                if (lParam & GCS_COMPSTR) {
+                    const LONG bytes = ImmGetCompositionStringW(himc, GCS_COMPSTR, nullptr, 0);
+                    if (bytes > 0) {
+                        std::wstring wide(static_cast<size_t>(bytes / sizeof(wchar_t)), L'\0');
+                        ImmGetCompositionStringW(himc, GCS_COMPSTR, wide.data(),
+                                                 static_cast<DWORD>(bytes));
+                        const int need = WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                                             static_cast<int>(wide.size()), nullptr,
+                                                             0, nullptr, nullptr);
+                        std::string utf8(static_cast<size_t>(std::max(need, 0)), '\0');
+                        if (need > 0) {
+                            WideCharToMultiByte(CP_UTF8, 0, wide.data(),
+                                                static_cast<int>(wide.size()), utf8.data(), need,
+                                                nullptr, nullptr);
+                        }
+                        state->owner->EmitImeComposition(utf8.c_str(), need);
+                    } else {
+                        state->owner->EmitImeComposition("", 0);
+                    }
+                }
+                if (lParam & GCS_RESULTSTR) {
+                    state->owner->EmitImeComposition("", 0);
+                }
+                ImmReleaseContext(hwnd, himc);
+            }
+        } else if (msg == WM_IME_ENDCOMPOSITION) {
+            state->owner->EmitImeComposition("", 0);
+        }
+    }
+    if (prev) {
+        return CallWindowProcW(prev, hwnd, msg, wParam, lParam);
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+} // namespace
+
+void Window::InstallWin32ImeHooks() {
+    if (!handle_) {
+        return;
+    }
+    HWND hwnd = glfwGetWin32Window(handle_);
+    if (!hwnd || GetPropW(hwnd, kWin32ImeProp)) {
+        return;
+    }
+    auto *state = new Win32ImeState();
+    state->owner = this;
+    state->prev = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(Fake2dImeWndProc)));
+    SetPropW(hwnd, kWin32ImeProp, state);
+}
+#endif
 
 } // namespace fake2d::platform

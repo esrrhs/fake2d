@@ -1294,8 +1294,35 @@ bool UISystem::EditText(std::string_view key, const Rect &r, std::size_t max_cha
         }
         if (focused_draw) {
             const Vec2 c = caret_pos(s.caret);
-            const Rect caret_r{r.x + 6 + c.x - scroll_x, r.y + 6 + c.y - scroll_y, 1.5f, lh};
-            const bool caret_visible = clock_seconds_ <= 0.0f || std::fmod(clock_seconds_, 1.0f) < 0.62f;
+            float preedit_w = 0.0f;
+            const std::string &preedit = input_->CompositionText();
+            if (!password && !preedit.empty()) {
+                // Inline IME composition preview: draw marked text at the caret
+                // with an underline. Never written into s.text until committed
+                // characters arrive through TextCodepoints().
+                float px = r.x + 6 + c.x - scroll_x;
+                const float py = r.y + 6 + c.y - scroll_y;
+                for (std::size_t i = 0; i < preedit.size();) {
+                    const auto next = NextChar(preedit, i);
+                    const auto ch = std::string_view(preedit).substr(i, next - i);
+                    const float w = renderer_->MeasureText(ch, scale);
+                    renderer_->DrawText(ch, px * scale_ + scale_offset_.x,
+                                        py * scale_ + scale_offset_.y, scale * scale_,
+                                        dim(Color{0.75f, 0.85f, 1.0f, 1.0f}), true);
+                    px += w;
+                    preedit_w += w;
+                    i = next;
+                }
+                if (preedit_w > 0.0f) {
+                    const Rect under{r.x + 6 + c.x - scroll_x, r.y + 6 + c.y - scroll_y + lh - 2.0f,
+                                     preedit_w, 1.5f};
+                    renderer_->DrawQuad(MapRect(under), dim(Color{0.75f, 0.85f, 1.0f, 1.0f}));
+                }
+            }
+            const Rect caret_r{r.x + 6 + c.x - scroll_x + preedit_w, r.y + 6 + c.y - scroll_y, 1.5f,
+                               lh};
+            const bool caret_visible =
+                clock_seconds_ <= 0.0f || std::fmod(clock_seconds_, 1.0f) < 0.62f;
             if (caret_visible) {
                 renderer_->DrawQuad(MapRect(caret_r), dim(ThemeColor("text")));
             }

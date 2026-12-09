@@ -136,6 +136,18 @@ public:
     [[nodiscard]] bool ActionPressed(std::string_view action) const;
     [[nodiscard]] bool ActionReleased(std::string_view action) const;
 
+    // --- IME composition (preedit) ------------------------------------------
+    /// UTF-8 string currently being composed by the OS IME, or injected for
+    /// headless tests. Empty when no composition is active. This is NOT part of
+    /// the committed text field contents — UI draws it as an underlined preview
+    /// at the caret and only TextCodepoints() commits characters.
+    [[nodiscard]] const std::string &CompositionText() const { return composition_; }
+    [[nodiscard]] bool HasComposition() const { return !composition_.empty(); }
+    /// Platform hooks and tests: replace the active composition preview.
+    void SetComposition(std::string_view utf8);
+    /// Clear the composition preview (commit / cancel / focus loss).
+    void ClearComposition();
+
 private:
     /// OR the AI overlay into the snapshot. `advance_edges` is set on the
     /// headless path, where there is no poll step to move the current state
@@ -185,6 +197,7 @@ private:
     /// buffer, which NewFrame swaps in (see TextCodepoints).
     std::vector<unsigned int> text_input_;
     std::vector<unsigned int> text_pending_;
+    std::string composition_;
     std::unordered_map<std::string, std::vector<std::string>> actions_;
 };
 

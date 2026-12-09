@@ -8,6 +8,9 @@
 #include <GLFW/glfw3native.h>
 
 #include <dispatch/dispatch.h>
+#include <cstring>
+
+#include "platform/window.h"
 
 namespace {
 
@@ -19,8 +22,16 @@ struct CocoaImeRect {
 };
 
 static const void *kImeRectKey = &kImeRectKey;
+static const void *kImeOwnerKey = &kImeOwnerKey;
 using FirstRectImp = NSRect (*)(id, SEL, NSRange, NSRangePointer);
 static FirstRectImp gOrigFirstRect = nullptr;
+
+using SetMarkedImp = void (*)(id, SEL, id, NSRange, NSRange);
+using UnmarkImp = void (*)(id, SEL);
+using InsertTextImp = void (*)(id, SEL, id, NSRange);
+static SetMarkedImp gOrigSetMarked = nullptr;
+static UnmarkImp gOrigUnmark = nullptr;
+static InsertTextImp gOrigInsertText = nullptr;
 
 NSRect Fake2dFirstRectForCharRange(id self, SEL _cmd, NSRange range, NSRangePointer actualRange) {
     NSView *view = static_cast<NSView *>(self);
@@ -68,6 +79,91 @@ void EnsureImeSwizzleInstalled(NSView *view) {
     (void)installed_cls;
 }
 
+NSString *MarkedStringFrom(id string) {
+    if (string == nil) {
+        return @"";
+    }
+    if ([string isKindOfClass:[NSAttributedString class]]) {
+        return [static_cast<NSAttributedString *>(string) string];
+    }
+    if ([string isKindOfClass:[NSString class]]) {
+        return static_cast<NSString *>(string);
+    }
+    return @"";
+}
+
+void EmitCompositionFromView(id self, NSString *text) {
+    NSView *view = static_cast<NSView *>(self);
+    NSValue *val = static_cast<NSValue *>(objc_getAssociatedObject(view, kImeOwnerKey));
+    if (val == nil) {
+        return;
+    }
+    fake2d::platform::Window *owner = nullptr;
+    [val getValue:&owner];
+    if (owner == nullptr) {
+        return;
+    }
+    if (text == nil || [text length] == 0) {
+        owner->EmitImeComposition("", 0);
+        return;
+    }
+    const char *utf8 = [text UTF8String];
+    if (utf8 == nullptr) {
+        owner->EmitImeComposition("", 0);
+        return;
+    }
+    owner->EmitImeComposition(utf8, static_cast<int>(std::strlen(utf8)));
+}
+
+void Fake2dSetMarkedText(id self, SEL _cmd, id string, NSRange selectedRange,
+                         NSRange replacementRange) {
+    if (gOrigSetMarked) {
+        gOrigSetMarked(self, _cmd, string, selectedRange, replacementRange);
+    }
+    EmitCompositionFromView(self, MarkedStringFrom(string));
+}
+
+void Fake2dUnmarkText(id self, SEL _cmd) {
+    if (gOrigUnmark) {
+        gOrigUnmark(self, _cmd);
+    }
+    EmitCompositionFromView(self, @"");
+}
+
+void Fake2dInsertText(id self, SEL _cmd, id string, NSRange replacementRange) {
+    EmitCompositionFromView(self, @"");
+    if (gOrigInsertText) {
+        gOrigInsertText(self, _cmd, string, replacementRange);
+    }
+}
+
+void EnsureCompositionSwizzleInstalled(NSView *view) {
+    if (view == nil) {
+        return;
+    }
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = [view class];
+        Method setMarked = class_getInstanceMethod(
+            cls, @selector(setMarkedText:selectedRange:replacementRange:));
+        if (setMarked != nullptr) {
+            gOrigSetMarked = reinterpret_cast<SetMarkedImp>(method_setImplementation(
+                setMarked, reinterpret_cast<IMP>(Fake2dSetMarkedText)));
+        }
+        Method unmark = class_getInstanceMethod(cls, @selector(unmarkText));
+        if (unmark != nullptr) {
+            gOrigUnmark = reinterpret_cast<UnmarkImp>(
+                method_setImplementation(unmark, reinterpret_cast<IMP>(Fake2dUnmarkText)));
+        }
+        Method insert = class_getInstanceMethod(
+            cls, @selector(insertText:replacementRange:));
+        if (insert != nullptr) {
+            gOrigInsertText = reinterpret_cast<InsertTextImp>(method_setImplementation(
+                insert, reinterpret_cast<IMP>(Fake2dInsertText)));
+        }
+    });
+}
+
 } // namespace
 
 namespace fake2d::platform::detail {
@@ -101,6 +197,37 @@ void ClearCocoaImeCursorRect(GLFWwindow *handle) {
     NSView *view = [nswin contentView];
     if (view != nil) {
         objc_setAssociatedObject(view, kImeRectKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    }
+}
+
+void InstallCocoaImeCompositionHooks(GLFWwindow *handle, Window *owner) {
+    if (!handle || !owner) {
+        return;
+    }
+    NSWindow *nswin = glfwGetCocoaWindow(handle);
+    if (nswin == nil) {
+        return;
+    }
+    NSView *view = [nswin contentView];
+    if (view == nil) {
+        return;
+    }
+    EnsureCompositionSwizzleInstalled(view);
+    NSValue *val = [NSValue valueWithBytes:&owner objCType:@encode(fake2d::platform::Window *)];
+    objc_setAssociatedObject(view, kImeOwnerKey, val, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+void ClearCocoaImeCompositionHooks(GLFWwindow *handle) {
+    if (!handle) {
+        return;
+    }
+    NSWindow *nswin = glfwGetCocoaWindow(handle);
+    if (nswin == nil) {
+        return;
+    }
+    NSView *view = [nswin contentView];
+    if (view != nil) {
+        objc_setAssociatedObject(view, kImeOwnerKey, nil, OBJC_ASSOCIATION_ASSIGN);
     }
 }
 

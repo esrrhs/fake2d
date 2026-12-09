@@ -9,6 +9,7 @@
 #include "fake2d/rule_host.h"
 #include "fake2d/scene.h"
 #include "fake2d/skeleton.h"
+#include "fake2d/settings.h"
 #include <nlohmann/json.hpp>
 #include "fake2d/ui_test_runner.h"
 #include "platform/window.h"
@@ -244,6 +245,7 @@ static void ui_runner_tests(Renderer &renderer){
 static void skeleton_tests(Fixtures &f, Renderer &renderer){
     using nlohmann::json;
     ResourceManager resources;SkeletonSystem sk;
+    f.write("sheet.ppm",std::string("P6\n2 2\n255\n")+std::string(12,'\xff'));
     auto rig=json::parse(R"({"skeleton":{"texture":"sheet.ppm"},"bones":[{"name":"root","length":10},{"name":"tip","parent":"root","x":10}],"regions":{"pixel":{"x":0,"y":0,"w":2,"h":2}},"attachments":[{"name":"art","region":"pixel","w":10,"h":10}],"slots":[{"name":"body","bone":"root","attachment":"art"}],"animations":{"turn":{"loop":false,"duration":1,"bones":{"root":{"rotate":[{"time":0,"angle":0},{"time":1,"angle":90}]}}}}})");
     int fixture=0;
     auto reject=[&](const json &doc,const std::string &why){
@@ -379,6 +381,19 @@ static void skeleton_binding_tests(Fixtures &f){
     int result=0;fakelua::Call(st,fakelua::JIT_INTERP,"binding_roundtrip",result,(f.dir/"valid-rig.json").string(),(f.dir/"mesh-rig.json").string());
     EXPECT_TRUE((result==123&&engine.GetSkeletons().InstanceCount()==0) && (++checks, true));
 }
+
+static void window_settings_binding_tests(){
+    Engine engine;fakelua::FakeluaStateGuard state;auto *st=state.GetState();EXPECT_TRUE((st) && (++checks, true));
+    RegisterScriptApi(st,&engine);
+    fakelua::RegisterNativeFunction(st,"gap_expect",false,
+        std::function<void(fakelua::State*,bool,std::string_view)>([](auto*,bool ok,std::string_view label){
+            if(!ok)std::fprintf(stderr,"Lua window/settings assertion: %.*s\n",int(label.size()),label.data());EXPECT_TRUE((ok) && (++checks, true));
+        }));
+    fakelua::CompileConfig cfg;cfg.debug_mode=false;fakelua::DisableAllJit(cfg);cfg.disable_jit[fakelua::JIT_INTERP]=false;
+    fakelua::CompileFile(st,"tests/coverage_window_settings_bindings.lua",cfg);
+    int result=0;fakelua::Call(st,fakelua::JIT_INTERP,"binding_roundtrip",result);
+    EXPECT_TRUE((result==77) && (++checks, true));
+}
 static void rule_tests(Fixtures &f){
     bool finalized=false;int registrations=0,notes=0;
     log::Config lc;lc.dir=(f.dir/"logs").string();lc.echo_stderr=false;lc.crash_reports=false;lc.rotate=false;EXPECT_TRUE((log::Init(lc)) && (++checks, true));
@@ -478,6 +493,119 @@ TEST_F(GapGraphics, SkeletonNativeAndLua) {
 }
 #ifdef FAKE2D_WITH_FAKELUA
 TEST_F(GapGraphics, LayoutBindings) { layout_binding_tests(*gap_files->files,context->renderer); }
+TEST_F(GapGraphics, WindowSettingsBindings) { window_settings_binding_tests(); }
 #endif
+
+
+TEST(GapCore, SettingsAndIme) {
+    fake2d::Settings cfg;
+    cfg.SetChangeCallback([](std::string_view) {});
+    cfg.SetBool("b", true);
+    cfg.SetInt("i", 3, 0, 9);
+    cfg.SetFloat("f", 1.25, 0.0, 2.0);
+    cfg.SetString("s", "ok");
+    EXPECT_TRUE(cfg.Has("b") && cfg.Size() == 4 && (++checks, true));
+    EXPECT_TRUE(cfg.GetBool("i", false) && cfg.GetInt("b", 0) == 1 && (++checks, true));
+    EXPECT_TRUE(cfg.GetFloat("i", 0.0) == 3.0 && cfg.GetString("missing", "x") == "x" && (++checks, true));
+    cfg.SetBinding("jump", "space");
+    cfg.SetBinding("", "noop");
+    EXPECT_TRUE(cfg.GetBinding("jump") == "space" && !cfg.Bindings().empty() && (++checks, true));
+    cfg.ClearBinding("jump");
+    cfg.ClearBinding();
+    cfg.Erase("s");
+    const auto path = gap_files->files->dir / "settings-gap.json";
+    EXPECT_TRUE(cfg.Save(path.string()) && (++checks, true));
+    fake2d::Settings again;
+    EXPECT_TRUE(again.Load(path.string()) && (++checks, true));
+    EXPECT_TRUE(again.Load((gap_files->files->dir / "no-such-settings.json").string()) &&
+                again.Size() == 0 && (++checks, true));
+    {
+        std::ofstream out(gap_files->files->dir / "bad-settings.json");
+        out << "{";
+    }
+    EXPECT_TRUE(!again.Load((gap_files->files->dir / "bad-settings.json").string()) && (++checks, true));
+    {
+        std::ofstream out(gap_files->files->dir / "arr-settings.json");
+        out << "[]";
+    }
+    EXPECT_TRUE(!again.Load((gap_files->files->dir / "arr-settings.json").string()) && (++checks, true));
+    {
+        std::ofstream out(gap_files->files->dir / "mixed-settings.json");
+        out << R"({"ok":true,"bindings":{"a":"b"},"skip":{"x":1},"n":2.5})";
+    }
+    // skip is object -> ignored by Load; bindings object kept
+    {
+        std::ofstream out(gap_files->files->dir / "mixed-settings.json");
+        out << R"({"ok":true,"bindings":{"a":"b"},"skip":[1],"n":2.5,"s":"t"})";
+    }
+    EXPECT_TRUE(again.Load((gap_files->files->dir / "mixed-settings.json").string()) &&
+                again.GetBinding("a") == "b" && !again.Has("skip") && (++checks, true));
+    EXPECT_TRUE(again.SaveConfig() && again.LoadConfig() && (++checks, true));
+    {
+        auto locked = gap_files->files->dir / "locked-settings.json";
+        {
+            std::ofstream out(locked);
+            out << "{}";
+        }
+        std::filesystem::permissions(locked, std::filesystem::perms::none);
+        fake2d::Settings denied;
+        EXPECT_TRUE(!denied.Load(locked.string()) && (++checks, true));
+        std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+    }
+    {
+        // A directory exists but cannot be opened as a stream: Load must fail
+        // and keep the previous in-memory document.
+        fake2d::Settings dirload;
+        dirload.SetInt("keep", 7, 0, 10);
+        EXPECT_TRUE(!dirload.Load(gap_files->files->dir.string()) &&
+                    dirload.GetInt("keep", -1) == 7 && (++checks, true));
+    }
+    {
+        fake2d::Engine bare;
+        const fake2d::Engine &cbare = bare;
+        bare.GetSettings().SetBool("const_view", true);
+        EXPECT_TRUE(cbare.GetSettings().GetBool("const_view", false) &&
+                    cbare.GetSettings().Has("const_view") && (++checks, true));
+        bare.SetWindowIcon(nullptr, 0, 0);
+        bare.SetVSync(false);
+        bare.PumpWindowFrame();
+        EXPECT_TRUE(bare.VideoModes().empty() && !bare.WindowFocused() && !bare.VSync() && (++checks, true));
+    }
+
+    platform::Window window;
+    platform::WindowDesc desc;
+    desc.width = 64;
+    desc.height = 64;
+    desc.headless = true;
+    ASSERT_TRUE(window.Create(desc));
+    int hits = 0;
+    std::string last;
+    window.SetImeCompositionHandler(&hits, [](void *user, const char *utf8, int bytes) {
+        *static_cast<int *>(user) += 1;
+        // bytes<=0 clears
+        (void)utf8;
+        (void)bytes;
+    });
+    window.EmitImeComposition("hao", 3);
+    window.EmitImeComposition("", 0);
+    window.EmitImeComposition(nullptr, 0);
+    EXPECT_TRUE(hits >= 2 && (++checks, true));
+    window.SetImeCursorRect(4, 8, 16);
+    for (int shape : {0, 1, 2, 3, 4, 5, -1, 9}) {
+        window.SetCursorShape(shape);
+    }
+    std::vector<unsigned char> icon(8 * 8 * 4, 255);
+    window.SetIcon(icon.data(), 8, 8);
+    window.SetIcon(nullptr, 8, 8);
+    window.SetIcon(icon.data(), 0, 0);
+    window.SetVSync(false);
+    window.SetVSync(true);
+    (void)window.IsFocused();
+    (void)window.VideoModes();
+    window.PumpFrame();
+    window.SetImeCompositionHandler(nullptr, nullptr);
+    window.EmitImeComposition("x", 1); // no handler
+    EXPECT_TRUE(true && (++checks, true));
+}
 
 int Fake2dAssertionCount() { return checks; }

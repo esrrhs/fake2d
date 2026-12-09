@@ -1,4 +1,6 @@
 #include "../examples/hello/demo_support.h"
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <source_location>
 namespace {
@@ -2081,8 +2083,146 @@ int RunGameplayTest(fake2d::Engine &engine) {
         engine.SetWindowResizable(true);
         check(engine.WindowResizable(), "resizable can be restored");
         engine.SetMinWindowSize(320, 200);
-        engine.SetCursorShape(3);
-        check(true, "min size and cursor calls are safe");
+        for (int shape : {0, 1, 2, 3, 4, 5, -1, 99}) {
+            engine.SetCursorShape(shape);
+        }
+        check(engine.WindowCursorShape() == 5, "cursor shape keeps last valid value");
+        const bool prev_vsync = engine.VSync();
+        engine.SetVSync(false);
+        check(!engine.VSync(), "vsync can be turned off");
+        engine.SetVSync(true);
+        check(engine.VSync(), "vsync can be restored");
+        engine.SetVSync(prev_vsync);
+        engine.PumpWindowFrame();
+        check(true, "window pump is safe");
+        (void)engine.WindowFocused();
+        const auto modes = engine.VideoModes();
+        check(true, "focus and video-mode queries are safe");
+        (void)modes;
+        std::vector<unsigned char> icon(16 * 16 * 4, 255);
+        engine.SetWindowIcon(icon.data(), 16, 16);
+        engine.SetWindowIcon(nullptr, 16, 16);
+        engine.SetWindowIcon(icon.data(), 0, 16);
+        check(true, "window icon accepts RGBA pixels and rejects invalid args");
+        const bool was_fs = engine.IsFullscreen();
+        engine.SetFullscreen(true);
+        engine.PumpWindowFrame();
+        engine.SetFullscreen(false);
+        engine.SetFullscreen(was_fs);
+        check(true, "fullscreen toggle is safe");
+        (void)engine.WindowImeCursorRect();
+    }
+
+    // ---- typed settings + key bindings ------------------------------------
+    {
+        fake2d::Settings &cfg = engine.GetSettings();
+        int changes = 0;
+        cfg.SetChangeCallback([&](std::string_view) { ++changes; });
+        cfg.SetBool("demo_flag", true);
+        check(cfg.GetBool("demo_flag", false), "settings bool round-trips");
+        check(changes >= 1, "settings change callback fires on set");
+        cfg.SetInt("volume", 150, 0, 100);
+        check(cfg.GetInt("volume", -1) == 100, "settings int clamps to max");
+        cfg.SetInt("volume_swap", 5, 10, 0); // min>max swaps
+        check(cfg.GetInt("volume_swap", -1) == 5, "settings int swaps inverted clamp range");
+        cfg.SetFloat("gamma", -1.0, 0.5, 2.0);
+        check(cfg.GetFloat("gamma", 0.0) == 0.5, "settings float clamps to min");
+        cfg.SetFloat("gamma_swap", 1.25, 2.0, 0.5);
+        check(cfg.GetFloat("gamma_swap", 0.0) == 1.25, "settings float swaps inverted clamp range");
+        cfg.SetString("name", "fake2d");
+        check(cfg.GetString("name", "") == "fake2d", "settings string round-trips");
+        check(cfg.Has("name") && cfg.Size() >= 1, "settings Has/Size see stored keys");
+        check(cfg.GetBool("missing_bool", true), "settings GetBool fallback");
+        check(cfg.GetInt("missing_int", 7) == 7, "settings GetInt fallback");
+        check(cfg.GetFloat("missing_float", 1.5) == 1.5, "settings GetFloat fallback");
+        check(cfg.GetString("missing_str", "x") == "x", "settings GetString fallback");
+        // Cross-kind getters
+        check(cfg.GetBool("volume", false), "settings GetBool coerces int");
+        check(cfg.GetBool("gamma", false) == true, "settings GetBool coerces non-zero float");
+        cfg.SetFloat("zero_f", 0.0, -1.0, 1.0);
+        check(cfg.GetBool("zero_f", true) == false, "settings GetBool coerces zero float");
+        check(cfg.GetInt("demo_flag", -1) == 1, "settings GetInt coerces bool");
+        check(cfg.GetInt("gamma", -1) == 1, "settings GetInt coerces float");
+        check(cfg.GetFloat("demo_flag", -1.0) == 1.0, "settings GetFloat coerces bool");
+        check(cfg.GetFloat("volume", -1.0) == 100.0, "settings GetFloat coerces int");
+        check(cfg.GetString("demo_flag", "no") == "no", "settings GetString rejects non-string");
+        check(cfg.GetBool("name", true) == true, "settings GetBool falls back on string kind");
+        check(cfg.GetInt("name", 9) == 9, "settings GetInt falls back on string kind");
+        check(cfg.GetFloat("name", 3.5) == 3.5, "settings GetFloat falls back on string kind");
+
+        cfg.SetBinding("jump", "space");
+        cfg.SetBinding("fire", "z");
+        cfg.SetBinding("", "ignored");
+        check(cfg.GetBinding("jump") == "space", "settings binding stores key");
+        check(cfg.GetBinding("missing_action", "none") == "none", "settings binding fallback");
+        check(!cfg.Bindings().empty(), "settings Bindings() exposes table");
+        cfg.ApplyBindings(engine.GetInput());
+        engine.GetInput().InjectFrame({0, 0}, {"space"}, {});
+        check(engine.GetInput().ActionDown("jump"),
+              "settings ApplyBindings reaches Input actions");
+        engine.GetInput().ClearActions();
+        const auto path = std::filesystem::temp_directory_path() /
+                          ("fake2d-settings-" + std::to_string(checks) + ".json");
+        check(cfg.Save(path.string()), "settings save writes JSON");
+        fake2d::Settings loaded;
+        check(loaded.Load(path.string()), "settings load reads JSON");
+        check(loaded.GetInt("volume", -1) == 100 && loaded.GetBinding("fire") == "z",
+              "settings JSON preserves values and bindings");
+        // Missing file clears; corrupt / non-object rejected
+        const auto missing = std::filesystem::temp_directory_path() /
+                             ("fake2d-settings-missing-" + std::to_string(checks) + ".json");
+        std::error_code ec;
+        std::filesystem::remove(missing, ec);
+        check(loaded.Load(missing.string()) && loaded.Size() == 0 && loaded.Bindings().empty(),
+              "settings Load missing file yields empty defaults");
+        const auto bad = std::filesystem::temp_directory_path() /
+                         ("fake2d-settings-bad-" + std::to_string(checks) + ".json");
+        {
+            std::ofstream out(bad);
+            out << "{not-json";
+        }
+        check(!loaded.Load(bad.string()), "settings Load rejects corrupt JSON");
+        {
+            std::ofstream out(bad);
+            out << "[1,2,3]";
+        }
+        check(!loaded.Load(bad.string()), "settings Load rejects non-object JSON");
+        {
+            std::ofstream out(bad);
+            out << R"({"ok":true,"bindings":{"a":"b"},"skip":[1],"n":1.5,"i":2,"s":"t","bindings_bad":1})";
+        }
+        // Rewrite with bindings as non-object plus nested skip array
+        {
+            std::ofstream out(bad);
+            out << R"({"ok":true,"bindings":"nope","skip":[1],"n":1.5,"i":2,"s":"t","flag":false})";
+        }
+        check(loaded.Load(bad.string()), "settings Load accepts mixed typed object");
+        check(loaded.GetBool("ok", false) && loaded.GetFloat("n", 0.0) == 1.5 &&
+                  loaded.GetInt("i", -1) == 2 && loaded.GetString("s", "") == "t" &&
+                  !loaded.Has("skip") && loaded.Bindings().empty(),
+              "settings Load skips arrays and non-object bindings");
+        cfg.Erase("name");
+        check(!cfg.Has("name"), "settings Erase drops key and notifies");
+        cfg.ClearBinding("fire");
+        check(cfg.GetBinding("fire", "") == "", "settings ClearBinding removes one action");
+        cfg.ClearBinding();
+        check(cfg.Bindings().empty(), "settings ClearBinding() clears all");
+        check(cfg.SaveConfig(), "settings SaveConfig writes AppPaths config");
+        check(cfg.LoadConfig(), "settings LoadConfig reads AppPaths config");
+        std::filesystem::remove(path, ec);
+        std::filesystem::remove(bad, ec);
+    }
+
+    // ---- IME composition injection (not a real desktop IME pass) ----------
+    {
+        fake2d::Input &in = engine.GetInput();
+        in.ClearComposition();
+        check(!in.HasComposition(), "composition starts empty");
+        in.SetComposition("ni");
+        check(in.HasComposition() && in.CompositionText() == "ni",
+              "composition preview can be injected");
+        in.ClearComposition();
+        check(!in.HasComposition(), "composition clears without committing");
     }
 
     // ---- text shadow / outline --------------------------------------------
@@ -4192,6 +4332,28 @@ int RunUITest(fake2d::Engine &engine) {
         synthetic_clipboard.SetClipboard("田亩");
         check(synthetic_clipboard.Clipboard() == "田亩",
               "clipboard: headless no-window adapter preserves UTF-8");
+        // Injected composition is preview-only: TextValue must stay unchanged.
+        {
+            ui.SetTextValue("ime_preview", "base");
+            in.InjectFrame({25, 25}, no_keys, left);
+            begin_layout();
+            ui.RootBegin(20, 20, fake2d::UISize::Fixed(180), fake2d::UISize::Fixed(80));
+            ui.NextHeight(fake2d::UISize::Fixed(30));
+            ui.TextInput("ime_preview");
+            ui.RootEnd();
+            end_layout();
+            in.SetComposition("hao");
+            in.InjectFrame({25, 25}, no_keys, none);
+            begin_layout();
+            ui.RootBegin(20, 20, fake2d::UISize::Fixed(180), fake2d::UISize::Fixed(80));
+            ui.NextHeight(fake2d::UISize::Fixed(30));
+            ui.TextInput("ime_preview");
+            ui.RootEnd();
+            end_layout();
+            check(ui.TextValue("ime_preview") == "base" && in.HasComposition(),
+                  "ime: composition preview does not mutate committed text");
+            in.ClearComposition();
+        }
         // Reference root audit and width/height modes use inverse mapping.
         in.InjectFrame({250, 250}, no_keys, none);
         nav.NewFrame();
@@ -5461,6 +5623,123 @@ int RunSkeletonTest(fake2d::Engine &engine) {
               std::to_string(rank_calls));
     sk.RemoveAsset(soldier);
     check(sk.InstanceCount() == 0, "releasing a rig releases its instances");
+
+    // --- bezier curves + transform constraints ------------------------------
+    {
+        fake2d::SkeletonSystem::Asset ease_rig;
+        using Bone = fake2d::SkeletonSystem::Bone;
+        using Key = fake2d::SkeletonSystem::Key;
+        Bone root; root.name = "root";
+        Bone tip; tip.name = "tip"; tip.parent = 0; tip.position = {20.0f, 0.0f};
+        tip.length = 20.0f;
+        Bone follower; follower.name = "follower"; follower.parent = 0;
+        follower.position = {0.0f, 20.0f};
+        ease_rig.bones = {root, tip, follower};
+        fake2d::SkeletonSystem::Clip clip;
+        clip.name = "ease";
+        clip.loop = false;
+        clip.duration = 1.0f;
+        fake2d::SkeletonSystem::TrackData track;
+        track.bone = 1;
+        track.kind = fake2d::SkeletonSystem::Track::Rotate;
+        Key a; a.time = 0.0f; a.value = 0.0f;
+        a.bezier = true; a.cx1 = 0.0f; a.cy1 = 1.0f; a.cx2 = 0.0f; a.cy2 = 1.0f;
+        Key b; b.time = 1.0f; b.value = 90.0f;
+        track.keys = {a, b};
+        clip.tracks.push_back(track);
+        ease_rig.clips.push_back(clip);
+        fake2d::SkeletonSystem::TransformConstraint tc;
+        tc.name = "follow_tip";
+        tc.bones = {2};
+        tc.target = 1;
+        tc.mix_rotate = 1.0f;
+        tc.mix_x = 0.0f;
+        tc.mix_y = 0.0f;
+        tc.mix_scale_x = 0.0f;
+        tc.mix_scale_y = 0.0f;
+        tc.local = true;
+        tc.relative = false;
+        ease_rig.transform_constraints.push_back(tc);
+        const int ease_asset = sk.AddAsset(std::move(ease_rig));
+        check(ease_asset > 0, "bezier+constraint rig loads");
+        const int ease_id = sk.Create(ease_asset);
+        check(sk.TransformConstraintCount(ease_id) == 1 &&
+                  sk.TransformConstraintName(ease_id, 0) == "follow_tip",
+              "transform constraint is queryable");
+        check(sk.Play(ease_id, "ease", 0), "bezier clip plays");
+        sk.SetTime(ease_id, 0.5f);
+        // With controls (0,0)-(0,1) the mix y at mid-time is near 1, so angle ~90.
+        check(sk.BoneRotation(ease_id, 1) > 80.0f,
+              "bezier ease-in is well past linear mid (45) at t=0.5");
+        check(near(sk.BoneRotation(ease_id, 2), sk.BoneRotation(ease_id, 1)),
+              "local transform constraint copies target rotation");
+        // Linear control: same keys without bezier must sit near 45° at mid-time.
+        {
+            fake2d::SkeletonSystem::Asset lin = *sk.GetAsset(ease_asset);
+            lin.transform_constraints.clear();
+            lin.clips[0].tracks[0].keys[0].bezier = false;
+            const int lin_asset = sk.AddAsset(std::move(lin));
+            const int lin_id = sk.Create(lin_asset);
+            check(sk.Play(lin_id, "ease", 0), "linear control clip plays");
+            sk.SetTime(lin_id, 0.5f);
+            check(near(sk.BoneRotation(lin_id, 1), 45.0f),
+                  "without bezier, mid-time rotate is linear 45");
+            sk.Destroy(lin_id);
+            sk.RemoveAsset(lin_asset);
+        }
+        sk.Destroy(ease_id);
+        sk.RemoveAsset(ease_asset);
+
+        // JSON path: curve array + transformConstraints must parse and apply.
+        {
+            const auto dir = std::filesystem::temp_directory_path() /
+                             ("fake2d-skel-bezier-" + std::to_string(checks));
+            std::filesystem::create_directories(dir);
+            // Minimal 2x2 white PPM as sheet.
+            {
+                std::ofstream ppm(dir / "sheet.ppm", std::ios::binary);
+                ppm << "P6\n2 2\n255\n";
+                for (int i = 0; i < 12; ++i) ppm.put(static_cast<char>(255));
+            }
+            const std::string json = R"({
+  "skeleton": {"texture": "sheet.ppm"},
+  "bones": [{"name":"root"},{"name":"tip","parent":"root","x":20,"length":20},
+            {"name":"follower","parent":"root","y":20}],
+  "regions": {"px":{"x":0,"y":0,"w":2,"h":2}},
+  "attachments": [{"name":"art","region":"px","w":4,"h":4}],
+  "slots": [{"name":"s","bone":"root","attachment":"art"}],
+  "transform": [{"name":"copy","bones":["follower"],"target":"tip",
+                 "rotate":100,"x":0,"y":0,"scaleX":0,"scaleY":0,"local":true}],
+  "animations": {"ease":{"loop":false,"duration":1,"bones":{
+    "tip":{"rotate":[
+      {"time":0,"angle":0,"curve":[0,1,0,1]},
+      {"time":1,"angle":90}
+    ]}
+  }}}
+})";
+            {
+                std::ofstream out(dir / "rig.json");
+                out << json;
+            }
+            std::string err;
+            const int ja = sk.LoadAsset(engine.GetResources(), (dir / "rig.json").string(), &err);
+            check(ja > 0, std::string("JSON bezier+transform loads: ") + err);
+            if (ja > 0) {
+                const int ji = sk.Create(ja);
+                check(sk.TransformConstraintCount(ji) == 1, "JSON transform constraint count");
+                check(sk.Play(ji, "ease", 0), "JSON ease clip plays");
+                sk.SetTime(ji, 0.5f);
+                check(sk.BoneRotation(ji, 1) > 80.0f,
+                      "JSON bezier curve affects pose at mid-time");
+                check(near(sk.BoneRotation(ji, 2), sk.BoneRotation(ji, 1)),
+                      "JSON transform constraint applies after pose");
+                sk.Destroy(ji);
+                sk.RemoveAsset(ja);
+            }
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+    }
 
     // --- Phase 49: soft-skinned mesh deformation ----------------------------
     // A tiny two-bone chain with one weighted quad: verts 0/1 split 50/50

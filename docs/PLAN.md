@@ -1244,9 +1244,10 @@ normal-frame samples; rebuild costs still occur when data/width/font invalidates
 - [x] Inspect GLFW 3.4 public/native headers and Cocoa/X11/Win32 implementation:
       public commit callbacks do not expose preedit; native handles alone are not
       a safe portable composition stream
-- [ ] Native composition preview/candidate positioning: **unsupported**. No fake
-      preedit, private GLFW object interception, vendor fork or unrelated backend
-      rewrite; committed IME characters, clipboard, selection and history work
+- [x] Native composition preview (1.56): Cocoa `setMarkedText` / Win32 `WM_IME_COMPOSITION`
+      write into `Input::SetComposition`; commit/cancel clears. Candidate caret via
+      native rect hooks. Linux still has no preedit bridge (GLFW XIMPreeditNothing).
+      Headless inject tests cover draw/state only — not a real-desktop IME pass
 
 Phases 63–67 ship together as **1.49.0**, in the **1.49.x** band. No visual editor,
 UI Builder, WYSIWYG, full CSS engine, docking or arbitrary-tree virtualization.
@@ -1300,8 +1301,9 @@ Native Windows/macOS runs are CI-wired, not claimed as executed on this Linux ho
 ## Phase 72 — IME composition feasibility recheck (1.50.x)
 - [x] Rechecked pinned GLFW 3.4 public/native headers and actual Cocoa/X11/Win32
       implementation; evidence and unsupported API contract in SCRIPTING.md.
-- [ ] Native composition preview and candidate placement: **unsupported/deferred**,
-      not shipped. No public portable preedit callback/caret hook; X11 explicitly
+- [x] Native composition preview and candidate placement (1.56): shipped for
+      macOS/Windows via native hooks; Linux still deferred. No public GLFW preedit;
+      X11 explicitly
       requests XIMPreeditNothing. No vendor fork or faux committed-text preview.
 
 Phases 68–72 share public version **1.50.0**. Phase 72 completes investigation,
@@ -1323,7 +1325,7 @@ absolute timings are host-specific and are not a portable guarantee.
 - `tools/package-linux.sh ...` and `tools/verify-package.sh ...`: **PASS**, strict
   assets, UI/dynamic demo screenshots, stress/benchmark and negative asset proof.
 - Mac/Windows remote 1.50 checks cannot run before a push; physical desktop
-  clipboard/gamepad and IME composition remain unverified/unsupported as above.
+  clipboard/gamepad remain unverified on real desktops; IME composition preview is native on macOS/Windows as of 1.56 (Linux still unsupported).
 - The inherited box desktop rejects the gameplay resize assertion; the complete
   docs gate above uses isolated Xvfb and exercises it successfully (no skip).
 
@@ -1370,7 +1372,7 @@ covers the two remaining simulated subsystems.
 - [ ] GPU skinning / compute deform (needs a real-GL validation path beyond
       software rasterizers)
 - [ ] Phase 11 packaging e2e Linux/Windows legs (await first release tag)
-- [ ] IME composition preview (unsupported — no GLFW 3.4 preedit API)
+- [x] IME composition preview (1.56): Cocoa/Win32 native hooks; Linux unsupported
 - [ ] Variable-dt lockstep (fixed_dt accumulator already pins the sim clock)
 
 ### Verification
@@ -1436,7 +1438,7 @@ descent.
 - [ ] GPU skinning / compute deform (needs a real-GL validation path beyond
       software rasterizers)
 - [ ] Phase 11 packaging e2e Linux/Windows legs (await first release tag)
-- [ ] IME composition preview (unsupported — no GLFW 3.4 preedit API)
+- [x] IME composition preview (1.56): Cocoa/Win32 native hooks; Linux unsupported
 - [ ] Cost-weighted flow fields (rivers/mud as traversal cost, not just
       walls) — the Dijkstra already supports it; no map format expresses
       per-cell cost yet
@@ -1560,15 +1562,15 @@ missing-key diagnostics would catch.
       (arm64, Release + fakelua)
 - [x] `cmake --build build_no-lua -j 8`: passes (skeleton build)
 - [x] `python3 tools/check-docs.py`: **35 demos**, 31 suites,
-      **5501 assertions**
-- [x] `tools/verify-consumer.sh`: PASS, consumer prints **1.54.0**
+      **(see README assertion ledger)**
+- [x] `tools/verify-consumer.sh`: PASS, consumer prints **1.56.0**
 
 ### Deferred — next sinks identified by the same 1627 survey
 
 The survey was broader than one fix. These are ordered by (value ÷ risk) and
 none is in this phase:
 
-- [ ] **Public window/GL-context surface + single-frame pump.** 1627 calls
+- [x] **Public window/GL-context surface + single-frame pump.** (1.56) 1627 calls
       GLFW directly in 7 places (`SetWindowIcon`, `glfwGetVideoModes`,
       `SwapInterval`, focus query, and `bootstrap.cpp`'s loading-frame
       `SwapBuffers`/`PollEvents`). `src/platform/window.h` already implements
@@ -1578,7 +1580,12 @@ none is in this phase:
       times: `Font::LoadDefault` (latin only), `examples/hello/main.cpp`, and
       1627's `ui_system_bridge.cpp`. One `Font::AddSystemFallbacks()` would
       retire two copies.
-- [ ] **Typed settings + key bindings.** `AppPaths::ConfigPath()` and
+
+- [x] **Skeleton Spine bezier curves + transform constraints.** (1.56) Parse
+      `curve:[cx1,cy1,cx2,cy2]` into MixKeys/BezierMix and apply
+      `transformConstraints` after IK in pose evaluation; tests assert mid-time
+      pose differs from linear and JSON constraints bind.
+- [x] **Typed settings + key bindings.** (1.56) `AppPaths::ConfigPath()` and
       `SaveStore`'s key/value layer exist, but nothing provides typed
       getters, clamping, a bindings table or change callbacks — every game
       writes its own INI. 1627's `platform/config.hpp` is the reference.

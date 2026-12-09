@@ -83,6 +83,69 @@ Color JColor(const json &o, const char *key, const Color &dflt) {
 
 constexpr float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+struct CurveInfo {
+    bool stepped = false;
+    bool bezier = false;
+    float cx1 = 0.0f;
+    float cy1 = 0.0f;
+    float cx2 = 1.0f;
+    float cy2 = 1.0f;
+};
+
+CurveInfo ParseCurve(const json &k) {
+    CurveInfo c;
+    if (!k.is_object()) {
+        return c;
+    }
+    const auto it = k.find("curve");
+    if (it == k.end()) {
+        return c;
+    }
+    if (it->is_string()) {
+        c.stepped = it->get<std::string>() == "stepped";
+        return c;
+    }
+    if (it->is_array() && it->size() >= 4 && (*it)[0].is_number() && (*it)[1].is_number() &&
+        (*it)[2].is_number() && (*it)[3].is_number()) {
+        c.bezier = true;
+        c.cx1 = (*it)[0].get<float>();
+        c.cy1 = (*it)[1].get<float>();
+        c.cx2 = (*it)[2].get<float>();
+        c.cy2 = (*it)[3].get<float>();
+    }
+    return c;
+}
+
+/// Spine cubic: solve x(t)=u for t, return y(t). Controls are in unit space.
+float BezierMix(float u, float cx1, float cy1, float cx2, float cy2) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    float t = u;
+    for (int i = 0; i < 10; ++i) {
+        const float omt = 1.0f - t;
+        const float x = 3.0f * omt * omt * t * cx1 + 3.0f * omt * t * t * cx2 + t * t * t;
+        const float dx = 3.0f * omt * omt * cx1 + 6.0f * omt * t * (cx2 - cx1) +
+                         3.0f * t * t * (1.0f - cx2);
+        if (std::fabs(dx) < 1e-6f) {
+            break;
+        }
+        t = std::clamp(t - (x - u) / dx, 0.0f, 1.0f);
+    }
+    const float omt = 1.0f - t;
+    return 3.0f * omt * omt * t * cy1 + 3.0f * omt * t * t * cy2 + t * t * t;
+}
+
+float MixKeys(const SkeletonSystem::Key &a, const SkeletonSystem::Key &b, float time) {
+    if (a.stepped || b.stepped) {
+        return a.value;
+    }
+    const float span = b.time - a.time;
+    const float u = span <= 0.0f ? 1.0f : (time - a.time) / span;
+    if (a.bezier) {
+        return Lerp(a.value, b.value, BezierMix(u, a.cx1, a.cy1, a.cx2, a.cy2));
+    }
+    return Lerp(a.value, b.value, u);
+}
+
 template <typename T>
 int IndexOfName(const std::vector<T> &items, const std::string &name) {
     if (name.empty()) {
@@ -1082,13 +1145,22 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
         clip.loop = JBool(body, "loop", true);
 
         auto add_track = [&](int target, Track kind, float value, float time,
-                             bool stepped) -> bool {
+                             const CurveInfo &curve) -> bool {
+            Key key;
+            key.time = time;
+            key.value = value;
+            key.stepped = curve.stepped;
+            key.bezier = curve.bezier;
+            key.cx1 = curve.cx1;
+            key.cy1 = curve.cy1;
+            key.cx2 = curve.cx2;
+            key.cy2 = curve.cy2;
             for (TrackData &t : clip.tracks) {
                 if (t.bone == target && t.kind == kind) {
                     if (static_cast<int>(t.keys.size()) >= kMaxKeysPerTrack) {
                         return false;
                     }
-                    t.keys.push_back({time, value, stepped});
+                    t.keys.push_back(key);
                     return true;
                 }
             }
@@ -1098,7 +1170,7 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
             TrackData t;
             t.bone = target;
             t.kind = kind;
-            t.keys.push_back({time, value, stepped});
+            t.keys.push_back(key);
             clip.tracks.push_back(std::move(t));
             return true;
         };
@@ -1122,20 +1194,19 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
                     }
                     for (const json &k : arr) {
                         const float time = JFloat(k, "time", 0.0f);
-                        const bool stepped = JStr(k, "curve") == "stepped";
-                        make(time, stepped, k);
+                        make(time, ParseCurve(k), k);
                     }
                 };
-                each("rotate", [&](float t, bool s, const json &k) {
-                    add_track(bone, Track::Rotate, JFloat(k, "angle", 0.0f), t, s);
+                each("rotate", [&](float t, const CurveInfo &c, const json &k) {
+                    add_track(bone, Track::Rotate, JFloat(k, "angle", 0.0f), t, c);
                 });
-                each("translate", [&](float t, bool s, const json &k) {
-                    add_track(bone, Track::TranslateX, JFloat(k, "x", 0.0f), t, s);
-                    add_track(bone, Track::TranslateY, JFloat(k, "y", 0.0f), t, s);
+                each("translate", [&](float t, const CurveInfo &c, const json &k) {
+                    add_track(bone, Track::TranslateX, JFloat(k, "x", 0.0f), t, c);
+                    add_track(bone, Track::TranslateY, JFloat(k, "y", 0.0f), t, c);
                 });
-                each("scale", [&](float t, bool s, const json &k) {
-                    add_track(bone, Track::ScaleX, JFloat(k, "x", 1.0f), t, s);
-                    add_track(bone, Track::ScaleY, JFloat(k, "y", 1.0f), t, s);
+                each("scale", [&](float t, const CurveInfo &c, const json &k) {
+                    add_track(bone, Track::ScaleX, JFloat(k, "x", 1.0f), t, c);
+                    add_track(bone, Track::ScaleY, JFloat(k, "y", 1.0f), t, c);
                 });
             }
         }
@@ -1153,7 +1224,7 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
                 }
                 for (const json &k : arr) {
                     add_track(slot, Track::SlotAlpha, JColor(k, "color", Color::White()).a,
-                              JFloat(k, "time", 0.0f), JStr(k, "curve") == "stepped");
+                              JFloat(k, "time", 0.0f), ParseCurve(k));
                 }
             }
         }
@@ -1178,7 +1249,15 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
                 DeformKey key;
                 key.time = JFloat(k, "time", 0.0f);
                 key.offset = static_cast<int>(JFloat(k, "offset", 0.0f));
-                key.stepped = JStr(k, "curve") == "stepped";
+                {
+                    const CurveInfo curve = ParseCurve(k);
+                    key.stepped = curve.stepped;
+                    key.bezier = curve.bezier;
+                    key.cx1 = curve.cx1;
+                    key.cy1 = curve.cy1;
+                    key.cx2 = curve.cx2;
+                    key.cy2 = curve.cy2;
+                }
                 const json vals = k.value("vertices", json::array());
                 if (!vals.is_array()) {
                     if (error != nullptr) {
@@ -1284,6 +1363,80 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
         }
         clip.duration = std::max(0.0f, JFloat(body, "duration", last));
         asset.clips.push_back(std::move(clip));
+    }
+
+    auto ingest_transform = [&](const json &arr) -> int {
+        if (!arr.is_array()) {
+            return 1;
+        }
+        for (const json &tc : arr) {
+            if (!tc.is_object()) {
+                return fail("'transform' entries must be objects");
+            }
+            TransformConstraint c;
+            c.name = JStr(tc, "name");
+            if (c.name.empty()) {
+                c.name = "transform" + std::to_string(asset.transform_constraints.size());
+            }
+            const std::string target_name = JStr(tc, "target");
+            c.target = IndexOfName(asset.bones, target_name);
+            if (c.target < 0) {
+                return fail("transform constraint '" + c.name +
+                            "' needs a known 'target' bone");
+            }
+            if (tc.contains("bones") && tc["bones"].is_array()) {
+                for (const json &bn : tc["bones"]) {
+                    if (!bn.is_string()) {
+                        continue;
+                    }
+                    const int bi = IndexOfName(asset.bones, bn.get<std::string>());
+                    if (bi < 0) {
+                        return fail("transform constraint '" + c.name +
+                                    "' references unknown bone '" + bn.get<std::string>() +
+                                    "'");
+                    }
+                    c.bones.push_back(bi);
+                }
+            } else {
+                const std::string bone_name = JStr(tc, "bone");
+                const int bi = IndexOfName(asset.bones, bone_name);
+                if (bi < 0) {
+                    return fail("transform constraint '" + c.name +
+                                "' needs 'bones' or a known 'bone'");
+                }
+                c.bones.push_back(bi);
+            }
+            auto mix01 = [&](const char *key, float dflt) {
+                float v = JFloat(tc, key, dflt);
+                if (v > 1.0f) {
+                    v *= 0.01f;  // Spine percentages
+                }
+                return std::clamp(v, 0.0f, 1.0f);
+            };
+            c.mix_rotate = mix01("rotate", 1.0f);
+            c.mix_x = mix01("x", 1.0f);
+            c.mix_y = mix01("y", 1.0f);
+            c.mix_scale_x = mix01("scaleX", 1.0f);
+            c.mix_scale_y = mix01("scaleY", 1.0f);
+            c.offset_rotation = JFloat(tc, "offsetRotation", 0.0f);
+            c.offset_x = JFloat(tc, "offsetX", 0.0f);
+            c.offset_y = JFloat(tc, "offsetY", 0.0f);
+            c.offset_scale_x = JFloat(tc, "offsetScaleX", 0.0f);
+            c.offset_scale_y = JFloat(tc, "offsetScaleY", 0.0f);
+            c.local = JBool(tc, "local", false);
+            c.relative = JBool(tc, "relative", false);
+            asset.transform_constraints.push_back(std::move(c));
+        }
+        return 1;
+    };
+    if (doc.contains("transform")) {
+        if (ingest_transform(doc["transform"]) == kInvalid) {
+            return kInvalid;
+        }
+    } else if (doc.contains("transformConstraints")) {
+        if (ingest_transform(doc["transformConstraints"]) == kInvalid) {
+            return kInvalid;
+        }
     }
 
     const std::string texture =
@@ -1402,6 +1555,7 @@ void SkeletonSystem::ResetPose(Instance &inst) const {
     }
     EnsureDeformBuffers(*asset, inst);
     ComposeWorld(inst);
+    ApplyTransformConstraints(*asset, inst);
 }
 
 bool SkeletonSystem::ResetBone(int id, int bone) {
@@ -1442,12 +1596,7 @@ float SkeletonSystem::SampleTrack(const TrackData &track, float time) {
     }
     const Key &a = keys[hi - 1];
     const Key &b = keys[hi];
-    if (b.stepped) {
-        return a.value;
-    }
-    const float span = b.time - a.time;
-    const float u = span <= 0.0f ? 1.0f : (time - a.time) / span;
-    return Lerp(a.value, b.value, u);
+    return MixKeys(a, b, time);
 }
 
 void SkeletonSystem::SampleDeformStream(const DeformTrack &track, float time,
@@ -1479,12 +1628,15 @@ void SkeletonSystem::SampleDeformStream(const DeformTrack &track, float time,
     }
     const DeformKey &a = track.keys[hi - 1];
     const DeformKey &b = track.keys[hi];
-    if (b.stepped) {
+    if (a.stepped || b.stepped) {
         apply_key(a);
         return;
     }
     const float span = b.time - a.time;
-    const float u = span <= 0.0f ? 1.0f : (time - a.time) / span;
+    float u = span <= 0.0f ? 1.0f : (time - a.time) / span;
+    if (a.bezier) {
+        u = BezierMix(u, a.cx1, a.cy1, a.cx2, a.cy2);
+    }
     std::vector<float> va, vb;
     apply_key(a);
     va.swap(out);
@@ -1633,6 +1785,94 @@ void SkeletonSystem::ComposeWorld(Instance &inst) const {
         inst.world[i] = bone.parent >= 0 && static_cast<size_t>(bone.parent) < inst.world.size()
                             ? inst.world[static_cast<size_t>(bone.parent)] * local
                             : local;
+    }
+}
+
+void SkeletonSystem::ApplyTransformConstraints(const Asset &asset, Instance &inst) const {
+    if (asset.transform_constraints.empty() || inst.pose.empty()) {
+        return;
+    }
+    constexpr float kRad = 0.017453292519943295f;
+    constexpr float kDeg = 57.29577951308232f;
+    bool dirty = false;
+    for (const TransformConstraint &tc : asset.transform_constraints) {
+        if (tc.target < 0 || static_cast<size_t>(tc.target) >= inst.pose.size()) {
+            continue;
+        }
+        const Bone &target = inst.pose[static_cast<size_t>(tc.target)];
+        const Affine2 &target_world = inst.world[static_cast<size_t>(tc.target)];
+        for (int bi : tc.bones) {
+            if (bi < 0 || static_cast<size_t>(bi) >= inst.pose.size()) {
+                continue;
+            }
+            Bone &bone = inst.pose[static_cast<size_t>(bi)];
+            if (tc.local) {
+                if (tc.relative) {
+                    bone.rotation += (target.rotation + tc.offset_rotation) * tc.mix_rotate;
+                    bone.position.x += (target.position.x + tc.offset_x) * tc.mix_x;
+                    bone.position.y += (target.position.y + tc.offset_y) * tc.mix_y;
+                    bone.scale.x += (target.scale.x - 1.0f + tc.offset_scale_x) * tc.mix_scale_x;
+                    bone.scale.y += (target.scale.y - 1.0f + tc.offset_scale_y) * tc.mix_scale_y;
+                } else {
+                    bone.rotation =
+                        Lerp(bone.rotation, target.rotation + tc.offset_rotation, tc.mix_rotate);
+                    bone.position.x =
+                        Lerp(bone.position.x, target.position.x + tc.offset_x, tc.mix_x);
+                    bone.position.y =
+                        Lerp(bone.position.y, target.position.y + tc.offset_y, tc.mix_y);
+                    bone.scale.x =
+                        Lerp(bone.scale.x, target.scale.x + tc.offset_scale_x, tc.mix_scale_x);
+                    bone.scale.y =
+                        Lerp(bone.scale.y, target.scale.y + tc.offset_scale_y, tc.mix_scale_y);
+                }
+            } else {
+                const Affine2 parent =
+                    bone.parent >= 0 && static_cast<size_t>(bone.parent) < inst.world.size()
+                        ? inst.world[static_cast<size_t>(bone.parent)]
+                        : Affine2{};
+                const float parent_ang = ParentAngle(parent);
+                // World matrices already include local rotation.
+                const float bone_world_rot = ParentAngle(inst.world[static_cast<size_t>(bi)]);
+                const float target_world_rot =
+                    ParentAngle(target_world) + tc.offset_rotation * kRad;
+                if (tc.relative) {
+                    bone.rotation +=
+                        ((target_world_rot - bone_world_rot) * kDeg) * tc.mix_rotate;
+                } else {
+                    const float want =
+                        Lerp(bone_world_rot, target_world_rot, tc.mix_rotate);
+                    bone.rotation = (want - parent_ang) * kDeg;
+                }
+                const Vec2 bone_world = inst.world[static_cast<size_t>(bi)].Map({0, 0});
+                const Vec2 target_pos = target_world.Map({tc.offset_x, tc.offset_y});
+                Vec2 want_pos = bone_world;
+                if (tc.relative) {
+                    want_pos.x += (target_pos.x - bone_world.x) * tc.mix_x;
+                    want_pos.y += (target_pos.y - bone_world.y) * tc.mix_y;
+                } else {
+                    want_pos.x = Lerp(bone_world.x, target_pos.x, tc.mix_x);
+                    want_pos.y = Lerp(bone_world.y, target_pos.y, tc.mix_y);
+                }
+                // Convert desired world position into parent-local translation.
+                const float det = parent.a * parent.d - parent.b * parent.c;
+                if (std::fabs(det) > 1e-8f) {
+                    const float ix = want_pos.x - parent.tx;
+                    const float iy = want_pos.y - parent.ty;
+                    bone.position.x = (parent.d * ix - parent.c * iy) / det;
+                    bone.position.y = (-parent.b * ix + parent.a * iy) / det;
+                }
+                bone.scale.x =
+                    Lerp(bone.scale.x, target.scale.x + tc.offset_scale_x, tc.mix_scale_x);
+                bone.scale.y =
+                    Lerp(bone.scale.y, target.scale.y + tc.offset_scale_y, tc.mix_scale_y);
+            }
+            dirty = true;
+        }
+        if (dirty) {
+            // Recompose so later constraints see updated worlds.
+            ComposeWorld(inst);
+            dirty = false;
+        }
     }
 }
 
@@ -1906,6 +2146,7 @@ void SkeletonSystem::SetTime(int id, float seconds) {
     if (asset != nullptr) {
         SamplePose(*asset, inst);
         ComposeWorld(inst);
+        ApplyTransformConstraints(*asset, inst);
     }
 }
 
@@ -1929,6 +2170,7 @@ void SkeletonSystem::SetPoseWeight(int id, float weight) {
     if (asset != nullptr) {
         SamplePose(*asset, inst);
         ComposeWorld(inst);
+        ApplyTransformConstraints(*asset, inst);
     }
 }
 
@@ -2144,6 +2386,27 @@ std::string SkeletonSystem::AttachmentName(int id, int attachment) const {
     }
     return asset->attachments[static_cast<size_t>(attachment)].name;
 }
+
+int SkeletonSystem::TransformConstraintCount(int id) const {
+    if (!Has(id)) {
+        return 0;
+    }
+    const Asset *asset = AssetOfInstance(instances_[static_cast<size_t>(id) - 1]);
+    return asset ? static_cast<int>(asset->transform_constraints.size()) : 0;
+}
+
+std::string SkeletonSystem::TransformConstraintName(int id, int index) const {
+    if (!Has(id)) {
+        return {};
+    }
+    const Asset *asset = AssetOfInstance(instances_[static_cast<size_t>(id) - 1]);
+    if (!asset || index < 0 ||
+        static_cast<size_t>(index) >= asset->transform_constraints.size()) {
+        return {};
+    }
+    return asset->transform_constraints[static_cast<size_t>(index)].name;
+}
+
 
 // ---------------------------------------------------------------------------
 // mesh / soft-skin queries
@@ -2645,6 +2908,7 @@ void SkeletonSystem::Update(float dt) {
         }
         SamplePose(*asset, inst);
         ComposeWorld(inst);
+        ApplyTransformConstraints(*asset, inst);
         stats_.instances += 1;
         stats_.bones_posed += static_cast<int>(inst.pose.size());
     }

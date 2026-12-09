@@ -601,4 +601,12 @@ std::string_view Input::GamepadName(int pad) const {
     return name ? std::string_view{name} : std::string_view{};
 }
 
+void Input::SetComposition(std::string_view utf8) {
+    composition_.assign(utf8.begin(), utf8.end());
+}
+
+void Input::ClearComposition() {
+    composition_.clear();
+}
+
 } // namespace fake2d

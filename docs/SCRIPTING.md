@@ -596,9 +596,18 @@ are in). Positions are pixels, y down, with the root usually at the feet.
 | `skins` | `{slot = attachment}` substitutions applied in one call |
 | `animations` | per bone `rotate`/`translate`/`scale` key lists, per slot `color`, mesh `deform`, and `events` |
 
-A key is `{time, angle}` / `{time, x, y}` and may carry `"curve": "stepped"` to
-hold the previous pose until it lands instead of easing into it. A clip's
+A key is `{time, angle}` / `{time, x, y}` and may carry a Spine-style curve:
+`"curve": "stepped"` holds the previous pose until the next key; `"curve": [cx1,
+cy1, cx2, cy2]` is a cubic bezier on the *outgoing* segment in unit time/value
+space (same controls Spine exports). Omit the field for linear. A clip's
 duration is the last authored moment unless `duration` says otherwise.
+
+**Transform constraints.** Top-level `"transform"` or `"transformConstraints"`
+arrays accept Spine-style objects `{name, bone|bones, target, rotate, x, y,
+scaleX, scaleY, offsetRotation, offsetX, offsetY, offsetScaleX, offsetScaleY,
+local, relative}`. Mix fields may be 0..1 or Spine percentages 0..100. Applied
+after each pose sample (and after `SetTime`). Path constraints and clipping
+attachments are still out of scope.
 
 ```json
 "animations": { "run": { "loop": true, "bones": {
@@ -991,8 +1000,32 @@ neutral; pressed/released edges are produced against the previous snapshot.
 | `window_resizable() -> bool`, `window_set_resizable(flag)` | Toggle user resizing (and query it). |
 | `window_set_min_size(w, h)` | Minimum user-resizable size (0 = no constraint on that axis). |
 | `window_cursor(shape)` | Cursor shape: 0 arrow, 1 ibeam, 2 crosshair, 3 hand, 4 hresize, 5 vresize. |
+| `window_set_vsync(flag)` / `window_vsync() -> bool` | Toggle vertical sync (`glfwSwapInterval`). |
+| `window_focused() -> bool` | OS input focus (false when headless). |
+| `window_pump()` | One-shot `PollEvents` + `SwapBuffers` (loading frames). |
+| `window_video_mode_count() -> n` | Primary-monitor mode count. |
+| `window_video_mode_w/h/hz(i) -> n` | Mode `i` width / height / refresh. |
+| `window_set_icon(rgba_bytes, w, h) -> bool` | Window icon from a flat RGBA byte string of length `w*h*4`. |
 
-These are safe no-ops in headless/CI runs (no window surface exists).
+These are safe no-ops in headless/CI runs (no window surface exists), except
+queries that simply return empty/false.
+
+### Typed settings & key bindings
+
+JSON document at `paths_config_path()` (`settings.json`). Numbers clamp on write;
+bindings live under the `"bindings"` object as `action -> key` and can be pushed
+onto `Input` with `settings_apply_bindings()`.
+
+| Function | Description |
+|---|---|
+| `settings_load()` / `settings_save() -> bool` | Load/save the config path. |
+| `settings_set_bool(key, v)` / `settings_get_bool(key, fallback)` | Bool values. |
+| `settings_set_int(key, v, lo, hi)` / `settings_get_int(key, fallback)` | Int with clamp. |
+| `settings_set_float(key, v, lo, hi)` / `settings_get_float(key, fallback)` | Float with clamp. |
+| `settings_set_str(key, v)` / `settings_get_str(key, fallback)` | String values. |
+| `settings_bind(action, key)` / `settings_binding(action) -> key` | Persist a key binding. |
+| `settings_apply_bindings()` | `ClearActions` + rebind from the stored table. |
+| `settings_clear_bindings()` | Drop every stored binding. |
 
 ### Random, easing & stats
 
@@ -1968,11 +2001,21 @@ freeing a texture. Lua texture arguments use handles from `sprite_load`.
 Backspace/Delete, Ctrl/Cmd A/C/X/V (GLFW clipboard), mouse placement; multiline
 wraps and keeps caret visible. Single-line paste drops newlines/control chars.
 0 max_chars = unlimited. Tests without a native window use an in-memory Input
-clipboard adapter. **GLFW 3.4**, pinned in CMake and inspected in glfw3.h, exposes
-committed `glfwSetCharCallback` characters, **no public preedit/composition API**.
-Chinese IME committed text works, but inline composition preview/underline and
-candidate-window positioning cannot be implemented honestly on this backend.
-There is no fake preedit, shaping/RTL or platform-native text view. Undo/redo is added in 1.49 below.
+clipboard adapter. **GLFW 3.4** still has no public preedit callback, so composition
+is bridged with platform hooks: **macOS** swizzles Cocoa `setMarkedText` /
+`unmarkText` / `insertText` on GLFW's content view; **Windows** subclasses the
+Win32 WndProc for `WM_IME_COMPOSITION` / `WM_IME_ENDCOMPOSITION` and reads
+`ImmGetCompositionStringW(GCS_COMPSTR)`. The UTF-8 preedit string is stored on
+`Input::CompositionText()` and drawn in the focused field at the caret with an
+underline; it is **never** written into the field until committed codepoints arrive
+through `glfwSetCharCallback` / `TextCodepoints()`. **Candidate-window positioning**
+is already wired (macOS `firstRectForCharacterRange`, Windows
+`ImmSetCompositionWindow` / `ImmSetCandidateWindow`); **Linux/X11/Wayland** still
+has no composition string bridge (GLFW builds the XIM with `XIMPreeditNothing`),
+so Linux gets candidate positioning only where the OS falls back, not inline
+preedit. Headless tests may `Input::SetComposition` to exercise drawing/state;
+that is not a real-desktop IME acceptance pass. No shaping/RTL or platform-native
+text view. Undo/redo is added in 1.49 below.
 
 **Runnable acceptance templates** (real FakeLua, real OFL CJK fallback asset):
 
@@ -2141,17 +2184,14 @@ clock. Focused fields keep their caret keys; Enter/A can re-activate a blurred
 text focus stop, Escape/pad B cancels editing. Clipboard still uses GLFW, with a
 headless in-memory adapter for tests; no claim of an OS clipboard on no-window runs.
 
-**IME investigation (still a limitation):** pinned GLFW 3.4's public `glfw3.h` and
-`glfw3native.h` expose no preedit callback. Cocoa's `setMarkedText` stores composition
-in GLFW's private `GLFWContentView`; X11 uses `Xutf8LookupString` for committed
-characters; Win32's public path supplies committed character events. Native-window
-handles alone do not expose a portable preedit event stream. Intercepting/replacing
-GLFW's private Cocoa input client / Win32 message procedure / XIM callbacks would
-be a platform-specific backend rewrite, not a safe extension here. No vendor fork,
-private-object scraping or fake preview was added. Committed IME characters,
-selection, clipboard and undo work; inline composition preview and candidate
-positioning remain explicitly unsupported. Shaping/RTL/platform-native text views
-remain outside this UI's scope.
+**IME status (1.56):** GLFW 3.4 still exposes no portable preedit API. Fake2d now
+hooks the platform backends that *do* expose composition: Cocoa marked-text
+swizzles and Win32 `WM_IME_COMPOSITION`, feeding `Input::CompositionText()` for
+inline underlined preview. Candidate caret rects were already pushed on macOS /
+Windows. Linux remains without a composition-string bridge because GLFW's X11
+path uses `XIMPreeditNothing | XIMStatusNothing`. Committed characters, selection,
+clipboard and undo continue to work on all platforms. Shaping/RTL/platform-native
+text views remain outside this UI's scope.
 
 **New runnable acceptance/measurement commands:**
 
@@ -2489,15 +2529,9 @@ physical gamepad was exercised on Mac/Windows; neither was physically
 tested, and this CI work does not claim a real-desktop manual pass.
 
 CPM remains pinned to GLFW **3.4** (`CMakeLists.txt`, `GIT_TAG 3.4`). Its public
-`glfw3.h`/`glfw3native.h` expose character callbacks/native handles but **no preedit
-callback, composition-range or candidate-window/caret-position API**. Checked the
-actual CPM source: Cocoa `setMarkedText` stores internal marked text and
-`firstRectForCharacterRange` has no engine caret hook; X11 creates its input context
-with `XIMPreeditNothing | XIMStatusNothing`; Win32 handles committed `WM_CHAR` /
-`WM_UNICHAR`, with no `WM_IME_COMPOSITION` handler. Fake2d registers
-`glfwSetCharCallback` for committed codepoints only. Native handles alone cannot
-supply one portable maintained composition contract; adding all three requires
-platform event-hook/fork ownership and separate IME validation. Therefore
-composition preview/underline/caret and candidate positioning remain **explicitly
-unsupported**. Committed Chinese input is not preedit. No vendor fork or misleading
-synthetic preview was added.
+headers still have no preedit callback. Fake2d 1.56 adds platform-native composition
+bridges on **macOS** and **Windows** (see Editing/IME above) plus the existing
+candidate-rect hooks; **Linux** still cannot surface a composition string through
+GLFW's `XIMPreeditNothing` context. Headless CI injects composition for draw/state
+coverage and does **not** claim a real-desktop IME pass. Committed Chinese input
+is still delivered only as `glfwSetCharCallback` codepoints.

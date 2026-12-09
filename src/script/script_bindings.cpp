@@ -5505,6 +5505,154 @@ void RegisterWindowApi(fakelua::State *state, Engine *engine) {
             [engine](fakelua::State *, double shape) {
                 engine->SetCursorShape(static_cast<int>(std::llround(shape)));
             }));
+
+    fakelua::RegisterNativeFunction(
+        state, "window_set_vsync", false,
+        std::function<void(fakelua::State *, bool)>(
+            [engine](fakelua::State *, bool on) { engine->SetVSync(on); }));
+    fakelua::RegisterNativeFunction(
+        state, "window_vsync", false,
+        std::function<bool(fakelua::State *)>(
+            [engine](fakelua::State *) { return engine->VSync(); }));
+    fakelua::RegisterNativeFunction(
+        state, "window_focused", false,
+        std::function<bool(fakelua::State *)>(
+            [engine](fakelua::State *) { return engine->WindowFocused(); }));
+    fakelua::RegisterNativeFunction(
+        state, "window_pump", false,
+        std::function<void(fakelua::State *)>(
+            [engine](fakelua::State *) { engine->PumpWindowFrame(); }));
+    fakelua::RegisterNativeFunction(
+        state, "window_video_mode_count", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [engine](fakelua::State *) -> std::int64_t {
+                return static_cast<std::int64_t>(engine->VideoModes().size());
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "window_video_mode_w", false,
+        std::function<std::int64_t(fakelua::State *, double)>(
+            [engine](fakelua::State *, double index) -> std::int64_t {
+                const auto modes = engine->VideoModes();
+                const auto i = static_cast<std::size_t>(std::llround(index));
+                return i < modes.size() ? modes[i].width : 0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "window_video_mode_h", false,
+        std::function<std::int64_t(fakelua::State *, double)>(
+            [engine](fakelua::State *, double index) -> std::int64_t {
+                const auto modes = engine->VideoModes();
+                const auto i = static_cast<std::size_t>(std::llround(index));
+                return i < modes.size() ? modes[i].height : 0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "window_video_mode_hz", false,
+        std::function<std::int64_t(fakelua::State *, double)>(
+            [engine](fakelua::State *, double index) -> std::int64_t {
+                const auto modes = engine->VideoModes();
+                const auto i = static_cast<std::size_t>(std::llround(index));
+                return i < modes.size() ? modes[i].refresh_hz : 0;
+            }));
+    // Icon: pass a flat RGBA byte string (length must be w*h*4).
+    fakelua::RegisterNativeFunction(
+        state, "window_set_icon", false,
+        std::function<bool(fakelua::State *, std::string_view, double, double)>(
+            [engine](fakelua::State *, std::string_view rgba, double w, double h) {
+                const int width = static_cast<int>(std::llround(w));
+                const int height = static_cast<int>(std::llround(h));
+                if (width <= 0 || height <= 0) {
+                    return false;
+                }
+                const std::size_t need = static_cast<std::size_t>(width) *
+                                         static_cast<std::size_t>(height) * 4u;
+                if (rgba.size() < need) {
+                    return false;
+                }
+                engine->SetWindowIcon(reinterpret_cast<const unsigned char *>(rgba.data()),
+                                      width, height);
+                return true;
+            }));
+
+    // Typed settings + key bindings
+    fakelua::RegisterNativeFunction(
+        state, "settings_load", false,
+        std::function<bool(fakelua::State *)>(
+            [engine](fakelua::State *) { return engine->GetSettings().LoadConfig(); }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_save", false,
+        std::function<bool(fakelua::State *)>(
+            [engine](fakelua::State *) { return engine->GetSettings().SaveConfig(); }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_set_bool", false,
+        std::function<void(fakelua::State *, std::string_view, bool)>(
+            [engine](fakelua::State *, std::string_view key, bool v) {
+                engine->GetSettings().SetBool(key, v);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_get_bool", false,
+        std::function<bool(fakelua::State *, std::string_view, bool)>(
+            [engine](fakelua::State *, std::string_view key, bool fb) {
+                return engine->GetSettings().GetBool(key, fb);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_set_int", false,
+        std::function<void(fakelua::State *, std::string_view, double, double, double)>(
+            [engine](fakelua::State *, std::string_view key, double v, double lo, double hi) {
+                engine->GetSettings().SetInt(key, static_cast<int>(std::llround(v)),
+                                             static_cast<int>(std::llround(lo)),
+                                             static_cast<int>(std::llround(hi)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_get_int", false,
+        std::function<std::int64_t(fakelua::State *, std::string_view, double)>(
+            [engine](fakelua::State *, std::string_view key, double fb) -> std::int64_t {
+                return engine->GetSettings().GetInt(key, static_cast<int>(std::llround(fb)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_set_float", false,
+        std::function<void(fakelua::State *, std::string_view, double, double, double)>(
+            [engine](fakelua::State *, std::string_view key, double v, double lo, double hi) {
+                engine->GetSettings().SetFloat(key, v, lo, hi);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_get_float", false,
+        std::function<double(fakelua::State *, std::string_view, double)>(
+            [engine](fakelua::State *, std::string_view key, double fb) {
+                return engine->GetSettings().GetFloat(key, fb);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_set_str", false,
+        std::function<void(fakelua::State *, std::string_view, std::string_view)>(
+            [engine](fakelua::State *, std::string_view key, std::string_view v) {
+                engine->GetSettings().SetString(key, v);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_get_str", false,
+        std::function<std::string(fakelua::State *, std::string_view, std::string_view)>(
+            [engine](fakelua::State *, std::string_view key, std::string_view fb) {
+                return engine->GetSettings().GetString(key, fb);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_bind", false,
+        std::function<void(fakelua::State *, std::string_view, std::string_view)>(
+            [engine](fakelua::State *, std::string_view action, std::string_view key) {
+                engine->GetSettings().SetBinding(action, key);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_binding", false,
+        std::function<std::string(fakelua::State *, std::string_view)>(
+            [engine](fakelua::State *, std::string_view action) {
+                return engine->GetSettings().GetBinding(action);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_apply_bindings", false,
+        std::function<void(fakelua::State *)>([engine](fakelua::State *) {
+            engine->GetSettings().ApplyBindings(engine->GetInput());
+        }));
+    fakelua::RegisterNativeFunction(
+        state, "settings_clear_bindings", false,
+        std::function<void(fakelua::State *)>([engine](fakelua::State *) {
+            engine->GetSettings().ClearBinding();
+        }));
 }
 
 void RegisterDebugApi(fakelua::State *state) {
