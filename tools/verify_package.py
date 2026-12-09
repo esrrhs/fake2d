@@ -36,7 +36,7 @@ def main():
                 image=str(Path(tmp)/(name+'.png'))
                 demo(name,['--headless','--'+name+'-demo','--frames','240','--screenshot',image,'--shot-frame','60','--shot-min-colors','12'],screenshot=image,forbids=[r'\[UI_OVERFLOW\]'])
             native('stress_seed42','fake2d_engine_tests',['--gtest_filter=Seeds/UIStress.states/Seed42'])
-            native('ui_benchmark','fake2d_ui_benchmark',['--benchmark_filter=UI/'],['version=1.55.0','rich_batches_max='])
+            native('ui_benchmark','fake2d_ui_benchmark',['--benchmark_filter=UI/'],['version=1.56.0','rich_batches_max='])
             native('art','fake2d_engine_tests',['--gtest_filter=EngineContracts.art'],['[art] PASS'])
             for name,frames,shot in [('mario',180,None),('snooker',900,500),('contra',2500,1800)]:
                 image=str(Path(tmp)/(name+'.png'));args=['--headless','--ai','--frames',str(frames),'--'+name+'-demo','--screenshot',image]

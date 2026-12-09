@@ -21,7 +21,7 @@ TEST(InstalledConsumer, PublicAPI) {
                 (unsigned long long)engine.FrameIndex());
     const std::string printed=testing::internal::GetCapturedStdout();
     std::fwrite(printed.data(),1,printed.size(),stdout);
-    EXPECT_NE(printed.find("consumer: 1.55"),std::string::npos);
+    EXPECT_NE(printed.find("consumer: 1.56"),std::string::npos);
 }
 
 // These are the same three former shell metadata/version predicates.
