@@ -11,7 +11,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#else
+#elif !defined(__EMSCRIPTEN__)
 #include <csignal>
 #include <execinfo.h>
 #include <sys/wait.h>
@@ -66,6 +66,10 @@ void WriteCrashReport(const char *reason) {
         for (USHORT i = 0; i < count; ++i) {
             std::fprintf(file, "  #%u %p\n", static_cast<unsigned>(i), frames[i]);
         }
+#elif defined(__EMSCRIPTEN__)
+        // No execinfo backtrace on WASM; the browser DevTools console holds
+        // the JS/WASM stack for the same failure.
+        std::fputs("  (backtrace unavailable on WebAssembly; see browser console)\n", file);
 #else
         void *frames[64];
         const int count = backtrace(frames, 64);
@@ -117,6 +121,9 @@ LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS *info) {
     WriteCrashReport(reason);
     return EXCEPTION_EXECUTE_HANDLER;
 }
+#elif defined(__EMSCRIPTEN__)
+// WebAssembly traps are reported by the browser/runtime; there is no POSIX
+// signal handler or fork/exec crash dialog on this target.
 #else
 void FatalSignal(int sig) {
     const char *reason = "fatal signal";
@@ -140,7 +147,7 @@ void InstallCrashHandler() {
     }
 #if defined(_WIN32)
     SetUnhandledExceptionFilter(UnhandledFilter);
-#else
+#elif !defined(__EMSCRIPTEN__)
     for (const int sig : {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS}) {
         std::signal(sig, FatalSignal);
     }
@@ -241,6 +248,10 @@ void ErrorDialog(std::string_view title, std::string_view message) {
         return w;
     };
     MessageBoxW(nullptr, wide(m).c_str(), wide(t).c_str(), MB_OK | MB_ICONERROR);
+#elif defined(__EMSCRIPTEN__)
+    // No native message boxes in the browser; the message is already in the
+    // console/log and the page can surface window.onerror itself.
+    std::fprintf(stderr, "[fake2d dialog] %s: %s\n", t.c_str(), m.c_str());
 #else
     [[maybe_unused]] auto esc = [](const std::string &s) {
         std::string o;

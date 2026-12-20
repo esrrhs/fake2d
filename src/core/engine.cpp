@@ -14,6 +14,10 @@
 #include <string_view>
 #include <vector>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
 namespace fake2d {
 
 struct Engine::Impl {
@@ -345,6 +349,14 @@ int Engine::Run(int max_frames) {
         impl_->window.SwapBuffers();
 
         ++impl_->frame_index;
+#if defined(__EMSCRIPTEN__)
+        // The browser owns the event loop and composites the canvas. Yield
+        // once per frame (the web target links with -sASYNCIFY) so input
+        // events, timers and page rendering advance. A production web build
+        // can instead drive one extracted frame step via
+        // emscripten_set_main_loop and drop Asyncify.
+        emscripten_sleep(0);
+#endif
     }
 
     if (impl_->recording_input) {

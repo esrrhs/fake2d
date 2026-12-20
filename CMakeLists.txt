@@ -32,29 +32,62 @@ option(FAKE2D_BUILD_TESTS "Register headless test suites with CTest" ON)
 
 # Instrument owned targets only; dependency code is outside the coverage scope.
 option(FAKE2D_COVERAGE "Instrument Linux/GCC core library line coverage" OFF)
+
+# Emscripten browser demo (web/web_main.cpp -> fake2d_web.html/.js/.wasm).
+option(FAKE2D_BUILD_WEB "Build the Emscripten/WebAssembly browser demo" OFF)
 if (FAKE2D_COVERAGE)
     if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         message(FATAL_ERROR "FAKE2D_COVERAGE requires Linux and GCC/gcov")
     endif ()
 endif ()
 
-if (FAKE2D_WITH_FAKELUA)
-    find_package(fakelua REQUIRED)
-    message(STATUS "Found FakeLua: ${fakelua_DIR}")
-else ()
-    message(STATUS "FakeLua scripting disabled (FAKE2D_WITH_FAKELUA=OFF)")
-endif ()
+if (EMSCRIPTEN)
+    # ── WebAssembly / browser build ──────────────────────────────────────
+    # Emscripten ships its own GLFW3 port (-sUSE_GLFW=3), WebGL2 GL headers
+    # and libGL; the desktop CPM GLFW + find_package(OpenGL) path is skipped.
+    # FakeLua has not been ported to wasm yet (its core pulls JIT, OpenSSL,
+    # libevent and DB clients), so scripting is forced off and the stub host
+    # is used. Browser content is driven through the C++ frame callback.
+    if (FAKE2D_WITH_FAKELUA)
+        message(WARNING
+            "FAKE2D_WITH_FAKELUA=ON is not supported under Emscripten yet; "
+            "forcing it OFF (script stub).")
+        set(FAKE2D_WITH_FAKELUA OFF CACHE BOOL "" FORCE)
+    endif ()
+    set(FAKE2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(FAKE2D_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
-set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
-set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-CPMAddPackage(
-    NAME glfw
-    GITHUB_REPOSITORY glfw/glfw
-    GIT_TAG 3.4
-)
+    add_library(fake2d_web_glfw INTERFACE)
+    target_compile_options(fake2d_web_glfw INTERFACE "-sUSE_GLFW=3")
+    target_link_options(fake2d_web_glfw INTERFACE
+        "-sUSE_GLFW=3"
+        "-sMIN_WEBGL_VERSION=2"
+        "-sMAX_WEBGL_VERSION=2"
+        "-sALLOW_MEMORY_GROWTH=1")
+    add_library(glfw ALIAS fake2d_web_glfw)
+    add_library(fake2d_web_gl INTERFACE)
+    add_library(OpenGL::GL ALIAS fake2d_web_gl)
+else ()
+    if (FAKE2D_WITH_FAKELUA)
+        find_package(fakelua REQUIRED)
+        message(STATUS "Found FakeLua: ${fakelua_DIR}")
+    else ()
+        message(STATUS "FakeLua scripting disabled (FAKE2D_WITH_FAKELUA=OFF)")
+    endif ()
+
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    CPMAddPackage(
+        NAME glfw
+        GITHUB_REPOSITORY glfw/glfw
+        GIT_TAG 3.4
+    )
+
+    find_package(OpenGL REQUIRED)
+endif ()
 
 CPMAddPackage(
     NAME nlohmann_json
@@ -62,8 +95,6 @@ CPMAddPackage(
     VERSION 3.11.3
     OPTIONS "JSON_BuildTests OFF" "JSON_Install OFF"
 )
-
-find_package(OpenGL REQUIRED)
 
 add_subdirectory(src)
 if (FAKE2D_COVERAGE)
@@ -188,10 +219,15 @@ if (FAKE2D_BUILD_EXAMPLES)
     endif ()
 endif ()
 
+if (EMSCRIPTEN AND FAKE2D_BUILD_WEB)
+    add_subdirectory(web)
+endif ()
+
 # --- Install: make fake2d consumable by other projects via find_package ---
 # Ships the CPM-built GLFW archive alongside libfake2d.a so consumers link
 # only fake2d::fake2d and every transitive dependency resolves locally.
-if (FAKE2D_INSTALL)
+# The Emscripten build produces a browser bundle, not a system package.
+if (FAKE2D_INSTALL AND NOT EMSCRIPTEN)
     include(CMakePackageConfigHelpers)
 
     # Imported targets referenced from the exported interface must be globally

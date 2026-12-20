@@ -2,7 +2,12 @@
 
 #include <cstdio>
 
-#if defined(__APPLE__)
+#if defined(__EMSCRIPTEN__)
+// Browser/WASM build targets WebGL2 = OpenGL ES 3.0. The final link uses
+// -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2; all GL entry points are
+// provided by Emscripten's libGL (no runtime loader needed).
+#include <GLES3/gl3.h>
+#elif defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION 1
 #include <OpenGL/gl3.h>
 #else
@@ -64,7 +69,18 @@ namespace fake2d::glcaps {
 // Renderer::Init while the context is current.
 inline bool legacy_mode = false;
 
+// True on the Emscripten/WebGL2 build. The GL version string there starts
+// with "WebGL 2.0", which the desktop major-version parse would otherwise
+// misclassify as a legacy GL 2.x context. Shaders are rewritten to
+// "#version 300 es" instead of GLSL 1.20.
+inline bool gles_mode = false;
+
 inline void Detect() {
+#if defined(__EMSCRIPTEN__)
+    gles_mode = true;
+    legacy_mode = false;
+    return;
+#else
     const char *version = reinterpret_cast<const char *>(glGetString(GL_VERSION));
     int major = 0;
     if (version) {
@@ -74,6 +90,7 @@ inline void Detect() {
         }
     }
     legacy_mode = major < 3;
+#endif
 }
 
 } // namespace fake2d::glcaps

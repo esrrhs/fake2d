@@ -444,6 +444,10 @@ void Input::NewFrame(void *native_window) {
         pad_connected_[pad] = 0;
         std::memset(pad_buttons_[pad], 0, sizeof(pad_buttons_[pad]));
         std::memset(pad_axes_[pad], 0, sizeof(pad_axes_[pad]));
+        // Emscripten's GLFW3 port does not implement the mapped-gamepad API
+        // (glfwGetGamepadState is absent from libglfw); pads stay neutral on
+        // the web build until the HTML5 Gamepad API is wired in directly.
+#if !defined(__EMSCRIPTEN__)
         if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1 + pad)) {
             GLFWgamepadstate state{};
             if (glfwGetGamepadState(GLFW_JOYSTICK_1 + pad, &state)) {
@@ -456,6 +460,7 @@ void Input::NewFrame(void *native_window) {
                 }
             }
         }
+#endif
     }
 }
 

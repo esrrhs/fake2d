@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>fake2d · WebAssembly</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: radial-gradient(1200px 700px at 50% -10%, #16233b 0%, #0a0f1a 55%, #070a12 100%);
+      color: #e6eefc;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100%;
+      padding: 20px 16px 28px;
+    }
+    header { width: 100%; max-width: 1000px; display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+    header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+    header .tag { font-size: 12px; color: #7fd4ff; border: 1px solid rgba(127,212,255,.35); padding: 1px 8px; border-radius: 999px; }
+    header .spacer { flex: 1; }
+    #status { font-size: 12px; color: #8ea3c4; min-height: 18px; }
+    #stage {
+      position: relative;
+      width: 100%;
+      max-width: 960px;
+      aspect-ratio: 16 / 9;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(127,212,255,.14);
+      background: #0b1220;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #loading {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px;
+      color: #9fb6d8; font-size: 14px;
+      background: #0b1220;
+      transition: opacity .35s ease;
+    }
+    .spinner {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 3px solid rgba(127,212,255,.18);
+      border-top-color: #7fd4ff;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    footer { width: 100%; max-width: 1000px; margin-top: 12px; color: #7186a8; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    code { color: #9fd8ff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>fake2d engine</h1>
+    <span class="tag">WebAssembly · WebGL2 · GLFW/Emscripten</span>
+    <span class="spacer"></span>
+    <span id="status">正在加载 wasm…</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="loading"><div class="spinner"></div><div id="loading-text">编译产物加载中…</div></div>
+  </div>
+
+  <footer>
+    <span>移动鼠标产生拖尾 · 按住鼠标变色 · <code>Space</code> 暂停</span>
+    <span id="build-info">fake2d 1.56 · 无 FakeLua（C++ frame callback 驱动）</span>
+  </footer>
+
+  <script>
+    const loading = document.getElementById('loading');
+    const statusEl = document.getElementById('status');
+    const loadingText = document.getElementById('loading-text');
+    function hideLoading() {
+      loading.style.opacity = '0';
+      setTimeout(() => { loading.style.display = 'none'; }, 400);
+    }
+    // Emscripten's glue starts with `var Module = typeof Module !== ...`, so
+    // this must be a `var` (a global `const Module` would be a redeclaration
+    // SyntaxError) and must execute before the generated glue script tag.
+    // Do NOT write the triple-mustache script token anywhere in this file
+    // except the real injection point below: the templater replaces every
+    // occurrence, including tokens inside JS comments.
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      print: (...a) => { console.log('[fake2d]', ...a); },
+      printErr: (...a) => { console.warn('[fake2d]', ...a); },
+      setStatus: (text) => { if (text) statusEl.textContent = text; },
+      onRuntimeInitialized: () => {
+        statusEl.textContent = '运行中';
+        hideLoading();
+      }
+    };
+    window.addEventListener('error', (e) => {
+      loadingText.textContent = '运行出错：' + (e.message || e.type);
+    });
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
