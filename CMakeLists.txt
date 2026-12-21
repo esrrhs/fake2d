@@ -104,12 +104,30 @@ if (EMSCRIPTEN)
             if (_fl_inc)
                 target_include_directories(fakelua_web_modules PRIVATE ${_fl_inc})
             endif ()
-            # No link back to fakelua here: fakelua already links this library
-            # PUBLIC, and the cycle made fakelua appear twice on the final link
-            # line (plain and WHOLE_ARCHIVE), which CMake 3.31 rejects with
-            # "specified without any feature or 'DEFAULT' feature". The module
-            # objects only need fakelua's headers, added above; unresolved
-            # symbols are satisfied when the executable links fakelua.
+            # Link fakelua for its usage requirements (include dirs of its
+            # dependencies) but keep it out of this library's link interface:
+            # fakelua links this library PUBLIC, and propagating fakelua back
+            # made it appear twice on the final link line (plain and
+            # WHOLE_ARCHIVE), which CMake 3.31 rejects.
+            set_property(TARGET fakelua_web_modules PROPERTY LINK_LIBRARIES fakelua)
+            # With CPM_SOURCE_CACHE the dependency sources are not under
+            # ${CMAKE_BINARY_DIR}/_deps, so take the real include dirs from
+            # the dependency targets instead of the hardcoded paths above.
+            foreach (_fl_dep fakelua pugixml yaml-cpp tomlplusplus tomlplusplus::tomlplusplus inih)
+                if (TARGET ${_fl_dep})
+                    foreach (_fl_prop INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+                        get_target_property(_fl_dep_inc ${_fl_dep} ${_fl_prop})
+                        if (_fl_dep_inc)
+                            target_include_directories(fakelua_web_modules PRIVATE ${_fl_dep_inc})
+                        endif ()
+                    endforeach ()
+                    get_target_property(_fl_dep_src ${_fl_dep} SOURCE_DIR)
+                    if (_fl_dep_src)
+                        target_include_directories(fakelua_web_modules PRIVATE
+                            "${_fl_dep_src}" "${_fl_dep_src}/include" "${_fl_dep_src}/src")
+                    endif ()
+                endif ()
+            endforeach ()
         endif ()
         target_link_libraries(fakelua PUBLIC fakelua_web_modules)
         message(STATUS "FakeLua for WebAssembly: built from source")
