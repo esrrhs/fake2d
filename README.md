@@ -2,6 +2,8 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
+> 🎮 **Play online:** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) — try all 36 built-in demos right in your browser (WebAssembly), no install needed. Append `?demo=<name>` (for example [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)) to jump straight to a demo.
+
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -89,6 +91,8 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 ---
 
 ## 🎮 Runnable Demos Matrix
+
+**🌐 Online demo:** all of these demos run in the browser at [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/). The page opens the demo launcher; use `?demo=<name>` to open one directly, e.g. [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario) or [`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn) (`<name>` is the demo flag without the `--` and `-demo`).
 
 Fake2D comes with 36 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, sprite stacking, spatial audio, immediate UI, and graphical post-processing:
 

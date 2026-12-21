@@ -2,6 +2,8 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
+> 🎮 **在线试玩：** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) —— 无需安装，在浏览器里即可直接试玩全部 36 个内置 Demo（WebAssembly）。在链接后加上 `?demo=<名称>`（例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)）可直接跳转到指定 Demo。
+
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -89,6 +91,8 @@ Fake2D 不仅是渲染器，更是一套自洽完备的 2D 游戏开发平台：
 ---
 
 ## 🎮 精彩内置 Demo 矩阵
+
+**🌐 在线演示：** 下面这些 Demo 都可以在浏览器中直接运行：[https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/)。页面默认打开 Demo 启动器；用 `?demo=<名称>` 可直接打开某个 Demo，例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)、[`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn)（`<名称>` 即启动参数去掉 `--` 和 `-demo` 后的部分）。
 
 Fake2D 仓库自带 36 个可直接运行的高质量 Demo，并提供一个引擎内启动器供你自由挑选，涵盖平台跳跃、经典街机、清版动作、纵版弹幕射击、斯诺克台球物理、魂斗罗式横版射击、城市模拟经营、红警式即时战略、心跳回忆式视觉小说、迷宫寻路、即时 UI、战争迷雾、带投影阴影的实时 2D 光照、关键帧驱动的 2D 骨骼动画、精灵堆叠（sprite stacking）、多趟后处理与空间音频等各个维度：
 
