@@ -1,35 +1,91 @@
-# Emscripten browser target: produces fake2d_web.html + fake2d_web.js +
-# fake2d_web.wasm. Configure from the repository root with:
+# Emscripten browser targets.
+#
+#   fake2d_hello_web  the full demo host (launcher + all catalogue demos, FakeLua)
+#                     -> build-web/web/fake2d_hello.html/.js/.wasm/.data
+#   fake2d_web        the original zero-asset C++ showcase kept from the first port
+#
+# Configure from the repository root with:
 #
 #   emcmake cmake -S . -B build-web -DFAKE2D_BUILD_WEB=ON \
-#       -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=<local nlohmann-src>
-#   cmake --build build-web --target fake2d_web
-#
-# then serve the output directory over http:// (file:// blocks fetch of .wasm):
-#   python3 -m http.server 8080 -d build-web/web
+#       -DFAKE2D_FAKELUA_SOURCE_DIR=/path/to/fakelua -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build-web --target fake2d_hello_web -j
+#   python3 -m http.server 8123 -d build-web/web
+#   open http://127.0.0.1:8123/fake2d_hello.html[?demo=mario]
 
-add_executable(fake2d_web web_main.cpp)
-target_link_libraries(fake2d_web PRIVATE fake2d::fake2d)
+# The demo asset tree must be complete: generated maps/sheets/clips are made by
+# a native fake2d_hello --generate-assets run (generated files are not in git).
+set(FAKE2D_WEB_ASSET_DIR "${CMAKE_SOURCE_DIR}/assets" CACHE PATH
+    "Asset directory preloaded into the web build")
 
-# Emit an .html entry point using our own shell template.
-set_target_properties(fake2d_web PROPERTIES SUFFIX ".html")
-
-target_link_options(fake2d_web PRIVATE
-    # Browser integration.
+set(FAKE2D_WEB_COMMON_LINK_OPTIONS
     "-sUSE_GLFW=3"
     "-sMIN_WEBGL_VERSION=2"
     "-sMAX_WEBGL_VERSION=2"
     "-sALLOW_MEMORY_GROWTH=1"
-    # Engine::Run keeps its desktop while-loop; emscripten_sleep(0) yields to
-    # the browser each frame, which requires Asyncify.
-    "-sASYNCIFY=1"
-    "-sSTACK_SIZE=1048576"
+    "-sSTACK_SIZE=4MB"
+    "-fwasm-exceptions"
+    "-sFORCE_FILESYSTEM=1"
+    "-lidbfs.js"
+    "-sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString"
+    "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
+    "-sEXIT_RUNTIME=0"
     "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
-    # Keep symbols usable for browser stack traces / quick iteration.
     "$<$<CONFIG:Debug>:-g>"
-    "$<$<CONFIG:Release>:-O2>"
+    "$<$<CONFIG:Release>:-O2;-g0>"
+)
+set(FAKE2D_WEB_COMMON_COMPILE_OPTIONS
+    "-fwasm-exceptions"
+    "$<$<CONFIG:Release>:-O2;-g0>"
 )
 
-# The .html/.js/.wasm triplet is written next to the build-tree target.
+# --- fake2d_hello (full engine + demos) ------------------------------------
+if (TARGET fake2d_hello)
+    # Stage the runtime scripts from their tracked source directory so the
+    # preload does not depend on the gitignored working-dir copy.
+    set(_web_scripts "${CMAKE_SOURCE_DIR}/examples/hello/scripts")
+
+    add_custom_target(fake2d_web_check_assets
+        COMMAND ${CMAKE_COMMAND}
+            -DASSET_DIR=${FAKE2D_WEB_ASSET_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_assets.cmake
+        COMMENT "Checking web demo assets are generated"
+        VERBATIM)
+
+    add_executable(fake2d_hello_web
+        "${CMAKE_SOURCE_DIR}/examples/hello/main.cpp"
+        web_platform.cpp)
+    target_include_directories(fake2d_hello_web PRIVATE
+        "${CMAKE_SOURCE_DIR}/examples/hello"
+        "${CMAKE_SOURCE_DIR}/third_party/stb"
+        "${CMAKE_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_options(fake2d_hello_web PRIVATE
+        -Wno-deprecated-declarations ${FAKE2D_WEB_COMMON_COMPILE_OPTIONS})
+    target_link_libraries(fake2d_hello_web PRIVATE fake2d::fake2d)
+    add_dependencies(fake2d_hello_web fake2d_web_check_assets)
+    set_target_properties(fake2d_hello_web PROPERTIES
+        OUTPUT_NAME fake2d_hello
+        SUFFIX ".html"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/web")
+    target_link_options(fake2d_hello_web PRIVATE
+        ${FAKE2D_WEB_COMMON_LINK_OPTIONS}
+        "--preload-file=${FAKE2D_WEB_ASSET_DIR}@/assets"
+        "--preload-file=${_web_scripts}@/scripts"
+        # Browser has no system fonts: ship DejaVu Sans as the default face and a
+        # Noto Sans CJK SC subset (characters used by the demos) at the Linux
+        # system paths the engine and demo scripts probe.
+        "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/DejaVuSans.ttf@/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/fonts/NotoSansCJKsc-demo-subset.otf@/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+    set_property(TARGET fake2d_hello_web APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shell.html;${CMAKE_CURRENT_SOURCE_DIR}/fonts/DejaVuSans.ttf;${CMAKE_CURRENT_SOURCE_DIR}/fonts/NotoSansCJKsc-demo-subset.otf")
+endif ()
+
+# --- fake2d_web (C++ showcase) ----------------------------------------------
+add_executable(fake2d_web web_main.cpp web_platform.cpp)
+target_include_directories(fake2d_web PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(fake2d_web PRIVATE fake2d::fake2d)
+target_compile_options(fake2d_web PRIVATE ${FAKE2D_WEB_COMMON_COMPILE_OPTIONS})
 set_target_properties(fake2d_web PROPERTIES
+    SUFFIX ".html"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/web")
+target_link_options(fake2d_web PRIVATE ${FAKE2D_WEB_COMMON_LINK_OPTIONS})

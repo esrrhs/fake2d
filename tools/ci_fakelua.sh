@@ -322,11 +322,27 @@ case "$cmd" in
         src=${FAKELUA_SRC:-${RUNNER_TEMP:-/tmp}/fakelua-src}
         build=${FAKELUA_BUILD:-${RUNNER_TEMP:-/tmp}/flbuild}
         mkdir -p "$prefix"
+        # Public HTTPS clone, never an interactive credential prompt: a transient
+        # GitHub 401/5xx used to surface as "could not read Username" on macOS
+        # (engine (macos), PR #7). Retry a few times before giving up.
+        export GIT_TERMINAL_PROMPT=0
+        git_retry() {
+            local n=1
+            until "$@"; do
+                if [ "$n" -ge 4 ]; then
+                    echo "ci_fakelua: git failed after $n attempts: $*" >&2
+                    return 1
+                fi
+                echo "ci_fakelua: git attempt $n failed, retrying: $*" >&2
+                n=$((n + 1))
+                sleep $((n * 5))
+            done
+        }
         if [ ! -d "$src/.git" ]; then
             rm -rf "$src"
-            git clone --no-checkout https://github.com/esrrhs/fakelua "$src"
+            git_retry git -c credential.helper= clone --no-checkout https://github.com/esrrhs/fakelua.git "$src"
         fi
-        git -C "$src" fetch --depth 1 origin "$FAKELUA_REF"
+        git_retry git -c credential.helper= -C "$src" fetch --depth 1 origin "$FAKELUA_REF"
         git -C "$src" checkout FETCH_HEAD
         extra=()
         if [ -n "${OPENSSL_PREFIX:-}" ]; then

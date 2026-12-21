@@ -1,7 +1,24 @@
 // Dedicated demo bootstrap, sharing unchanged private asset/launcher helpers.
 #include "demo_support.h"
+#include <memory>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#include "web_platform.h"
+#endif
 
-int main(int argc, char **argv) {
+/// Browser session plumbing: RunDemoSession builds and initialises one engine
+/// session, then hands it to the browser driver instead of blocking in Run().
+struct SessionHooks {
+    fake2d::Engine *engine = nullptr;
+    bool *shot_blank = nullptr;
+    bool strict_assets = false;
+    bool headless = false;
+    int max_frames = 0;
+};
+int RunDemoSession(int argc, char **argv, SessionHooks *hooks);
+
+
+int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     fake2d::EngineConfig cfg;
     cfg.title = "fake2d";
     cfg.width = 960;
@@ -33,6 +50,7 @@ int main(int argc, char **argv) {
     bool regen_assets = false;
     bool generate_assets = false;
     bool launcher_mode = false;
+    bool custom_script = false;
     // Script backend: -1 lets the run decide (see the note where
     // cfg.script_jit is set), 0 forces the interpreter, 1 forces the GCC JIT.
     int jit_choice = -1;
@@ -89,7 +107,7 @@ int main(int argc, char **argv) {
                 "  --ui-layout-demo  Dynamic text/number/language/resize acceptance scenarios\n"
                 "  --ui-features-demo  Containers, skin, rich input, focus/menu/modal, virtual "
                 "list\n"
-                "  --entry PATH  Run a Lua script; UI migration reference: docs/SCRIPTING.md#ui\n"
+                "  --entry PATH  Run a Lua script (alias: --script PATH); UI migration reference: docs/SCRIPTING.md#ui\n"
                 "Demos:\n");
             for (const auto &demo : fake2d::kDemos) std::printf("  --%s-demo\n", demo.flag);
             return 0;
@@ -172,9 +190,11 @@ int main(int argc, char **argv) {
             // Headless: advance one fixed_dt of gameplay per frame, so a
             // `--frames N` budget is a host-independent time budget.
             cfg.fixed_sim_dt = true;
-        } else if (arg == "--entry" && i + 1 < argc) {
+        } else if ((arg == "--entry" || arg == "--script") && i + 1 < argc) {
             // Dev/test hook: run an arbitrary script instead of a demo.
+            // --script is the documented alias used by exported game projects.
             cfg.script_entry = argv[++i];
+            custom_script = true;
         }
     }
 
@@ -215,9 +235,16 @@ int main(int argc, char **argv) {
     // picker run starts on the interpreter instead — same program, called
     // through the VM. A headless run keeps the JIT, because that is the backend
     // CI has always exercised, and `--jit` / `--interp` override either way.
+#if defined(__EMSCRIPTEN__)
+    // No GCC JIT exists in the browser: every script, including a custom
+    // --script/--entry project, runs on the interpreter.
+    cfg.script_jit = false;
+    (void)jit_choice;
+#else
     cfg.script_jit = jit_choice != 0 &&
                      (jit_choice > 0 || cfg.headless ||
                       (!launcher_mode && demo_info == nullptr));
+#endif
 
     // The engine auto-loads <resource root>/assets/lang at Init, so the demo
     // language packs must exist before the engine starts.
@@ -225,7 +252,13 @@ int main(int argc, char **argv) {
         EnsureI18nAssets();
     }
 
+#if defined(__EMSCRIPTEN__)
+    // Heap engine: the browser session outlives this function.
+    fake2d::Engine &engine = hooks != nullptr ? *new fake2d::Engine() : *new fake2d::Engine();
+    std::unique_ptr<fake2d::Engine> engine_owner(hooks != nullptr ? nullptr : &engine);
+#else
     fake2d::Engine engine;
+#endif
     if (!engine.Init(cfg)) {
         std::fprintf(stderr, "fake2d_hello: engine init failed\n");
         return 1;
@@ -317,12 +350,24 @@ int main(int argc, char **argv) {
     }
     // Generic host-level frame hook: the `--ai` key rhythm and screenshots
     // (visual regression; neither is game logic).
+#if defined(__EMSCRIPTEN__)
+    // Referenced by the frame callback, which runs after this frame returns.
+    bool &shot_blank = hooks != nullptr ? *new bool(false) : *new bool(false);
+    std::unique_ptr<bool> shot_owner(hooks != nullptr ? nullptr : &shot_blank);
+#else
     bool shot_blank = false;
+#endif
     const bool ai_injects_keys =
         cfg.ai_input &&
         (demo_info == nullptr || !AiScriptDriven(demo_info->flag));
     if (ai_injects_keys || !screenshot.empty()) {
-        engine.SetFrameCallback([&](fake2d::Engine &e) {
+        bool *shot_blank_ptr = &shot_blank;
+#if defined(__EMSCRIPTEN__)
+        engine.SetFrameCallback([=, &shot_blank_ptr](fake2d::Engine &e) {
+            bool &shot_blank = *shot_blank_ptr;
+#else
+        engine.SetFrameCallback([=, &shot_blank](fake2d::Engine &e) {
+#endif
             // Runs after this frame's script update, so what the rhythm sets
             // here is what the script sees on the next one -- one frame of
             // latency, which is what a human's finger costs too.
@@ -343,7 +388,15 @@ int main(int argc, char **argv) {
         });
     }
 
-    int rc = engine.Run(max_frames);
+    int rc = 0;
+#if defined(__EMSCRIPTEN__)
+    if (hooks != nullptr) {
+        engine.BeginFrames();
+    } else
+#endif
+    {
+        rc = engine.Run(max_frames);
+    }
 
     // Strict package gate: a run that could not load a shipped texture is a
     // failure even if the demo script painted a substitute and exited cleanly.
@@ -363,6 +416,7 @@ int main(int argc, char **argv) {
     // The launcher picked a demo: run it in a child, wait for it to close, then
     // come back to a fresh picker. A headless run only reports the request, so
     // a CI smoke test cannot spawn an unbounded second session.
+#if !defined(__EMSCRIPTEN__)
     if (const std::string chosen = engine.PendingRelaunch(); !chosen.empty()) {
         if (cfg.headless) {
             std::printf("fake2d_hello: would restart with --%s-demo\n",
@@ -383,5 +437,63 @@ int main(int argc, char **argv) {
                      argv[0]);
         return rc;
     }
+#endif
+#if defined(__EMSCRIPTEN__)
+    if (hooks != nullptr) {
+        // Hand the live engine to the browser frame driver; the session is
+        // finished later by the animation callback.
+        hooks->engine = &engine;
+        hooks->shot_blank = &shot_blank;
+        hooks->strict_assets = cfg.strict_assets;
+        hooks->headless = cfg.headless;
+        hooks->max_frames = max_frames;
+        return 0;
+    }
+#endif
     return shot_blank ? 2 : rc;
 }
+
+int main(int argc, char **argv) {
+#if defined(__EMSCRIPTEN__)
+    return fake2d::web::StartBrowserHost(argc, argv);
+#else
+    return RunDemoSession(argc, argv, nullptr);
+#endif
+}
+
+#if defined(__EMSCRIPTEN__)
+namespace fake2d::web {
+int StartDemoSession(int argc, char **argv, SessionHooks *hooks) {
+    return RunDemoSession(argc, argv, hooks);
+}
+int FinishDemoSession(SessionHooks *hooks) {
+    fake2d::Engine &engine = *hooks->engine;
+    int rc = engine.FinishFrames();
+    if (hooks->strict_assets) {
+        const std::size_t failed = engine.FailedAssetLoads();
+        if (failed > 0) {
+            std::fprintf(stderr,
+                         "fake2d_hello: strict assets: %zu texture load(s) failed\n",
+                         failed);
+            if (rc == 0) {
+                rc = 3;
+            }
+        }
+    }
+    if (hooks->shot_blank != nullptr && *hooks->shot_blank) {
+        rc = 2;
+    }
+    return rc;
+}
+std::string PendingDemo(SessionHooks *hooks) {
+    return hooks->engine->PendingRelaunch();
+}
+bool SessionHeadless(SessionHooks *hooks) { return hooks->headless; }
+void DestroyDemoSession(SessionHooks *hooks) {
+    delete hooks->engine;
+    hooks->engine = nullptr;
+    delete hooks->shot_blank;
+    hooks->shot_blank = nullptr;
+}
+}  // namespace fake2d::web
+#endif

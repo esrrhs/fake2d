@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>@@APP_TITLE@@</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b1220%27/%3E%3Crect x=%276%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3Crect x=%2717%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%276%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3C/svg%3E">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: radial-gradient(1200px 700px at 50% -10%, #16233b 0%, #0a0f1a 55%, #070a12 100%);
+      color: #e6eefc;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      display: flex; flex-direction: column; align-items: center;
+      min-height: 100%; padding: 14px 16px 18px;
+    }
+    header { width: 100%; max-width: 1100px; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+    .spacer { flex: 1; }
+    #status { font-size: 12px; color: #8ea3c4; min-height: 18px; }
+    button {
+      background: #13203a; color: #dce8fb; border: 1px solid rgba(127,212,255,.3);
+      border-radius: 8px; padding: 5px 10px; font: inherit; cursor: pointer;
+    }
+    button:hover { border-color: #7fd4ff; }
+    #stage {
+      position: relative; width: 100%; max-width: 1100px;
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(127,212,255,.14);
+      background: #0b1220;
+    }
+    canvas { display: block; width: 100%; height: auto; touch-action: none; outline: none; }
+    #stage:fullscreen { max-width: none; aspect-ratio: auto; border-radius: 0; }
+    #loading {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px; color: #9fb6d8; font-size: 14px; background: #0b1220;
+      transition: opacity .35s ease;
+    }
+    .bar { width: 60%; max-width: 420px; height: 8px; border-radius: 4px; background: rgba(127,212,255,.15); overflow: hidden; }
+    #progress { width: 0%; height: 100%; background: linear-gradient(90deg, #3aa0ff, #7fd4ff); transition: width .2s; }
+    #error-box {
+      display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; max-height: 40%;
+      overflow: auto; background: rgba(80, 16, 24, .92); border: 1px solid #ff6b7a; border-radius: 8px;
+      padding: 8px 12px; color: #ffd6da; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+    }
+    footer { width: 100%; max-width: 1100px; margin-top: 10px; color: #7186a8; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>@@APP_TITLE@@</h1>
+    <button id="btn-fullscreen" title="全屏">全屏</button>
+    <span class="spacer"></span>
+    <span id="status">正在加载 wasm…</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="loading">
+      <div id="loading-text">正在加载…</div>
+      <div class="bar"><div id="progress"></div></div>
+    </div>
+    <div id="error-box"></div>
+  </div>
+
+  <footer>
+    <span>键盘 / 鼠标 / 触屏操作 · fake2d @@ENGINE_VERSION@@ · WebAssembly</span>
+    <span id="audio-hint">点击画面启用声音</span>
+  </footer>
+
+  <script>
+    const loading = document.getElementById('loading');
+    const statusEl = document.getElementById('status');
+    const loadingText = document.getElementById('loading-text');
+    const progressEl = document.getElementById('progress');
+    const errorBox = document.getElementById('error-box');
+    const stage = document.getElementById('stage');
+    const canvas = document.getElementById('canvas');
+
+    function showError(text) {
+      errorBox.style.display = 'block';
+      errorBox.textContent += (errorBox.textContent ? '\n' : '') + text;
+    }
+    function hideLoading() {
+      progressEl.style.width = '100%';
+      loading.style.opacity = '0';
+      setTimeout(() => { loading.style.display = 'none'; }, 400);
+    }
+
+    // Entry script and extra flags baked in by tools/publish.py; ?args=--interp adds more.
+    const appArgs = @@APP_ARGS@@;
+    const params = new URLSearchParams(location.search);
+    const urlArgs = appArgs.slice();
+    if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
+
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else stage.requestFullscreen && stage.requestFullscreen();
+    });
+
+    // Audio unlock: browsers start AudioContext suspended until a user gesture.
+    function unlockAudio() {
+      const contexts = [];
+      if (Module.SDL2 && Module.SDL2.audioContext) contexts.push(Module.SDL2.audioContext);
+      if (window.miniaudio && window.miniaudio.devices) {
+        for (const d of window.miniaudio.devices) {
+          if (d && d.webaudio) contexts.push(d.webaudio.audioContext || d.webaudio);
+        }
+      }
+      for (const c of contexts) {
+        if (c.state === 'suspended') c.resume().catch(() => {});
+      }
+      const hint = document.getElementById('audio-hint');
+      if (hint) hint.textContent = '声音已启用';
+    }
+    for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'keydown']) {
+      window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+    }
+
+    // Do NOT write the triple-mustache script token anywhere except the real
+    // injection point below: the templater replaces every occurrence.
+    var Module = {
+      arguments: urlArgs,
+      canvas: canvas,
+      print: (...a) => { console.log('[game]', a.join(' ')); },
+      printErr: (...a) => {
+        const t = a.join(' ');
+        console.warn('[game]', t);
+        if (/error|fail|exception|abort/i.test(t) && !/AudioContext is closed/i.test(t)) showError(t);
+      },
+      setStatus: (text) => {
+        if (!text) return;
+        statusEl.textContent = text;
+        const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+        if (m) progressEl.style.width = Math.min(100, 100 * parseFloat(m[1]) / parseFloat(m[2])) + '%';
+        else loadingText.textContent = text;
+      },
+      preRun: [function () {
+        Module.addRunDependency('fake2d-idbfs');
+        try { FS.mkdir('/fake2d-user'); } catch (e) {}
+        try { FS.mount(IDBFS, {}, '/fake2d-user'); } catch (e) { console.warn('IDBFS mount failed', e); }
+        try { FS.mkdir('/fake2d-user/tmp'); } catch (e) {}
+        if (Module.ENV) Module.ENV.TMPDIR = '/fake2d-user/tmp/';
+        else Module.ENV = { TMPDIR: '/fake2d-user/tmp/' };
+        FS.syncfs(true, function (err) {
+          if (err) console.warn('IDBFS load failed', err);
+          Module.__fake2dIdbReady = true;
+          Module.removeRunDependency('fake2d-idbfs');
+        });
+      }],
+      onRuntimeInitialized: () => {
+        statusEl.textContent = '运行中';
+        hideLoading();
+        canvas.focus();
+      },
+      onAbort: (what) => { showError('Aborted: ' + what); statusEl.textContent = '已中止'; }
+    };
+    Module.__fake2dSession = (flag) => { statusEl.textContent = '运行中'; };
+    Module.__fake2dStopped = () => { statusEl.textContent = '已停止'; };
+    window.addEventListener('error', (e) => {
+      loadingText.textContent = '运行出错：' + (e.message || e.type);
+      showError(String(e.message || e.type));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      const reason = String(e.reason && (e.reason.message || e.reason));
+      if (/AudioContext is closed/i.test(reason)) { e.preventDefault(); return; }
+      showError('Promise: ' + e.reason);
+    });
+    window.addEventListener('beforeunload', () => {
+      try { Module.ccall('fake2d_web_sync_fs', null, [], []); } catch (e) {}
+    });
+    window.addEventListener('resize', () => { window.dispatchEvent(new Event('fake2d-resize')); });
+  </script>
+  <!-- @@PRELOAD_LOADER@@ -->
+  {{{ SCRIPT }}}
+</body>
+</html>

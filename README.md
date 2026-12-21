@@ -127,6 +127,12 @@ Fake2D comes with 36 rich, self-contained demos plus an in-engine launcher for p
 
 ---
 
+## 📦 Publishing
+
+`python3 tools/publish.py --targets linux,web` builds engine packages, and
+`python3 tools/publish.py --project <dir>` exports a Lua game project for Linux
+and the web. See [docs/PUBLISHING.md](docs/PUBLISHING.md).
+
 ## 🚀 Getting Started
 
 ### Prerequisites

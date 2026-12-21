@@ -62,6 +62,26 @@ bool Texture2D::UpdateRegion(int x, int y, int width, int height,
     }
     glBindTexture(GL_TEXTURE_2D, id_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+#if defined(__EMSCRIPTEN__)
+    // The texture was created as RGBA8 (see Create): a GL_RED sub-upload into
+    // an RGBA8 texture is GL_INVALID_OPERATION on WebGL2, and lazily
+    // rasterized TTF glyphs arrive through this path. Expand like Create().
+    std::vector<std::uint8_t> expanded_mask;
+    if (channels == 1) {
+        const std::size_t pixels = static_cast<std::size_t>(width) *
+                                    static_cast<std::size_t>(height);
+        expanded_mask.resize(pixels * 4);
+        for (std::size_t i = 0; i < pixels; ++i) {
+            expanded_mask[i * 4 + 0] = 255;
+            expanded_mask[i * 4 + 1] = 255;
+            expanded_mask[i * 4 + 2] = 255;
+            expanded_mask[i * 4 + 3] = data[i];
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA,
+                        GL_UNSIGNED_BYTE, expanded_mask.data());
+        return true;
+    }
+#endif
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, format,
                     GL_UNSIGNED_BYTE, data);
     return true;

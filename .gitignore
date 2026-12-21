@@ -130,3 +130,6 @@ reports/coverage/
 
 # Runtime copy of examples/hello/scripts/ (CMake, tests, run-from-root).
 /scripts/
+
+# Local native/web build trees and release output.
+build-linux/

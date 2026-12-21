@@ -121,6 +121,19 @@ public:
     /// headless frame budgets and screenshots can complete).
     int Run(int max_frames = 0);
 
+    /// Host-driven frame loop, for embedders that own the event loop (the
+    /// browser build drives these from emscripten_set_main_loop). Call
+    /// BeginFrames() once, StepFrame() once per frame until it returns false,
+    /// then FinishFrames() which performs the same end-of-run work as Run()
+    /// (input recording save, Shutdown) and returns Run()'s status.
+#if defined(__EMSCRIPTEN__)
+    struct WebLoopState;
+    static void WebLoopTick(void *arg);
+#endif
+    void BeginFrames();
+    bool StepFrame(int max_frames = 0);
+    int FinishFrames();
+
     void Shutdown();
 
     /// Set/replace the per-frame C++ hook (usable any time, including after Init).

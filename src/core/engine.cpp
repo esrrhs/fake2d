@@ -16,6 +16,7 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #endif
 
 namespace fake2d {
@@ -68,6 +69,10 @@ struct Engine::Impl {
     bool recording_input = false;
     bool replaying_input = false;
     bool ui_owned_cursor = false;
+    /// Frame clock carried between StepFrame() calls (see Engine::Run).
+    std::chrono::steady_clock::time_point prev_frame_time{};
+    bool run_finished = false;
+    int run_result = 0;
 };
 
 Engine::Engine() : impl_(std::make_unique<Impl>()) {}
@@ -195,18 +200,31 @@ bool Engine::Init(const EngineConfig &config) {
     return true;
 }
 
-int Engine::Run(int max_frames) {
-    if (!impl_->running) {
-        return 1;
+#if defined(__EMSCRIPTEN__)
+struct Engine::WebLoopState {
+    Engine *engine;
+    int max_frames;
+};
+
+#endif
+
+void Engine::BeginFrames() {
+    impl_->prev_frame_time = std::chrono::steady_clock::now();
+    impl_->run_finished = false;
+    impl_->run_result = 0;
+}
+
+bool Engine::StepFrame(int max_frames) {
+    if (!impl_->running || impl_->run_finished) {
+        return false;
     }
-
     using clock = std::chrono::steady_clock;
-    auto prev = clock::now();
-
-    while (!impl_->window.ShouldClose()) {
-        if (max_frames > 0 && impl_->frame_index >= static_cast<std::uint64_t>(max_frames)) {
-            break;
-        }
+    if (impl_->window.ShouldClose() ||
+        (max_frames > 0 && impl_->frame_index >= static_cast<std::uint64_t>(max_frames))) {
+        return false;
+    }
+    {
+        auto &prev = impl_->prev_frame_time;
         const auto now = clock::now();
         const double real_dt = std::chrono::duration<double>(now - prev).count();
         prev = now;
@@ -349,19 +367,21 @@ int Engine::Run(int max_frames) {
         impl_->window.SwapBuffers();
 
         ++impl_->frame_index;
-#if defined(__EMSCRIPTEN__)
-        // The browser owns the event loop and composites the canvas. Yield
-        // once per frame (the web target links with -sASYNCIFY) so input
-        // events, timers and page rendering advance. A production web build
-        // can instead drive one extracted frame step via
-        // emscripten_set_main_loop and drop Asyncify.
-        emscripten_sleep(0);
-#endif
     }
+    // Keep going unless this frame closed the window or used up the budget.
+    return !impl_->window.ShouldClose() &&
+           !(max_frames > 0 && impl_->frame_index >= static_cast<std::uint64_t>(max_frames));
+}
 
+int Engine::FinishFrames() {
+    if (impl_->run_finished) {
+        return impl_->run_result;
+    }
+    impl_->run_finished = true;
     if (impl_->recording_input) {
         if (!impl_->input_recorder.Save(impl_->config.record_path)) {
             Shutdown();
+            impl_->run_result = 1;
             return 1;
         }
         std::fprintf(stderr,
@@ -371,8 +391,45 @@ int Engine::Run(int max_frames) {
     }
 
     Shutdown();
-    return impl_->update_failed ? 1 : 0;
+    impl_->run_result = impl_->update_failed ? 1 : 0;
+    return impl_->run_result;
 }
+
+int Engine::Run(int max_frames) {
+    if (!impl_->running) {
+        return 1;
+    }
+    BeginFrames();
+#if defined(__EMSCRIPTEN__)
+    // The browser owns the event loop: hand one-frame steps to
+    // requestAnimationFrame through emscripten_set_main_loop and unwind out of
+    // main without returning (simulate_infinite_loop = 1). No Asyncify needed.
+    // The host entry point performs demo switching / relaunch from the loop
+    // callback via StepFrame/FinishFrames directly; Run() on the web is for
+    // simple single-session programs.
+    WebLoopState *state = new WebLoopState{this, max_frames};
+    emscripten_set_main_loop_arg(&Engine::WebLoopTick, state, 0, 1);
+    return 0;  // unreachable
+#else
+    while (StepFrame(max_frames)) {
+    }
+    return FinishFrames();
+#endif
+}
+
+#if defined(__EMSCRIPTEN__)
+void Engine::WebLoopTick(void *arg) {
+    auto *state = static_cast<WebLoopState *>(arg);
+    if (!state->engine->StepFrame(state->max_frames)) {
+        const int rc = state->engine->FinishFrames();
+        emscripten_cancel_main_loop();
+        delete state;
+        // Leave the page alive (canvas keeps the last frame) but report the
+        // status the desktop Run() would have returned.
+        emscripten_force_exit(rc);
+    }
+}
+#endif
 
 double Engine::PhysicsDt() const {
     return impl_->config.fixed_dt > 0.0f

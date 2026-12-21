@@ -602,7 +602,12 @@ std::string_view Input::GamepadName(int pad) const {
     if (!GamepadConnected(pad) || window_ == nullptr) {
         return {};
     }
+#if defined(__EMSCRIPTEN__)
+    // Emscripten's GLFW3 port has no mapped-gamepad API.
+    const char *name = nullptr;
+#else
     const char *name = glfwGetGamepadName(GLFW_JOYSTICK_1 + pad);
+#endif
     return name ? std::string_view{name} : std::string_view{};
 }
 

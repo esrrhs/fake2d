@@ -45,17 +45,73 @@ if (EMSCRIPTEN)
     # ── WebAssembly / browser build ──────────────────────────────────────
     # Emscripten ships its own GLFW3 port (-sUSE_GLFW=3), WebGL2 GL headers
     # and libGL; the desktop CPM GLFW + find_package(OpenGL) path is skipped.
-    # FakeLua has not been ported to wasm yet (its core pulls JIT, OpenSSL,
-    # libevent and DB clients), so scripting is forced off and the stub host
-    # is used. Browser content is driven through the C++ frame callback.
-    if (FAKE2D_WITH_FAKELUA)
-        message(WARNING
-            "FAKE2D_WITH_FAKELUA=ON is not supported under Emscripten yet; "
-            "forcing it OFF (script stub).")
-        set(FAKE2D_WITH_FAKELUA OFF CACHE BOOL "" FORCE)
+    #
+    # FakeLua (0a2835a or newer) builds an interpreter-only static core under
+    # Emscripten, but never installs a CMake package there, so it is pulled in
+    # from source: FAKE2D_FAKELUA_SOURCE_DIR if given, otherwise FetchContent
+    # of the pinned commit.
+    set(FAKE2D_FAKELUA_SOURCE_DIR "" CACHE PATH
+        "FakeLua source tree for the Emscripten build (empty = fetch pinned commit)")
+    set(FAKE2D_FAKELUA_GIT_REF "0a2835aab972125b822a22f28b6c36a88b087353" CACHE STRING
+        "FakeLua commit fetched for the Emscripten build")
+    if (FAKE2D_WITH_FAKELUA AND NOT TARGET fakelua)
+        set(FAKELUA_BUILD_WEB OFF CACHE BOOL "" FORCE)
+        set(FAKELUA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(FAKELUA_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+        if (FAKE2D_FAKELUA_SOURCE_DIR)
+            add_subdirectory("${FAKE2D_FAKELUA_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/_fakelua" EXCLUDE_FROM_ALL)
+        else ()
+            include(FetchContent)
+            FetchContent_Declare(fakelua_src
+                GIT_REPOSITORY https://github.com/esrrhs/fakelua.git
+                GIT_TAG ${FAKE2D_FAKELUA_GIT_REF})
+            FetchContent_MakeAvailable(fakelua_src)
+        endif ()
+        if (NOT TARGET fakelua::fakelua)
+            add_library(fakelua::fakelua ALIAS fakelua)
+        endif ()
+        # FakeLua adds ${CMAKE_SOURCE_DIR}/libs to its include path, which is
+        # fake2d's root when it is built as a subdirectory. Point it at the
+        # FakeLua source tree instead.
+        get_target_property(_fl_src_dir fakelua SOURCE_DIR)
+        get_filename_component(_fl_root "${_fl_src_dir}/.." ABSOLUTE)
+        target_include_directories(fakelua PRIVATE "${_fl_root}/libs")
+        # Same CMAKE_SOURCE_DIR issue: the static data-format modules and the
+        # runtime module are collected from ${CMAKE_SOURCE_DIR}/libs/<mod>, so
+        # as a subdirectory they were silently left out. Compile them here.
+        set(_fl_web_mod_srcs "")
+        foreach (_fl_mod runtime json csv yaml xml toml ini)
+            file(GLOB _fl_mod_srcs CONFIGURE_DEPENDS "${_fl_root}/libs/${_fl_mod}/*.cpp")
+            list(APPEND _fl_web_mod_srcs ${_fl_mod_srcs})
+        endforeach ()
+        if (NOT TARGET fakelua_web_modules)
+            add_library(fakelua_web_modules STATIC ${_fl_web_mod_srcs})
+            target_include_directories(fakelua_web_modules PRIVATE
+                "${_fl_root}/src" "${_fl_root}/src/platform" "${_fl_root}/include" "${_fl_root}/libs")
+            target_compile_options(fakelua_web_modules PRIVATE "-fwasm-exceptions")
+            foreach (_fl_dep pugixml yaml-cpp tomlplusplus inih)
+                if (TARGET ${_fl_dep})
+                    target_link_libraries(fakelua_web_modules PRIVATE ${_fl_dep})
+                endif ()
+            endforeach ()
+            target_include_directories(fakelua_web_modules PRIVATE
+                "${CMAKE_BINARY_DIR}/_deps/pugixml-src/src"
+                "${CMAKE_BINARY_DIR}/_deps/yaml_cpp-src/include"
+                "${CMAKE_BINARY_DIR}/_deps/tomlplusplus-src/include")
+            file(GLOB _fl_inih_dirs "${CMAKE_BINARY_DIR}/_deps/inih-src")
+            target_include_directories(fakelua_web_modules PRIVATE ${_fl_inih_dirs})
+            get_target_property(_fl_inc fakelua INCLUDE_DIRECTORIES)
+            if (_fl_inc)
+                target_include_directories(fakelua_web_modules PRIVATE ${_fl_inc})
+            endif ()
+            target_link_libraries(fakelua_web_modules PRIVATE fakelua)
+        endif ()
+        target_link_libraries(fakelua PUBLIC fakelua_web_modules)
+        message(STATUS "FakeLua for WebAssembly: built from source")
+    elseif (NOT FAKE2D_WITH_FAKELUA)
+        message(STATUS "FakeLua scripting disabled (FAKE2D_WITH_FAKELUA=OFF)")
     endif ()
     set(FAKE2D_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(FAKE2D_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
     add_library(fake2d_web_glfw INTERFACE)
     target_compile_options(fake2d_web_glfw INTERFACE "-sUSE_GLFW=3")
@@ -209,6 +265,19 @@ if (FAKE2D_BUILD_TESTS)
     add_test(NAME fake2d-coverage-deep COMMAND ${_regression_prefix} $<TARGET_FILE:fake2d_coverage_deep>)
     set_tests_properties(fake2d-coverage-deep PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 300
+        ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
+    add_executable(fake2d_web_shader_dialect_tests tests/web_shader_dialect_tests.cpp tests/gtest_main.cpp)
+    target_include_directories(fake2d_web_shader_dialect_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(fake2d_web_shader_dialect_tests PRIVATE GTest::gtest fake2d::fake2d)
+    target_compile_definitions(fake2d_web_shader_dialect_tests PRIVATE
+        FAKE2D_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+    if (FAKE2D_COVERAGE)
+        target_compile_options(fake2d_web_shader_dialect_tests PRIVATE --coverage -O0 -g)
+    endif ()
+    add_test(NAME fake2d-web-shader-dialect
+        COMMAND ${_regression_prefix} $<TARGET_FILE:fake2d_web_shader_dialect_tests>)
+    set_tests_properties(fake2d-web-shader-dialect PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
 endif ()
 

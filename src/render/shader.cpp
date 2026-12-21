@@ -1,5 +1,6 @@
 #include "fake2d/shader.h"
 #include "gl.h"
+#include "shader_dialect.h"
 
 #include <cctype>
 #include <cstdio>
@@ -149,44 +150,6 @@ std::string DowngradeToGlsl120(std::string_view src, bool vertex) {
     return result;
 }
 
-// WebGL2 accepts only GLSL ES (1.00 or 3.00). The engine's desktop sources
-// target "#version 330 core", but the subset they use — explicit
-// layout(location=N) qualifiers, in/out interface variables and the
-// texture() builtin — is already valid GLSL ES 3.00. Only the version
-// directive and default precision qualifiers need rewriting.
-std::string UpgradeToGlslEs300(std::string_view src) {
-    std::string out;
-    out.reserve(src.size() + 96);
-    bool had_version = false;
-    std::size_t start = 0;
-    while (start <= src.size()) {
-        std::size_t end = src.find('\n', start);
-        const bool last = end == std::string_view::npos;
-        if (last) end = src.size();
-        std::string_view line = src.substr(start, end - start);
-
-        std::size_t indent = 0;
-        while (indent < line.size() && (line[indent] == ' ' || line[indent] == '\t')) ++indent;
-        std::string_view body = line.substr(indent);
-
-        if (body.substr(0, 8) == "#version") {
-            had_version = true;
-            out += "#version 300 es\n";
-            out += "precision highp float;\n";
-            out += "precision highp int;\n";
-        } else {
-            out += std::string(line);
-            if (!last) out += '\n';
-        }
-        if (last) break;
-        start = end + 1;
-    }
-    if (!had_version) {
-        return "#version 300 es\nprecision highp float;\nprecision highp int;\n" + out;
-    }
-    return out;
-}
-
 const char *kDefaultVertexShader = R"(#version 330 core
 layout (location = 0) in vec2 a_pos;
 layout (location = 1) in vec2 a_uv;
@@ -273,6 +236,45 @@ void BindDefaultAttribLocations(GLuint program) {
 }
 
 } // namespace
+
+// WebGL2 accepts only GLSL ES (1.00 or 3.00). The engine's desktop sources
+// target "#version 330 core", but the subset they use — explicit
+// layout(location=N) qualifiers, in/out interface variables and the
+// texture() builtin — is already valid GLSL ES 3.00. Only the version
+// directive and default precision qualifiers need rewriting.
+std::string UpgradeToGlslEs300(std::string_view src) {
+    std::string out;
+    out.reserve(src.size() + 96);
+    bool had_version = false;
+    std::size_t start = 0;
+    while (start <= src.size()) {
+        std::size_t end = src.find('\n', start);
+        const bool last = end == std::string_view::npos;
+        if (last) end = src.size();
+        std::string_view line = src.substr(start, end - start);
+
+        std::size_t indent = 0;
+        while (indent < line.size() && (line[indent] == ' ' || line[indent] == '\t')) ++indent;
+        std::string_view body = line.substr(indent);
+
+        if (body.substr(0, 8) == "#version") {
+            had_version = true;
+            out += "#version 300 es\n";
+            out += "precision highp float;\n";
+            out += "precision highp int;\n";
+        } else {
+            out += std::string(line);
+            if (!last) out += '\n';
+        }
+        if (last) break;
+        start = end + 1;
+    }
+    if (!had_version) {
+        return "#version 300 es\nprecision highp float;\nprecision highp int;\n" + out;
+    }
+    return out;
+}
+
 
 Shader::Shader() = default;
 

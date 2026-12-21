@@ -144,6 +144,12 @@ UP/DOWN 或鼠标选择，ENTER 或点击启动，TAB 切换分类过滤（全�
 
 选中某个 Demo 后，宿主以 `--<flag>-demo` **拉起子进程**并等它结束：每个 Demo 都跑在干净的会话里、各自完成自己的资源与音频初始化，而关掉游戏后启动器还在原地，可以直接挑下一个。窗口模式下的 Demo 与启动器会跳过 GCC JIT、直接用解释器跑脚本，这一来一回因此只有一秒左右而不是五秒；`--jit` 强制原生编译，`--interp` 强制走 VM，无头模式（CI）仍按原样使用 JIT。
 
+## 📦 发布与导出
+
+`python3 tools/publish.py --targets linux,web` 可生成引擎发行包，
+`python3 tools/publish.py --project <目录>` 可把 Lua 游戏项目导出为 Linux 与网页版。
+详见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+
 ## 🚀 快速上手
 
 ### 环境依赖
