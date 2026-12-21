@@ -65,6 +65,7 @@ jobs:
       windows: ${{ steps.meta.outputs.windows }}
       macos: ${{ steps.meta.outputs.macos }}
       web: ${{ steps.meta.outputs.web }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     timeout-minutes: 90
 
     steps:
@@ -84,6 +85,17 @@ jobs:
           [ "$targets" = "all" ] && targets="linux,windows,macos,web"
           targets=",$targets,"
           echo "version=$ver" >> "$GITHUB_OUTPUT"
+          python3 - "$targets" >> "$GITHUB_OUTPUT" <<'PYJSON'
+          import json, sys
+          sel = sys.argv[1]
+          rows = [
+              {"os": "ubuntu-24.04", "label": "linux", "triplet": "linux-x64"},
+              {"os": "macos-15", "label": "macos", "triplet": "macos-arm64"},
+              {"os": "windows-2022", "label": "windows", "triplet": "windows-x64"},
+          ]
+          inc = [r for r in rows if "," + r["label"] + "," in sel]
+          print("matrix=" + json.dumps({"include": inc}, separators=(",", ":")))
+          PYJSON
           for t in linux windows macos web; do
             case "$targets" in
               *",$t,"*) echo "$t=true" >> "$GITHUB_OUTPUT" ;;
@@ -157,22 +169,12 @@ jobs:
   build:
     name: package ${{ matrix.label }}
     needs: assets
-    if: needs.assets.outputs[matrix.label] == 'true'
+    if: needs.assets.outputs.matrix != '{"include":[]}'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            label: linux
-            triplet: linux-x64
-          - os: macos-15
-            label: macos
-            triplet: macos-arm64
-          - os: windows-2022
-            label: windows
-            triplet: windows-x64
+      matrix: ${{ fromJSON(needs.assets.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
