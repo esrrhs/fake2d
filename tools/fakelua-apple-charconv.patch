@@ -1,0 +1,70 @@
+--- a/src/util/charconv_wrap.h
++++ b/src/util/charconv_wrap.h
+@@ -11,8 +11,66 @@
+ }// namespace fakelua::flchar
+ #else
+ #include <charconv>
++#include <type_traits>
++#if defined(__APPLE__)
++#include <cerrno>
++#include <cstdlib>
++#include <string>
++#include <system_error>
++#if __has_include(<xlocale.h>)
++#include <xlocale.h>
++#endif
++#include <locale.h>
++#endif
+ namespace fakelua::flchar {
+-using std::from_chars;
+ using from_chars_result = std::from_chars_result;
++#if defined(__APPLE__)
++// Do not import std::from_chars here: its deleted floating-point overloads
++// still take part in overload resolution and make a double overload ambiguous.
++// Forward the integer overloads explicitly instead.
++template <class T>
++    requires std::is_integral_v<T>
++inline from_chars_result from_chars(const char *first, const char *last, T &value, int base = 10) {
++    return std::from_chars(first, last, value, base);
++}
++// Apple libc++ deletes the floating-point overloads of std::from_chars, so
++// parse doubles with strtod_l. Leading whitespace and a leading '+' are
++// rejected, matching std::from_chars.
++inline from_chars_result from_chars(const char *first, const char *last, double &value) {
++    from_chars_result result{first, std::errc::invalid_argument};
++    if (first >= last || *first == '+' || *first == ' ' || *first == '\t' || *first == '\n' ||
++        *first == '\r' || *first == '\f' || *first == '\v') {
++        return result;
++    }
++    const std::string text(first, last);
++    static const locale_t c_locale = newlocale(LC_ALL_MASK, "C", nullptr);
++    // strtod accepts hex floats ("0x1p3"); std::from_chars does not.
++    std::string::size_type scan = text[0] == '-' ? 1 : 0;
++    if (text.compare(scan, 2, "0x") == 0 || text.compare(scan, 2, "0X") == 0) {
++        const std::string decimal = text.substr(0, scan + 1);
++        char *dend = nullptr;
++        value = strtod_l(decimal.c_str(), &dend, c_locale ? c_locale : LC_GLOBAL_LOCALE);
++        result.ptr = first + (dend - decimal.c_str());
++        result.ec = std::errc{};
++        return result;
++    }
++    char *end = nullptr;
++    errno = 0;
++    const double parsed = strtod_l(text.c_str(), &end, c_locale ? c_locale : LC_GLOBAL_LOCALE);
++    if (end == text.c_str()) {
++        return result;
++    }
++    result.ptr = first + (end - text.c_str());
++    if (errno == ERANGE) {
++        result.ec = std::errc::result_out_of_range;
++        return result;
++    }
++    value = parsed;
++    result.ec = std::errc{};
++    return result;
++}
++#else
++using std::from_chars;
++#endif
+ }// namespace fakelua::flchar
+ #endif

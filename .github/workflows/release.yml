@@ -256,6 +256,10 @@ jobs:
           git clone --no-checkout https://github.com/esrrhs/fakelua.git "$RUNNER_TEMP/fakelua-src"
           git -C "$RUNNER_TEMP/fakelua-src" fetch --depth 1 origin "$FAKELUA_REF"
           git -C "$RUNNER_TEMP/fakelua-src" checkout FETCH_HEAD
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # Apple libc++ has no floating-point std::from_chars (see tools/ci_fakelua.sh).
+            patch -p1 -N -d "$RUNNER_TEMP/fakelua-src" < tools/fakelua-apple-charconv.patch
+          fi
           extra=()
           if [ "$RUNNER_OS" = "macOS" ]; then
             extra=(-DCMAKE_PREFIX_PATH="$OPENSSL_PREFIX")

@@ -24,7 +24,7 @@ set -euo pipefail
 
 cmd=${1:?usage: tools/ci_fakelua.sh identity|install|verify}
 
-flag_id="rel-nt-nb-v3"
+flag_id="rel-nt-nb-v4"
 
 compiler_id() {
     local cxx=${CXX:-}
@@ -344,6 +344,17 @@ case "$cmd" in
         fi
         git_retry git -c credential.helper= -C "$src" fetch --depth 1 origin "$FAKELUA_REF"
         git -C "$src" checkout FETCH_HEAD
+        # Apple libc++ deletes floating-point std::from_chars; the pinned
+        # FakeLua core uses it when FAKELUA_WITH_BOOST is not defined (dynamic
+        # external modules). Apply the repo's compatibility patch on macOS.
+        if [ "$(uname -s)" = "Darwin" ]; then
+            patch_file="$(cd "$(dirname "$0")" && pwd)/fakelua-apple-charconv.patch"
+            if grep -q 'Apple libc++ deletes floating-point' "$src/src/util/charconv_wrap.h"; then
+                echo "ci_fakelua: Apple charconv patch already applied"
+            else
+                patch -p1 -N -d "$src" < "$patch_file"
+            fi
+        fi
         extra=()
         if [ -n "${OPENSSL_PREFIX:-}" ]; then
             extra+=(-DCMAKE_PREFIX_PATH="$OPENSSL_PREFIX")
