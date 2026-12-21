@@ -1935,7 +1935,7 @@ void UISystem::MeasureAutoNode(int idx, float avail_w, float avail_h) {
     case AutoNode::Kind::Text: {
         const float sc = AutoWidgetTextScale(node.scale);
         const float line_h = FontLineHeightPx(sc);
-        const bool use_hook_m = (node.font_face > 0 && text_hooks_.measure);
+        const bool use_hook_m = (node.font_face >= 0 && text_hooks_.measure);
         const float nat_w = use_hook_m ? text_hooks_.measure(node.text, sc * 32.0f, node.font_face)
                                        : (renderer_ ? renderer_->MeasureText(node.text, sc) : 0.0f);
         node.baseline = node.margin_t + node.pad_t + line_h * 0.8f;
@@ -1943,7 +1943,7 @@ void UISystem::MeasureAutoNode(int idx, float avail_w, float avail_h) {
             const float wrap_w = (inner_avail_w < 1e7f) ? inner_avail_w : nat_w;
             const float w = (wrap_w > 0.0f) ? std::min(nat_w, wrap_w) : 0.0f;
             const float h = (wrap_w > 0.0f && !node.text.empty())
-                                ? ((node.font_face > 0 && text_hooks_.measure_wrapped)
+                                ? ((node.font_face >= 0 && text_hooks_.measure_wrapped)
                                        ? text_hooks_.measure_wrapped(node.text, sc * 32.0f, wrap_w, node.font_face)
                                        : (renderer_ ? renderer_->GetFont().MeasureTextEx(node.text, sc, wrap_w) : 0.0f))
                                 : 0.0f;
@@ -1964,7 +1964,7 @@ void UISystem::MeasureAutoNode(int idx, float avail_w, float avail_h) {
         const float px_r = node.has_pad_override ? node.pad_r : ThemeMetric(node.kind == AutoNode::Kind::Tab ? "tab_pad_x" : "button_pad_x");
         const float py_t = node.has_pad_override ? node.pad_t : ThemeMetric(node.kind == AutoNode::Kind::Tab ? "tab_pad_y" : "button_pad_y");
         const float py_b = node.has_pad_override ? node.pad_b : ThemeMetric(node.kind == AutoNode::Kind::Tab ? "tab_pad_y" : "button_pad_y");
-        const float tw = (node.font_face > 0 && text_hooks_.measure)
+        const float tw = (node.font_face >= 0 && text_hooks_.measure)
                              ? text_hooks_.measure(node.text, sc * 32.0f, node.font_face)
                              : (renderer_ ? renderer_->MeasureText(node.text, sc) : 0.0f);
         const float lh = FontLineHeightPx(sc);
@@ -3667,7 +3667,7 @@ void UISystem::CommitAutoNode(int idx, const Rect &parent_bounds, bool overlay_p
         float used = node.scale;
         std::string drawn = node.text;
         const bool wrap = node.overflow == UITextOverflow::Wrap;
-        const bool use_hook_t = (node.font_face > 0 && text_hooks_.measure && text_hooks_.draw);
+        const bool use_hook_t = (node.font_face >= 0 && text_hooks_.measure && text_hooks_.draw);
         auto meas_txt = [&](std::string_view tv, float sc_val) -> float {
             return use_hook_t ? text_hooks_.measure(tv, sc_val * 32.0f, node.font_face)
                               : renderer_->MeasureText(tv, sc_val);
@@ -4002,7 +4002,7 @@ void UISystem::DrawButtonVisual(const Rect &r, bool hover, bool pressed, bool di
         float sc = std::min(scale, std::max(0.01f, (r.height - (pad_t + pad_b)) / std::max(1.0f, lh)));
         const float available = std::max(0.0f, r.width - (pad_l + pad_r));
         const int fface = style_node ? style_node->font_face : 0;
-        const bool use_hook_b = (fface > 0 && text_hooks_.measure && text_hooks_.draw);
+        const bool use_hook_b = (fface >= 0 && text_hooks_.measure && text_hooks_.draw);
         auto meas_b = [&](std::string_view sv, float s_val) -> float {
             return use_hook_b ? text_hooks_.measure(sv, s_val * 32.0f, fface)
                               : renderer_->MeasureText(sv, s_val);
