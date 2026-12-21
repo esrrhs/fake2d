@@ -278,8 +278,14 @@ void SpriteBatch::ApplyClip() const {
         return;
     }
     glEnable(GL_SCISSOR_TEST);
-    glScissor(static_cast<GLint>(clip_.x), static_cast<GLint>(clip_.y),
-              static_cast<GLsizei>(clip_.width), static_cast<GLsizei>(clip_.height));
+    // Round outward so sub-pixel float error (e.g. DPI/UI scaling) never clips
+    // the outer 1px border on the top or right edge.
+    const GLint sx0 = static_cast<GLint>(std::floor(clip_.x));
+    const GLint sy0 = static_cast<GLint>(std::floor(clip_.y));
+    const GLint sx1 = static_cast<GLint>(std::ceil(clip_.x + clip_.width));
+    const GLint sy1 = static_cast<GLint>(std::ceil(clip_.y + clip_.height));
+    glScissor(sx0, sy0, static_cast<GLsizei>(std::max(0, sx1 - sx0)),
+              static_cast<GLsizei>(std::max(0, sy1 - sy0)));
 }
 
 void SpriteBatch::ApplyClipUniforms() const {
