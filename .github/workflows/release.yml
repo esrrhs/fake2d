@@ -4,9 +4,37 @@ on:
   push:
     tags:
       - "v*.*.*"
+  # One-click multi-platform release from the Actions UI or `gh workflow run
+  # release.yml` (tools/publish.py --ci). Nothing is published unless asked:
+  # a GitHub Release is created only when create_release is true, Pages only
+  # when publish_pages is true. Tag pushes always create the Release.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (default: CMake project version)"
+        required: false
+        default: ""
+        type: string
+      targets:
+        description: "Comma list of linux,windows,macos,web (or all)"
+        required: false
+        default: "linux,windows,macos,web"
+        type: string
+      publish_pages:
+        description: "Deploy the web build to GitHub Pages"
+        required: false
+        default: false
+        type: boolean
+      create_release:
+        description: "Create a GitHub Release with the packages"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 # Same pinned fakelua as build.yml, and keep it that way: a release must ship
 # the engine that CI actually builds and verifies on Linux, macOS and Windows.
@@ -19,7 +47,9 @@ permissions:
 # shared library and OpenSSL, which the packaging scripts bundle.
 env:
   # ObjectSnapshotChain requires NativeObject::GetVersion.
-  FAKELUA_REF: e1f27d16d29aa72b79800d4b7beb8fe4d9fe9641
+  FAKELUA_REF: 0a2835aab972125b822a22f28b6c36a88b087353
+  # Public repos only: fail fast instead of prompting for credentials.
+  GIT_TERMINAL_PROMPT: "0"
 
 jobs:
   # Produce the demo maps with a real build once (plain JSON, portable across
@@ -29,10 +59,50 @@ jobs:
     name: generate demo assets
 
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      linux: ${{ steps.meta.outputs.linux }}
+      windows: ${{ steps.meta.outputs.windows }}
+      macos: ${{ steps.meta.outputs.macos }}
+      web: ${{ steps.meta.outputs.web }}
+      matrix: ${{ steps.meta.outputs.matrix }}
     timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve version and selected targets
+        id: meta
+        env:
+          IN_VERSION: ${{ inputs.version }}
+          IN_TARGETS: ${{ inputs.targets }}
+        run: |
+          set -eu
+          ver="${IN_VERSION:-}"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then ver="${GITHUB_REF_NAME#v}"; fi
+          if [ -z "$ver" ]; then ver=$(sed -n 's/^project(fake2d VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); fi
+          targets="${IN_TARGETS:-linux,windows,macos,web}"
+          [ "$targets" = "all" ] && targets="linux,windows,macos,web"
+          targets=",$targets,"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          python3 - "$targets" >> "$GITHUB_OUTPUT" <<'PYJSON'
+          import json, sys
+          sel = sys.argv[1]
+          rows = [
+              {"os": "ubuntu-24.04", "label": "linux", "triplet": "linux-x64"},
+              {"os": "macos-15", "label": "macos", "triplet": "macos-arm64"},
+              {"os": "windows-2022", "label": "windows", "triplet": "windows-x64"},
+          ]
+          inc = [r for r in rows if "," + r["label"] + "," in sel]
+          print("matrix=" + json.dumps({"include": inc}, separators=(",", ":")))
+          PYJSON
+          for t in linux windows macos web; do
+            case "$targets" in
+              *",$t,"*) echo "$t=true" >> "$GITHUB_OUTPUT" ;;
+              *) echo "$t=false" >> "$GITHUB_OUTPUT" ;;
+            esac
+          done
+          echo "version=$ver targets=$targets"
 
       - name: Install system packages
         run: |
@@ -58,7 +128,7 @@ jobs:
       - name: Checkout + build fakelua
         run: |
           set -eux
-          git clone --no-checkout https://github.com/esrrhs/fakelua "$RUNNER_TEMP/fakelua-src"
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git "$RUNNER_TEMP/fakelua-src"
           git -C "$RUNNER_TEMP/fakelua-src" fetch --depth 1 origin "$FAKELUA_REF"
           git -C "$RUNNER_TEMP/fakelua-src" checkout FETCH_HEAD
           cmake -S "$RUNNER_TEMP/fakelua-src" -B "$RUNNER_TEMP/flbuild" -G Ninja \
@@ -99,28 +169,21 @@ jobs:
   build:
     name: package ${{ matrix.label }}
     needs: assets
+    if: needs.assets.outputs.matrix != '{"include":[]}'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            label: linux
-            triplet: linux-x64
-          - os: macos-15
-            label: macos
-            triplet: macos-arm64
-          - os: windows-2022
-            label: windows
-            triplet: windows-x64
+      matrix: ${{ fromJSON(needs.assets.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Derive package version
         shell: bash
-        run: echo "VER=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        env:
+          VER: ${{ needs.assets.outputs.version }}
+        run: echo "VER=$VER" >> "$GITHUB_ENV"
 
       - name: (linux) toolchain
         if: runner.os == 'Linux'
@@ -190,9 +253,13 @@ jobs:
         shell: bash
         run: |
           set -eux
-          git clone --no-checkout https://github.com/esrrhs/fakelua "$RUNNER_TEMP/fakelua-src"
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git "$RUNNER_TEMP/fakelua-src"
           git -C "$RUNNER_TEMP/fakelua-src" fetch --depth 1 origin "$FAKELUA_REF"
           git -C "$RUNNER_TEMP/fakelua-src" checkout FETCH_HEAD
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # Apple libc++ has no floating-point std::from_chars (see tools/ci_fakelua.sh).
+            patch -p1 -N -d "$RUNNER_TEMP/fakelua-src" < tools/fakelua-apple-charconv.patch
+          fi
           extra=()
           if [ "$RUNNER_OS" = "macOS" ]; then
             extra=(-DCMAKE_PREFIX_PATH="$OPENSSL_PREFIX")
@@ -211,7 +278,7 @@ jobs:
         shell: msys2 {0}
         run: |
           set -eux
-          git clone --no-checkout https://github.com/esrrhs/fakelua ../fakelua-src
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git ../fakelua-src
           git -C ../fakelua-src fetch --depth 1 origin "$FAKELUA_REF"
           git -C ../fakelua-src checkout FETCH_HEAD
           cmake -S ../fakelua-src -B ../flbuild -G Ninja \
@@ -303,9 +370,116 @@ jobs:
           retention-days: 7
           path: stage/fake2d-${{ env.VER }}-${{ matrix.triplet }}
 
+  web:
+    name: package web
+    needs: assets
+    if: needs.assets.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      EMSDK_VERSION: 7.0.5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache paths
+        run: |
+          echo "CPM_SOURCE_CACHE=$HOME/.cache/CPM" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.cache/CPM"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/CPM
+          key: web-cpm-v1
+          restore-keys: |
+            web-cpm-
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache emsdk
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-linux
+
+      - name: Install emsdk ${{ env.EMSDK_VERSION }}
+        run: |
+          set -eu
+          if [ ! -d "$HOME/emsdk/.git" ]; then
+            rm -rf "$HOME/emsdk"
+            git clone https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          fi
+          cd "$HOME/emsdk"
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Cache FakeLua source
+        id: fakelua-src
+        uses: actions/cache@v4
+        with:
+          path: .deps/fakelua-web-src
+          key: fakelua-web-src-${{ env.FAKELUA_REF }}
+
+      - name: Fetch pinned FakeLua source
+        if: steps.fakelua-src.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p .deps
+          rm -rf .deps/fakelua-web-src
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git .deps/fakelua-web-src
+          git -C .deps/fakelua-web-src fetch --depth 1 origin "$FAKELUA_REF"
+          git -C .deps/fakelua-web-src checkout FETCH_HEAD
+
+      - name: Download demo assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}
+
+      - name: Unpack demo assets
+        run: |
+          set -eu
+          tar -C assets -xzf "$RUNNER_TEMP/assets.tar.gz"
+          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+
+      - name: Build and stage web package
+        env:
+          VER: ${{ needs.assets.outputs.version }}
+        run: |
+          set -eu
+          source "$EMSDK/emsdk_env.sh" >/dev/null 2>&1
+          emcmake cmake -S . -B build-web -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DFAKE2D_BUILD_WEB=ON             -DFAKE2D_FAKELUA_SOURCE_DIR="$PWD/.deps/fakelua-web-src"
+          tools/package-web.sh --version "$VER" --out dist --build-dir build-web
+          ls -la dist "dist/fake2d-${VER}-web"
+
+      - name: Headless Chrome smoke
+        env:
+          VER: ${{ needs.assets.outputs.version }}
+        run: |
+          set -eu
+          python3 -m http.server 8123 --bind 127.0.0.1 -d "dist/fake2d-${VER}-web" > /tmp/web-http.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/index.html && break; sleep 1; done
+          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /index.html             --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staged-web
+          retention-days: 7
+          path: |
+            dist/fake2d-${{ needs.assets.outputs.version }}-web.zip
+            dist/fake2d-${{ needs.assets.outputs.version }}-web/
+
   release:
     name: publish GitHub release
-    needs: build
+    needs: [assets, build, web]
+    if: >-
+      !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.web.result == 'success' || needs.web.result == 'skipped') &&
+      (github.event_name == 'push' || inputs.create_release)
     runs-on: ubuntu-24.04
     steps:
       - name: Download all staged packages
@@ -324,14 +498,58 @@ jobs:
             name=${d%/}
             if [[ "$name" == *windows* ]]; then
               zip -qr "${name}.zip" "$name"
+            elif [[ "$name" == *web* ]]; then
+              : # already shipped as fake2d-<ver>-web.zip by package-web.sh
             else
               tar -czf "${name}.tar.gz" "$name"
             fi
           done
+          rm -rf -- */
+          sha256sum *.tar.gz *.zip > SHA256SUMS.txt || true
           ls -la
+          cat SHA256SUMS.txt
 
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', needs.assets.outputs.version) }}
           generate_release_notes: true
-          files: dist/*.tar.gz dist/*.zip
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS.txt
+
+  # Optional: publish the web demo (launcher + all demos) to GitHub Pages.
+  # Runs on tag pushes and when workflow_dispatch sets publish_pages=true.
+  pages:
+    name: deploy web demo to GitHub Pages
+    needs: [assets, web]
+    if: needs.web.result == 'success' && (github.event_name == 'push' || inputs.publish_pages)
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Download web package
+        uses: actions/download-artifact@v4
+        with:
+          name: staged-web
+          path: dist
+
+      - name: Select site directory
+        id: site
+        env:
+          VER: ${{ needs.assets.outputs.version }}
+        run: |
+          set -eu
+          test -f "dist/fake2d-${VER}-web/index.html"
+          echo "path=dist/fake2d-${VER}-web" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.site.outputs.path }}
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

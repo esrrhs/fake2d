@@ -32,6 +32,7 @@
 .DS_Store
 build
 build_*
+build-web/
 cmake-build-*
 cmake_install.cmake
 CMakeCache.txt
@@ -129,3 +130,6 @@ reports/coverage/
 
 # Runtime copy of examples/hello/scripts/ (CMake, tests, run-from-root).
 /scripts/
+
+# Local native/web build trees and release output.
+build-linux/

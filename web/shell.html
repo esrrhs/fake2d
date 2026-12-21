@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>fake2d · WebAssembly</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b1220%27/%3E%3Crect x=%276%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3Crect x=%2717%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%276%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3C/svg%3E">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      background: radial-gradient(1200px 700px at 50% -10%, #16233b 0%, #0a0f1a 55%, #070a12 100%);
+      color: #e6eefc;
+      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      display: flex; flex-direction: column; align-items: center;
+      min-height: 100%; padding: 14px 16px 18px;
+    }
+    header { width: 100%; max-width: 1100px; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+    .tag { font-size: 12px; color: #7fd4ff; border: 1px solid rgba(127,212,255,.35); padding: 1px 8px; border-radius: 999px; }
+    .spacer { flex: 1; }
+    #status { font-size: 12px; color: #8ea3c4; min-height: 18px; }
+    select, button {
+      background: #13203a; color: #dce8fb; border: 1px solid rgba(127,212,255,.3);
+      border-radius: 8px; padding: 5px 10px; font: inherit; cursor: pointer;
+    }
+    button:hover, select:hover { border-color: #7fd4ff; }
+    #stage {
+      position: relative; width: 100%; max-width: 1100px;
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(127,212,255,.14);
+      background: #0b1220;
+    }
+    canvas { display: block; width: 100%; height: auto; touch-action: none; outline: none; }
+    #stage:fullscreen { max-width: none; aspect-ratio: auto; border-radius: 0; }
+    #loading {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 14px; color: #9fb6d8; font-size: 14px; background: #0b1220;
+      transition: opacity .35s ease;
+    }
+    .bar { width: 60%; max-width: 420px; height: 8px; border-radius: 4px; background: rgba(127,212,255,.15); overflow: hidden; }
+    #progress { width: 0%; height: 100%; background: linear-gradient(90deg, #3aa0ff, #7fd4ff); transition: width .2s; }
+    #error-box {
+      display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; max-height: 40%;
+      overflow: auto; background: rgba(80, 16, 24, .92); border: 1px solid #ff6b7a; border-radius: 8px;
+      padding: 8px 12px; color: #ffd6da; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+    }
+    footer { width: 100%; max-width: 1100px; margin-top: 10px; color: #7186a8; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #console {
+      width: 100%; max-width: 1100px; margin-top: 8px; max-height: 140px; overflow: auto; display: none;
+      background: #070c16; border: 1px solid rgba(127,212,255,.15); border-radius: 8px; padding: 6px 10px;
+      font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #a9bddb; white-space: pre-wrap;
+    }
+    code { color: #9fd8ff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>fake2d engine</h1>
+    <span class="tag">WebAssembly · WebGL2 · FakeLua</span>
+    <label>Demo
+      <select id="demo-select"><option value="launcher">launcher</option></select>
+    </label>
+    <button id="btn-launcher" title="返回 launcher">返回 launcher</button>
+    <button id="btn-fullscreen" title="全屏">全屏</button>
+    <button id="btn-console" title="显示/隐藏日志">日志</button>
+    <span class="spacer"></span>
+    <span id="status">正在加载 wasm…</span>
+  </header>
+
+  <div id="stage">
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <div id="loading">
+      <div id="loading-text">正在加载…</div>
+      <div class="bar"><div id="progress"></div></div>
+    </div>
+    <div id="error-box"></div>
+  </div>
+
+  <footer>
+    <span>键盘 / 鼠标 / 触屏操作 · 在 launcher 中选择 Demo · 链接可分享：<code>?demo=mario</code></span>
+    <span id="audio-hint">点击画面启用声音</span>
+  </footer>
+  <div id="console"></div>
+
+  <script>
+    const loading = document.getElementById('loading');
+    const statusEl = document.getElementById('status');
+    const loadingText = document.getElementById('loading-text');
+    const progressEl = document.getElementById('progress');
+    const errorBox = document.getElementById('error-box');
+    const consoleEl = document.getElementById('console');
+    const select = document.getElementById('demo-select');
+    const stage = document.getElementById('stage');
+    const canvas = document.getElementById('canvas');
+
+    const DEMOS = ["launcher","breakout","angry-birds","limbo","platformer","mario","beat-em-up","shmup",
+      "snooker","contra","city","rts","vn","skeleton","skeleton-mesh","skeleton-light","light","stack",
+      "scene","slope","path","map","tile","rt","ui","ui2","ui-layout","ui-features","ui-variable",
+      "ui-stress","ui3","fog","post","fx","audio","spatial","text"];
+    for (const d of DEMOS) {
+      if (d === 'launcher') continue;
+      const o = document.createElement('option');
+      o.value = d; o.textContent = d;
+      select.appendChild(o);
+    }
+
+    function logLine(kind, text) {
+      consoleEl.style.display = consoleEl.dataset.forced === '1' ? 'block' : consoleEl.style.display;
+      const line = document.createElement('div');
+      line.textContent = text;
+      if (kind === 'err') line.style.color = '#ffb3ba';
+      consoleEl.appendChild(line);
+      consoleEl.scrollTop = consoleEl.scrollHeight;
+      if (/error|fail|exception|abort/i.test(text)) showError(text);
+    }
+    function showError(text) {
+      errorBox.style.display = 'block';
+      errorBox.textContent += (errorBox.textContent ? '\n' : '') + text;
+    }
+    function hideLoading() {
+      progressEl.style.width = '100%';
+      loading.style.opacity = '0';
+      setTimeout(() => { loading.style.display = 'none'; }, 400);
+    }
+
+    // Command-line arguments from the URL: ?demo=mario, ?args=--interp
+    const params = new URLSearchParams(location.search);
+    const urlArgs = [];
+    const demoParam = params.get('demo');
+    if (demoParam && demoParam !== 'launcher') urlArgs.push('--' + demoParam + '-demo');
+    if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
+
+    function launchDemo(flag) {
+      if (typeof Module._fake2d_web_launch !== 'function') { return; }
+      try {
+        Module.ccall('fake2d_web_launch', null, ['string'], [flag]);
+      } catch (e) { showError('切换失败: ' + e); }
+      canvas.focus();
+    }
+    select.addEventListener('change', () => launchDemo(select.value));
+    document.getElementById('btn-launcher').addEventListener('click', () => launchDemo('launcher'));
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else stage.requestFullscreen && stage.requestFullscreen();
+    });
+    document.getElementById('btn-console').addEventListener('click', () => {
+      const show = consoleEl.style.display !== 'block';
+      consoleEl.style.display = show ? 'block' : 'none';
+      consoleEl.dataset.forced = show ? '1' : '0';
+    });
+
+    // Audio unlock: browsers start AudioContext suspended until a user gesture.
+    function unlockAudio() {
+      const contexts = [];
+      if (Module.SDL2 && Module.SDL2.audioContext) contexts.push(Module.SDL2.audioContext);
+      if (window.miniaudio && window.miniaudio.devices) {
+        for (const d of window.miniaudio.devices) {
+          // miniaudio stores the AudioContext itself in device.webaudio.
+          if (d && d.webaudio) contexts.push(d.webaudio.audioContext || d.webaudio);
+        }
+      }
+      for (const c of contexts) {
+        if (c.state === 'suspended') c.resume().catch(() => {});
+      // A context closed by the previous demo session cannot be resumed.
+      }
+      const hint = document.getElementById('audio-hint');
+      if (hint) hint.textContent = '声音已启用';
+    }
+    for (const ev of ['pointerdown', 'mousedown', 'touchstart', 'keydown']) {
+      window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+    }
+
+    // Do NOT write the triple-mustache script token anywhere except the real
+    // injection point below: the templater replaces every occurrence.
+    var Module = {
+      arguments: urlArgs,
+      canvas: canvas,
+      print: (...a) => { const t = a.join(' '); console.log('[fake2d]', t); logLine('out', t); },
+      printErr: (...a) => { const t = a.join(' '); console.warn('[fake2d]', t); logLine('err', t); },
+      setStatus: (text) => {
+        if (!text) return;
+        statusEl.textContent = text;
+        const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+        if (m) progressEl.style.width = Math.min(100, 100 * parseFloat(m[1]) / parseFloat(m[2])) + '%';
+        else loadingText.textContent = text;
+      },
+      preRun: [function () {
+        // Persistent user data (saves/settings) in IndexedDB.
+        Module.addRunDependency('fake2d-idbfs');
+        try {
+          FS.mkdir('/fake2d-user');
+        } catch (e) {}
+        try {
+          FS.mount(IDBFS, {}, '/fake2d-user');
+        } catch (e) { console.warn('IDBFS mount failed', e); }
+        // The text demo keeps its saves under $TMPDIR; point it into the
+        // persistent mount so they survive a reload like the default user dir.
+        try {
+          FS.mkdir('/fake2d-user/tmp');
+        } catch (e) {}
+        if (Module.ENV) Module.ENV.TMPDIR = '/fake2d-user/tmp/';
+        else Module.ENV = { TMPDIR: '/fake2d-user/tmp/' };
+        FS.syncfs(true, function (err) {
+          if (err) console.warn('IDBFS load failed', err);
+          Module.__fake2dIdbReady = true;
+          Module.removeRunDependency('fake2d-idbfs');
+        });
+      }],
+      onRuntimeInitialized: () => {
+        statusEl.textContent = '运行中';
+        hideLoading();
+        canvas.focus();
+      },
+      onAbort: (what) => { showError('Aborted: ' + what); statusEl.textContent = '已中止'; }
+    };
+    Module.__fake2dSession = (flag) => {
+      statusEl.textContent = '运行中 · ' + flag;
+      select.value = flag;
+      const url = new URL(location.href);
+      if (flag === 'launcher') url.searchParams.delete('demo');
+      else url.searchParams.set('demo', flag);
+      history.replaceState(null, '', url);
+    };
+    Module.__fake2dStopped = () => { statusEl.textContent = '已停止'; };
+    window.addEventListener('error', (e) => {
+      loadingText.textContent = '运行出错：' + (e.message || e.type);
+      showError(String(e.message || e.type));
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      // Ending a demo session closes its AudioContext; miniaudio's gesture
+      // unlock may still try to resume that closed context. Harmless.
+      const reason = String(e.reason && (e.reason.message || e.reason));
+      if (/AudioContext is closed/i.test(reason)) { e.preventDefault(); return; }
+      showError('Promise: ' + e.reason);
+    });
+    window.addEventListener('beforeunload', () => {
+      try { Module.ccall('fake2d_web_sync_fs', null, [], []); } catch (e) {}
+    });
+    // Keep the canvas backing store in sync with CSS size * devicePixelRatio
+    // when GLFW does not do it itself.
+    window.addEventListener('resize', () => { window.dispatchEvent(new Event('fake2d-resize')); });
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

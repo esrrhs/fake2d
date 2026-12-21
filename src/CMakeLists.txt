@@ -105,7 +105,13 @@ if (APPLE)
 endif ()
 
 if (FAKE2D_WITH_FAKELUA)
-    target_link_libraries(fake2d PUBLIC fakelua::fakelua)
+    if (EMSCRIPTEN AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+        # Static libfakelua registers runtime callbacks from object files the
+        # host never references directly; pull the whole archive in.
+        target_link_libraries(fake2d PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,fakelua>")
+    else ()
+        target_link_libraries(fake2d PUBLIC fakelua::fakelua)
+    endif ()
     target_compile_definitions(fake2d PUBLIC FAKE2D_WITH_FAKELUA=1)
 endif ()
 
@@ -157,7 +163,7 @@ if (APPLE)
         "-framework AudioToolbox")
 elseif (WIN32)
     target_link_libraries(fake2d PUBLIC imm32)
-elseif (UNIX)
+elseif (UNIX AND NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
     target_link_libraries(fake2d PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 endif ()

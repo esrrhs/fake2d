@@ -23,7 +23,9 @@ concurrency:
 # and a C++23 compiler are expected from the runner/system packages.
 env:
   # ObjectSnapshotChain requires NativeObject::GetVersion.
-  FAKELUA_REF: e1f27d16d29aa72b79800d4b7beb8fe4d9fe9641
+  FAKELUA_REF: 0a2835aab972125b822a22f28b6c36a88b087353
+  # Public repos only: fail fast instead of prompting for credentials.
+  GIT_TERMINAL_PROMPT: "0"
 
 jobs:
   # Short Linux job that only produces the generated demo maps. macOS and
@@ -97,6 +99,14 @@ jobs:
           ./build/bin/fake2d_hello --generate-assets
           test -s assets/mario.json && test -s assets/platformer.json \
             && test -s assets/slope.json && test -s assets/vn/bg/gate.png
+          # The complete tree (maps, sheets, clips, language packs) for the web job.
+          tar -C assets -cf "$RUNNER_TEMP/web-assets.tar" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-assets
+          retention-days: 3
+          path: ${{ runner.temp }}/web-assets.tar
 
       - uses: actions/upload-artifact@v4
         with:
@@ -681,3 +691,117 @@ jobs:
             reports/coverage/current/
             build-coverage/Testing/Temporary/LastTest.log
           if-no-files-found: warn
+
+  # Browser build: Emscripten 7.0.5 + the pinned FakeLua source (interpreter
+  # backend), demo assets from the linux assets job, then a headless Chrome
+  # smoke test of the launcher and representative demos.
+  web:
+    name: web (emscripten)
+    needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      EMSDK_VERSION: 7.0.5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3
+
+      - name: Cache paths
+        run: |
+          echo "CPM_SOURCE_CACHE=$HOME/.cache/CPM" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.cache/CPM"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/CPM
+          key: web-cpm-v1
+          restore-keys: |
+            web-cpm-
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache emsdk
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-linux
+
+      - name: Install emsdk ${{ env.EMSDK_VERSION }}
+        run: |
+          set -eu
+          if [ ! -d "$HOME/emsdk/.git" ]; then
+            rm -rf "$HOME/emsdk"
+            git clone https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          fi
+          cd "$HOME/emsdk"
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+          echo "$HOME/emsdk" >> "$GITHUB_PATH"
+          # Later steps source emsdk_env.sh; record its location for them.
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Cache FakeLua source
+        id: fakelua-src
+        uses: actions/cache@v4
+        with:
+          path: .deps/fakelua-web-src
+          key: fakelua-web-src-${{ env.FAKELUA_REF }}
+
+      - name: Fetch pinned FakeLua source
+        if: steps.fakelua-src.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p .deps
+          rm -rf .deps/fakelua-web-src
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git .deps/fakelua-web-src
+          git -C .deps/fakelua-web-src fetch --depth 1 origin "$FAKELUA_REF"
+          git -C .deps/fakelua-web-src checkout FETCH_HEAD
+
+      - name: Download generated demo assets
+        uses: actions/download-artifact@v4
+        with:
+          name: web-assets
+          path: ${{ runner.temp }}
+
+      - name: Unpack generated demo assets
+        run: |
+          set -eu
+          tar -C assets -xf "$RUNNER_TEMP/web-assets.tar"
+          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+
+      - name: Build fake2d_hello_web
+        run: |
+          set -eu
+          source "$EMSDK/emsdk_env.sh" >/dev/null 2>&1
+          emcc --version | head -n 1
+          emcmake cmake -S . -B build-web -G Ninja             -DCMAKE_BUILD_TYPE=Release             -DFAKE2D_BUILD_WEB=ON             -DFAKE2D_FAKELUA_SOURCE_DIR="$PWD/.deps/fakelua-web-src"
+          cmake --build build-web --target fake2d_hello_web --parallel
+          ls -la build-web/web
+
+      - name: Headless Chrome smoke (launcher + representative demos)
+        run: |
+          set -eu
+          python3 -m http.server 8123 --bind 127.0.0.1 -d build-web/web > /tmp/web-http.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/fake2d_hello.html && break; sleep 1; done
+          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /fake2d_hello.html             --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+
+      - name: Upload web build and smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          retention-days: 7
+          path: |
+            build-web/web/fake2d_hello.html
+            build-web/web/fake2d_hello.js
+            build-web/web/fake2d_hello.wasm
+            build-web/web/fake2d_hello.data
+            /tmp/web-smoke/
