@@ -4,48 +4,62 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>@@APP_TITLE@@</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%276%27 fill=%27%230b1220%27/%3E%3Crect x=%276%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3Crect x=%2717%27 y=%276%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%276%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%233aa0ff%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%279%27 height=%279%27 fill=%27%237fd4ff%27/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%270.5%27 y=%270.5%27 width=%2731%27 height=%2731%27 rx=%276%27 fill=%27%23ffffff%27 stroke=%27%23d4d4d8%27/%3E%3Crect x=%277%27 y=%277%27 width=%278%27 height=%278%27 fill=%27%2318181b%27/%3E%3Crect x=%2717%27 y=%277%27 width=%278%27 height=%278%27 fill=%27none%27 stroke=%27%2318181b%27 stroke-width=%271.5%27/%3E%3Crect x=%277%27 y=%2717%27 width=%278%27 height=%278%27 fill=%27none%27 stroke=%27%2318181b%27 stroke-width=%271.5%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%278%27 height=%278%27 fill=%27%2318181b%27/%3E%3C/svg%3E">
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: light; }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
     body {
-      background: radial-gradient(1200px 700px at 50% -10%, #16233b 0%, #0a0f1a 55%, #070a12 100%);
-      color: #e6eefc;
-      font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      background: #f6f7f8;
+      color: #18181b;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
       display: flex; flex-direction: column; align-items: center;
-      min-height: 100%; padding: 14px 16px 18px;
+      min-height: 100%; padding: 0 16px 16px;
     }
-    header { width: 100%; max-width: 1100px; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
-    header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+    header {
+      width: 100%; max-width: 1100px; display: flex; align-items: center; gap: 8px;
+      padding: 10px 0; margin-bottom: 14px; border-bottom: 1px solid #e2e4e8; flex-wrap: wrap;
+    }
+    header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -.1px; color: #18181b; }
+    .subtitle { font-size: 12px; color: #71717a; padding-left: 10px; margin-right: 8px; border-left: 1px solid #e2e4e8; }
     .spacer { flex: 1; }
-    #status { font-size: 12px; color: #8ea3c4; min-height: 18px; }
-    button {
-      background: #13203a; color: #dce8fb; border: 1px solid rgba(127,212,255,.3);
-      border-radius: 8px; padding: 5px 10px; font: inherit; cursor: pointer;
+    #status { font-size: 12px; color: #71717a; min-height: 18px; font-variant-numeric: tabular-nums; }
+    label.demo-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #52525b; }
+    select, button {
+      background: #ffffff; color: #18181b; border: 1px solid #d4d4d8;
+      border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer;
+      line-height: 1.4;
     }
-    button:hover { border-color: #7fd4ff; }
+    select:hover, button:hover { background: #f4f4f5; }
+    select:focus-visible, button:focus-visible { outline: 2px solid #18181b; outline-offset: 1px; }
     #stage {
       position: relative; width: 100%; max-width: 1100px;
-      border-radius: 14px; overflow: hidden;
-      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(127,212,255,.14);
-      background: #0b1220;
+      border-radius: 8px; overflow: hidden;
+      border: 1px solid #d4d4d8;
+      box-shadow: 0 1px 3px rgba(0,0,0,.05);
+      background: #ffffff;
     }
     canvas { display: block; width: 100%; height: auto; touch-action: none; outline: none; }
-    #stage:fullscreen { max-width: none; aspect-ratio: auto; border-radius: 0; }
+    #stage:fullscreen { max-width: none; aspect-ratio: auto; border-radius: 0; border: 0; }
     #loading {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-      flex-direction: column; gap: 14px; color: #9fb6d8; font-size: 14px; background: #0b1220;
+      flex-direction: column; gap: 12px; color: #52525b; font-size: 13px; background: #ffffff;
       transition: opacity .35s ease;
     }
-    .bar { width: 60%; max-width: 420px; height: 8px; border-radius: 4px; background: rgba(127,212,255,.15); overflow: hidden; }
-    #progress { width: 0%; height: 100%; background: linear-gradient(90deg, #3aa0ff, #7fd4ff); transition: width .2s; }
+    .bar { width: 60%; max-width: 360px; height: 3px; border-radius: 2px; background: #e4e4e7; overflow: hidden; }
+    #progress { width: 0%; height: 100%; background: #18181b; transition: width .2s; }
     #error-box {
       display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; max-height: 40%;
-      overflow: auto; background: rgba(80, 16, 24, .92); border: 1px solid #ff6b7a; border-radius: 8px;
-      padding: 8px 12px; color: #ffd6da; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap;
+      overflow: auto; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;
+      padding: 8px 12px; color: #991b1b; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap;
     }
-    footer { width: 100%; max-width: 1100px; margin-top: 10px; color: #7186a8; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    footer { width: 100%; max-width: 1100px; margin-top: 10px; color: #71717a; font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #console {
+      width: 100%; max-width: 1100px; margin-top: 8px; max-height: 140px; overflow: auto; display: none;
+      background: #ffffff; border: 1px solid #e2e4e8; border-radius: 6px; padding: 6px 10px;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #3f3f46; white-space: pre-wrap;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #3f3f46; background: #eef0f3; border: 1px solid #e2e4e8; border-radius: 4px; padding: 0 4px; }
   </style>
 </head>
 <body>

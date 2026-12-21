@@ -289,14 +289,23 @@ local function label(text, x, y, scale, r, g, b, a)
 end
 
 --- A card background: the demo's shipped cover art, or a flat panel without it.
+-- Thin 1px outline drawn as four quads.
+local function frame(x, y, w, h, r, g, b)
+    draw_quad(x, y, w, 1.0, r, g, b, 1.0)
+    draw_quad(x, y + h - 1.0, w, 1.0, r, g, b, 1.0)
+    draw_quad(x, y, 1.0, h, r, g, b, 1.0)
+    draw_quad(x + w - 1.0, y, 1.0, h, r, g, b, 1.0)
+end
+
+--- A cover panel: the demo's shipped cover art, or a flat light panel without it,
+--- framed by a thin neutral border.
 local function card(tex, x, y, w, h, r, g, b)
     if tex ~= 0 then
         sprite_draw(tex, x, y, w, h)
-        -- Dim the art so the text over it stays readable.
-        draw_quad(x, y, w, h, r, g, b, 0.45)
     else
         draw_quad(x, y, w, h, r, g, b, 1.0)
     end
+    frame(x, y, w, h, 0.831, 0.831, 0.847)
 end
 
 local function draw_list(v, n)
@@ -318,19 +327,18 @@ local function draw_list(v, n)
             end
             local on = pos == S.sel
             if on then
-                draw_quad(LIST_X, y - 3.0, LIST_W, ROW_H - 2.0, 0.20, 0.42, 0.52, 1.0)
-                draw_quad(LIST_X, y - 3.0, 3.0, ROW_H - 2.0, 0.45, 0.90, 1.0, 1.0)
-            elseif row % 2 == 0 then
-                draw_quad(LIST_X, y - 3.0, LIST_W, ROW_H - 2.0, 0.10, 0.12, 0.17, 1.0)
+                draw_quad(LIST_X, y - 3.0, LIST_W, ROW_H - 2.0, 0.933, 0.941, 0.953, 1.0)
+                draw_quad(LIST_X, y - 3.0, 3.0, ROW_H - 2.0, 0.094, 0.094, 0.106, 1.0)
             end
-            local r, g, b = 0.78, 0.84, 0.90
+            local r, g, b = 0.322, 0.322, 0.357
             if on then
-                r, g, b = 1.0, 1.0, 1.0
+                r, g, b = 0.094, 0.094, 0.106
             end
             label(name, LIST_X + 12.0, y, 0.46, r, g, b, 1.0)
-            local ar, ag, ab = 0.40, 0.70, 0.95
+            -- Muted markers: steel blue for engine showcases, warm amber for games.
+            local ar, ag, ab = 0.278, 0.333, 0.412
             if kind == "game" then
-                ar, ag, ab = 0.95, 0.65, 0.25
+                ar, ag, ab = 0.851, 0.467, 0.024
             end
             draw_quad(LIST_X + LIST_W - 14.0, y + 3.0, 8.0, 8.0, ar, ag, ab, 1.0)
         end
@@ -351,19 +359,28 @@ local function draw_detail(v)
         cover = info.cover
     end
 
-    card(sprite_load(cover), PANEL_X, LIST_TOP, PANEL_W, 224.0, 0.06, 0.10, 0.14)
-    draw_quad(PANEL_X, LIST_TOP + 224.0, PANEL_W, 2.0, 0.45, 0.90, 1.0, 0.8)
+    card(sprite_load(cover), PANEL_X, LIST_TOP, PANEL_W, 224.0, 0.957, 0.957, 0.961)
 
-    label(title, PANEL_X + 4.0, LIST_TOP + 240.0, 0.92, 1.0, 1.0, 1.0, 1.0)
-    label(blurb, PANEL_X + 4.0, LIST_TOP + 278.0, 0.46, 0.80, 0.86, 0.92, 1.0)
-    label(controls, PANEL_X + 4.0, LIST_TOP + 300.0, 0.42, 0.55, 0.85, 0.95, 1.0)
-    label("fake2d_hello --" .. flag .. "-demo", PANEL_X + 4.0, LIST_TOP + 328.0,
-          0.42, 0.78, 0.74, 0.42, 1.0)
+    label(title, PANEL_X + 4.0, LIST_TOP + 240.0, 0.92, 0.094, 0.094, 0.106, 1.0)
+    label(blurb, PANEL_X + 4.0, LIST_TOP + 278.0, 0.46, 0.322, 0.322, 0.357, 1.0)
+    -- Controls and the command line sit on quiet grey code strips.
+    if controls ~= "" then
+        local cw = text_width(controls, 0.42)
+        draw_quad(PANEL_X + 4.0, LIST_TOP + 297.0, cw + 12.0, 18.0, 0.933, 0.941, 0.953, 1.0)
+        frame(PANEL_X + 4.0, LIST_TOP + 297.0, cw + 12.0, 18.0, 0.886, 0.894, 0.910)
+    end
+    label(controls, PANEL_X + 10.0, LIST_TOP + 300.0, 0.42, 0.247, 0.247, 0.275, 1.0)
+    local cmd = "fake2d_hello --" .. flag .. "-demo"
+    local cmdw = text_width(cmd, 0.42)
+    draw_quad(PANEL_X + 4.0, LIST_TOP + 325.0, cmdw + 12.0, 18.0, 0.933, 0.941, 0.953, 1.0)
+    frame(PANEL_X + 4.0, LIST_TOP + 325.0, cmdw + 12.0, 18.0, 0.886, 0.894, 0.910)
+    label(cmd, PANEL_X + 10.0, LIST_TOP + 328.0,
+          0.42, 0.247, 0.247, 0.275, 1.0)
 
     local script = demo_script(v[S.sel + 1])
     local sw = text_width(script, 0.36)
     label(script, PANEL_X + PANEL_W - sw - 4.0, LIST_TOP + 328.0,
-          0.36, 0.42, 0.48, 0.56, 1.0)
+          0.36, 0.443, 0.443, 0.478, 1.0)
 end
 
 --- Left edge of category chip i, and its width.
@@ -382,34 +399,34 @@ local function draw_chips()
         local x, w = chip_box(i)
         local on = (i - 1) == S.cat
         if on then
-            draw_quad(x, 70.0, w, 26.0, 0.20, 0.42, 0.52, 1.0)
+            draw_quad(x, 70.0, w, 26.0, 0.094, 0.094, 0.106, 1.0)
+            label(CATS[i].label, x + 10.0, 76.0, 0.44, 1.0, 1.0, 1.0, 1.0)
         else
-            draw_quad(x, 70.0, w, 26.0, 0.10, 0.12, 0.17, 1.0)
+            draw_quad(x, 70.0, w, 26.0, 0.957, 0.957, 0.961, 1.0)
+            frame(x, 70.0, w, 26.0, 0.831, 0.831, 0.847)
+            label(CATS[i].label, x + 10.0, 76.0, 0.44, 0.322, 0.322, 0.357, 1.0)
         end
-        local a = 0.65
-        if on then
-            a = 1.0
-        end
-        label(CATS[i].label, x + 10.0, 76.0, 0.44, 1.0, 1.0, 1.0, a)
     end
 end
 
 local function draw(v, n)
-    draw_quad(0, 0, W, H, 0.045, 0.055, 0.085, 1.0)
-    draw_quad(0, 0, W, 56.0, 0.075, 0.10, 0.15, 1.0)
-    label("FAKE2D DEMO LAUNCHER", 24.0, 16.0, 0.86, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, 0, W, H, 0.969, 0.969, 0.973, 1.0)
+    draw_quad(0, 0, W, 56.0, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, 55.0, W, 1.0, 0.886, 0.894, 0.910, 1.0)
+    label("FAKE2D DEMO LAUNCHER", 24.0, 16.0, 0.86, 0.094, 0.094, 0.106, 1.0)
 
     local count = tostring(n) .. " OF " .. tostring(S.total) .. " DEMOS"
     local cw = text_width(count, 0.44)
-    label(count, W - cw - 24.0, 22.0, 0.44, 0.55, 0.85, 0.95, 1.0)
+    label(count, W - cw - 24.0, 22.0, 0.44, 0.443, 0.443, 0.478, 1.0)
 
     draw_chips()
     draw_list(v, n)
     draw_detail(v)
 
-    draw_quad(0, H - 30.0, W, 30.0, 0.075, 0.10, 0.15, 1.0)
+    draw_quad(0, H - 30.0, W, 30.0, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, H - 30.0, W, 1.0, 0.886, 0.894, 0.910, 1.0)
     label("UP/DOWN select    ENTER launch    TAB category    ESC quit",
-          24.0, H - 22.0, 0.42, 0.72, 0.78, 0.86, 1.0)
+          24.0, H - 22.0, 0.42, 0.443, 0.443, 0.478, 1.0)
 end
 
 --- Which category chip is under the cursor, -1 for none.
