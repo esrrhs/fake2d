@@ -104,7 +104,12 @@ if (EMSCRIPTEN)
             if (_fl_inc)
                 target_include_directories(fakelua_web_modules PRIVATE ${_fl_inc})
             endif ()
-            target_link_libraries(fakelua_web_modules PRIVATE fakelua)
+            # No link back to fakelua here: fakelua already links this library
+            # PUBLIC, and the cycle made fakelua appear twice on the final link
+            # line (plain and WHOLE_ARCHIVE), which CMake 3.31 rejects with
+            # "specified without any feature or 'DEFAULT' feature". The module
+            # objects only need fakelua's headers, added above; unresolved
+            # symbols are satisfied when the executable links fakelua.
         endif ()
         target_link_libraries(fakelua PUBLIC fakelua_web_modules)
         message(STATUS "FakeLua for WebAssembly: built from source")
