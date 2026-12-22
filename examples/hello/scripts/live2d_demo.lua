@@ -851,10 +851,12 @@ local function draw_button(i, ww, label, active, mx, my)
         draw_rect_outline(x, y, BTN_W, BTN_H, 0.83, 0.83, 0.85, 1.0)
     end
     local tw = text_width(label, 0.42)
+    -- draw_text takes the top-left of the line box, so centre that box in the button.
+    local ty = y + (BTN_H - text_line_height() * 0.42) * 0.5
     if active then
-        draw_text(label, x + (BTN_W - tw) * 0.5, y + 22.0, 0.42, 1.0, 1.0, 1.0, 1.0)
+        draw_text(label, x + (BTN_W - tw) * 0.5, ty, 0.42, 1.0, 1.0, 1.0, 1.0)
     else
-        draw_text(label, x + (BTN_W - tw) * 0.5, y + 22.0, 0.42, 0.25, 0.25, 0.28, 1.0)
+        draw_text(label, x + (BTN_W - tw) * 0.5, ty, 0.42, 0.25, 0.25, 0.28, 1.0)
     end
 end
 
@@ -864,8 +866,10 @@ local function draw_panel(ww, wh, mx, my)
     -- header
     draw_quad(0.0, 0.0, ww, 64.0, 1.0, 1.0, 1.0, 1.0)
     draw_line(0.0, 64.0, ww, 64.0, 0.886, 0.894, 0.91, 1.0)
-    draw_text("Live2D 2.5D", 24.0, 40.0, 0.72, 0.094, 0.094, 0.106, 1.0)
-    draw_text("Layered portrait runtime  -  DeformMesh parallax, springs, expressions", 176.0, 39.0, 0.42, 0.44, 0.44, 0.48, 1.0)
+    -- Centre both header lines vertically in the 64px header bar.
+    local lh = text_line_height()
+    draw_text("Live2D 2.5D", 24.0, (64.0 - lh * 0.72) * 0.5, 0.72, 0.094, 0.094, 0.106, 1.0)
+    draw_text("Layered portrait runtime  -  DeformMesh parallax, springs, expressions", 176.0, (64.0 - lh * 0.42) * 0.5, 0.42, 0.44, 0.44, 0.48, 1.0)
 
     -- left info card
     local cx, cy, cw, ch = 24.0, 96.0, 236.0, 250.0
@@ -892,7 +896,8 @@ local function draw_panel(ww, wh, mx, my)
     draw_text("expression: " .. EXPR_NAMES[Live.expr + 1], cx + 110.0, cy + 222.0, 0.40, 0.2, 0.2, 0.24, 1.0)
 
     -- right buttons
-    draw_text("EXPRESSION", button_x(0, ww), 88.0, 0.36, 0.55, 0.55, 0.6, 1.0)
+    -- Keep a clear gap between the caption and the first button (top at 96).
+    draw_text("EXPRESSION", button_x(0, ww), 96.0 - 10.0 - text_line_height() * 0.36, 0.36, 0.55, 0.55, 0.6, 1.0)
     for i = 0, 3 do
         draw_button(i, ww, string.format("%d  %s", i + 1, EXPR_NAMES[i + 1]), Live.expr == i, mx, my)
     end
@@ -904,7 +909,7 @@ local function draw_panel(ww, wh, mx, my)
     -- footer
     draw_line(0.0, wh - 36.0, ww, wh - 36.0, 0.886, 0.894, 0.91, 1.0)
     draw_text("Move the mouse to turn the head   1-4 expressions   E explode   W mesh   A auto   Space blink   Esc quit",
-              24.0, wh - 13.0, 0.40, 0.44, 0.44, 0.48, 1.0)
+              24.0, wh - 36.0 + (36.0 - text_line_height() * 0.40) * 0.5, 0.40, 0.44, 0.44, 0.48, 1.0)
 end
 
 local function draw_explode_labels(ox, oy, scale)

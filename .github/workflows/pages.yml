@@ -1,0 +1,171 @@
+name: Pages
+
+# Deploy the web demo (launcher + all demos) to GitHub Pages whenever master
+# gets a commit, or on demand from the Actions UI. Tag releases and manual
+# release runs keep deploying through release.yml; both share the
+# "github-pages" environment, which serializes deployments.
+on:
+  push:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One Pages deployment at a time; a newer master commit supersedes an older run.
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+env:
+  # Same pinned fakelua as build.yml / release.yml.
+  FAKELUA_REF: 0a2835aab972125b822a22f28b6c36a88b087353
+  GIT_TERMINAL_PROMPT: "0"
+
+jobs:
+  build:
+    name: build and deploy web demo to GitHub Pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      EMSDK_VERSION: 7.0.5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config ccache xvfb \
+            libssl-dev libgl1-mesa-dev libx11-dev libxrandr-dev libxi-dev \
+            libxcursor-dev libxinerama-dev patchelf fonts-noto-cjk
+
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: linux-fakelua
+          max-size: 2G
+
+      - name: Cache paths
+        run: |
+          echo "CPM_SOURCE_CACHE=$HOME/.cache/CPM" >> "$GITHUB_ENV"
+          echo "FLINSTALL=$GITHUB_WORKSPACE/.deps/fakelua-prefix" >> "$GITHUB_ENV"
+          echo "FAKELUA_SRC=$RUNNER_TEMP/fakelua-src" >> "$GITHUB_ENV"
+          echo "FAKELUA_BUILD=$RUNNER_TEMP/flbuild" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.cache/CPM"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/CPM
+          key: Linux-cpm-v2
+          restore-keys: |
+            Linux-cpm-
+
+      - name: Fakelua cache identity
+        run: tools/ci_fakelua.sh identity
+
+      - uses: actions/cache@v4
+        with:
+          path: .deps/fakelua-prefix
+          key: ${{ env.FAKELUA_CACHE_KEY }}
+
+      - name: Build + install fakelua
+        run: tools/ci_fakelua.sh install
+
+      - name: Build native fake2d for asset generation
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -Dfakelua_DIR="$FLINSTALL/lib/cmake/fakelua"
+          cmake --build build --parallel
+          test -x build/bin/fake2d_hello
+
+      - name: Generate demo assets
+        run: |
+          export LD_LIBRARY_PATH="$FLINSTALL/lib:${LD_LIBRARY_PATH:-}"
+          ./build/bin/fake2d_hello --generate-assets
+          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache emsdk
+        uses: actions/cache@v4
+        with:
+          path: ~/emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}-linux
+
+      - name: Install emsdk ${{ env.EMSDK_VERSION }}
+        run: |
+          set -eu
+          if [ ! -d "$HOME/emsdk/.git" ]; then
+            rm -rf "$HOME/emsdk"
+            git clone https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          fi
+          cd "$HOME/emsdk"
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Cache FakeLua source
+        id: fakelua-src
+        uses: actions/cache@v4
+        with:
+          path: .deps/fakelua-web-src
+          key: fakelua-web-src-${{ env.FAKELUA_REF }}
+
+      - name: Fetch pinned FakeLua source
+        if: steps.fakelua-src.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          mkdir -p .deps
+          rm -rf .deps/fakelua-web-src
+          git clone --no-checkout https://github.com/esrrhs/fakelua.git .deps/fakelua-web-src
+          git -C .deps/fakelua-web-src fetch --depth 1 origin "$FAKELUA_REF"
+          git -C .deps/fakelua-web-src checkout FETCH_HEAD
+
+      - name: Build and stage web package
+        run: |
+          set -eu
+          source "$EMSDK/emsdk_env.sh" >/dev/null 2>&1
+          emcmake cmake -S . -B build-web -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFAKE2D_BUILD_WEB=ON \
+            -DFAKE2D_FAKELUA_SOURCE_DIR="$PWD/.deps/fakelua-web-src"
+          tools/package-web.sh --out dist --build-dir build-web --native-hello build/bin/fake2d_hello
+          ls -la dist
+
+      - name: Headless Chrome smoke
+        run: |
+          set -eu
+          SITE=$(echo dist/fake2d-*-web)
+          test -f "$SITE/index.html"
+          python3 -m http.server 8123 --bind 127.0.0.1 -d "$SITE" > /tmp/web-http.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/index.html && break; sleep 1; done
+          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /index.html \
+            --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+
+      - name: Select site directory
+        id: site
+        run: |
+          set -eu
+          SITE=$(echo dist/fake2d-*-web)
+          test -f "$SITE/index.html" && test -f "$SITE/.nojekyll"
+          echo "path=$SITE" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ steps.site.outputs.path }}
+
+      - id: deploy
+        if: github.ref == 'refs/heads/master'
+        uses: actions/deploy-pages@v4
