@@ -102,3 +102,12 @@ switching are disabled.
   for tags (or when `create_release` is true), and deploys Pages on tags (or
   when `publish_pages` is true). Pages must be enabled for the repository with
   source "GitHub Actions".
+- `.github/workflows/pages.yml` deploys the web demo to GitHub Pages
+  automatically on every push to `master` (and on `workflow_dispatch`). It
+  builds the native host only to generate the demo assets, packages the
+  Emscripten build with `tools/package-web.sh` (same `index.html` layout as
+  the release web package), smoke-tests it in headless Chrome and deploys it.
+  Its concurrency group `pages` cancels a superseded run when commits land in
+  quick succession; it shares the `github-pages` environment with
+  `release.yml`, so deployments never overlap. It does not create releases or
+  desktop packages.
