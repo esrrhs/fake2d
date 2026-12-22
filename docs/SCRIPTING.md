@@ -129,6 +129,7 @@ function says otherwise.
 | `sprite_draw_flip_tinted(handle, ..., flip_x, flip_y, r, g, b, a)` | Mirrored region plus a tint: palette-swapped enemies and white hit flashes from one sheet. |
 | `sprite_draw_stack(handle, sx, sy, sw, sh, count, stride_x, stride_y, x, y, w, h, yaw, tilt, spacing)` | Sprite stacking: draw `count` slices from a strip or grid in one atlas (`stride_*` is the pixel step to the next slice). `position` `(x, y)` is the centre of layer 0; `yaw` rotates every slice; `tilt` lifts later slices up the screen by `spacing * sin(tilt)` (spacing is in source pixels and scales with `w`). `tilt = 0` is a flat top-down view. |
 | `sprite_draw_stack_tinted(..., yaw, tilt, spacing, r, g, b, a)` | The same stack with a tint applied to every slice. |
+| `sprite_draw_corners(handle, sx, sy, sw, sh, x0, y0, x1, y1, x2, y2, x3, y3, r, g, b, a)` | Source rectangle (`sw/sh <= 0` = whole texture) mapped onto four free corners (TL, TR, BR, BL) with a tint: the quad primitive for script-side deform meshes. |
 
 
 Draw calls are batched into one vertex stream; texture switches flush the
@@ -2535,3 +2536,58 @@ candidate-rect hooks; **Linux** still cannot surface a composition string throug
 GLFW's `XIMPreeditNothing` context. Headless CI injects composition for draw/state
 coverage and does **not** claim a real-desktop IME pass. Committed Chinese input
 is still delivered only as `glfwSetCharCallback` codepoints.
+
+## Live2D 2.5D layered portraits (`--live2d-demo`)
+
+`--live2d-demo` runs a layered anime bust driven by a small Lua runtime (the
+first section of `examples/hello/scripts/live2d_demo.lua`). Every layer is a
+**deform mesh**: a grid of textured quads drawn with
+
+| `sprite_draw_corners(handle, sx, sy, sw, sh, x0, y0, x1, y1, x2, y2, x3, y3, r, g, b, a)` | Draws the source rectangle (`sw/sh <= 0` = the whole texture) onto four free screen-space corners ordered TL, TR, BR, BL, multiplied by a tint. A grid of these quads lets a script bend, compress and shear a sprite per vertex. |
+
+Each frame the runtime moves the mesh vertices for head yaw / pitch / roll
+(parallax by layer `depth`, cylindrical compression and far-side squeeze),
+breathing, expression shapes and secondary spring physics, and draws iris
+layers clipped to the eye white.
+
+Controls: move the mouse (or touch) to turn the head — after 3 s without
+pointer movement a gentle idle patrol takes over; `1`-`4` or the buttons pick
+Neutral / Happy / Surprised / Wink; `E` exploded layer view; `W` deform-mesh
+wireframe; `A` auto patrol; `Space` blink; `Esc` quit.
+
+### Import format: `model.json` + transparent PNG layers
+
+The model is a directory with `model.json` and one full-canvas transparent PNG
+per layer, back to front — the same layout AI layer-separation tools such as
+See-through export. The bundled model is baked by
+`python3 tools/make_live2d_layers.py [out_dir]` (needs Pillow) and committed
+under `assets/live2d/`.
+
+`~json
+{
+  "format": "fake2d-live2d-layers",
+  "canvas": {"width": 800, "height": 1000},
+  "pivot": {"head": [400, 420], "neck": [400, 620]},
+  "eyes": {"left": [328, 386], "right": [472, 386], "travel": [12, 7]},
+  "layers": [
+    {"name": "hair_back", "file": "hair_back.png", "order": 1, "depth": -0.45,
+     "group": "hair_back", "mesh": {"cols": 10, "rows": 12},
+     "anchor": [400, 420], "bounds": [131, 104, 669, 992],
+     "physics": {"stiffness": 30, "damping": 6.5, "swing": 0.8}},
+    {"name": "iris_l", "file": "iris_l.png", "depth": 0.08, "group": "iris_l"}
+  ]
+}
+`~
+
+* `file` (or `image` / `src` / `path`) is relative to the model directory; it
+  defaults to `<name>.png`. Layers are drawn in array order, back to front.
+* `depth` is the parallax depth: negative is behind the face, positive in
+  front. When missing, depth is spread evenly from -0.5 to +0.5.
+* `group` selects behaviour: `body`, `neck`, `ear_l/r`, `eye_l/r`, `iris_l/r`
+  (follows gaze, closes on blink), `eyelid_l/r` (shown when closed),
+  `brow_l/r`, `mouth_open`, `mouth_line`, `blush_l/r`, `bangs`, `hair_back`,
+  `ahoge`, `ribbon`. Unknown groups behave like plain face parts.
+* `mesh.cols/rows` is the deform grid (default 8 x 10), `anchor` is the root
+  of a spring layer, `bounds` (optional, canvas pixels) limits the mesh to the
+  opaque area, and `physics` enables secondary spring motion.
+* Load another model with `LIVE2D_MODEL=<dir>`; `LIVE2D_VIEW=explode|wire|happy|surprised|wink|left|right` pins a view for screenshots.

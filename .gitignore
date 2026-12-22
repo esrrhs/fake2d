@@ -101,6 +101,11 @@ assets/*
 !assets/snooker/**
 !assets/vn/
 !assets/vn/**
+# The Live2D layered portrait (35 transparent PNG layers + model.json +
+# preview) is baked by tools/make_live2d_layers.py and committed like the
+# other authored art, so packaging never depends on Python/Pillow.
+!assets/live2d/
+!assets/live2d/**
 build/
 build-nofakelua/
 .trae/

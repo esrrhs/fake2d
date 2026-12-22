@@ -186,6 +186,10 @@ local INFO = {
      blurb = "UTF-8/CJK layout, live language switching, save v2 and Steam state.",
      controls = "keys switch language and exercise saves",
      cover = "assets/art/ab_ground.png"},
+    {flag = "live2d", title = "LIVE2D 2.5D PORTRAIT", cat = CATS_ENGINE,
+     blurb = "Layered anime bust on deform meshes: head turns toward the mouse with depth parallax, eye tracking, blinking, breathing, hair spring physics, four expressions and an exploded layer view.",
+     controls = "MOUSE look   1-4 expressions   E explode   W mesh   A auto   SPACE blink",
+     cover = "assets/live2d/preview.png"},
 }
 
 -- Cross-frame state: selection, category filter, scroll offset, cursor.

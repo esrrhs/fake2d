@@ -1,0 +1,813 @@
+{
+  "format": "fake2d-live2d-layers",
+  "version": 1,
+  "canvas": {
+    "width": 800,
+    "height": 1000
+  },
+  "pivot": {
+    "head": [
+      400,
+      420
+    ],
+    "neck": [
+      400,
+      620
+    ],
+    "body": [
+      400,
+      860
+    ]
+  },
+  "eyes": {
+    "left": [
+      328,
+      386
+    ],
+    "right": [
+      472,
+      386
+    ],
+    "travel": [
+      12,
+      7
+    ]
+  },
+  "layers": [
+    {
+      "name": "ribbon_back",
+      "file": "ribbon_back.png",
+      "order": 0,
+      "depth": -0.55,
+      "group": "ribbon",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        272
+      ],
+      "physics": {
+        "stiffness": 40,
+        "damping": 6.0,
+        "swing": 1.0
+      },
+      "bounds": [
+        222,
+        198,
+        578,
+        453
+      ]
+    },
+    {
+      "name": "hair_back",
+      "file": "hair_back.png",
+      "order": 1,
+      "depth": -0.45,
+      "group": "hair_back",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        420
+      ],
+      "physics": {
+        "stiffness": 30,
+        "damping": 6.5,
+        "swing": 0.8
+      },
+      "bounds": [
+        131,
+        104,
+        669,
+        992
+      ]
+    },
+    {
+      "name": "hair_back_side_l",
+      "file": "hair_back_side_l.png",
+      "order": 2,
+      "depth": -0.3,
+      "group": "hair_back",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        236,
+        300
+      ],
+      "physics": {
+        "stiffness": 34,
+        "damping": 6.0,
+        "swing": 1.0
+      },
+      "bounds": [
+        173,
+        229,
+        255,
+        837
+      ]
+    },
+    {
+      "name": "hair_back_side_r",
+      "file": "hair_back_side_r.png",
+      "order": 3,
+      "depth": -0.3,
+      "group": "hair_back",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        564,
+        300
+      ],
+      "physics": {
+        "stiffness": 34,
+        "damping": 6.0,
+        "swing": 1.0
+      },
+      "bounds": [
+        545,
+        229,
+        627,
+        837
+      ]
+    },
+    {
+      "name": "body_torso",
+      "file": "body_torso.png",
+      "order": 4,
+      "depth": -0.2,
+      "group": "body",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        73,
+        632,
+        728,
+        1000
+      ]
+    },
+    {
+      "name": "shoulder_l",
+      "file": "shoulder_l.png",
+      "order": 5,
+      "depth": -0.18,
+      "group": "body",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        56,
+        677,
+        289,
+        1000
+      ]
+    },
+    {
+      "name": "shoulder_r",
+      "file": "shoulder_r.png",
+      "order": 6,
+      "depth": -0.18,
+      "group": "body",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        511,
+        677,
+        744,
+        1000
+      ]
+    },
+    {
+      "name": "neck",
+      "file": "neck.png",
+      "order": 7,
+      "depth": -0.08,
+      "group": "neck",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        329,
+        493,
+        471,
+        656
+      ]
+    },
+    {
+      "name": "neck_shadow",
+      "file": "neck_shadow.png",
+      "order": 8,
+      "depth": -0.07,
+      "group": "neck",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        345,
+        516,
+        455,
+        587
+      ]
+    },
+    {
+      "name": "collar",
+      "file": "collar.png",
+      "order": 9,
+      "depth": -0.05,
+      "group": "body",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        275,
+        633,
+        525,
+        816
+      ]
+    },
+    {
+      "name": "ear_l",
+      "file": "ear_l.png",
+      "order": 10,
+      "depth": -0.12,
+      "group": "ear",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        198,
+        365,
+        245,
+        454
+      ]
+    },
+    {
+      "name": "ear_r",
+      "file": "ear_r.png",
+      "order": 11,
+      "depth": -0.12,
+      "group": "ear",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        555,
+        365,
+        602,
+        454
+      ]
+    },
+    {
+      "name": "face_base",
+      "file": "face_base.png",
+      "order": 12,
+      "depth": 0.0,
+      "group": "face",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        217,
+        189,
+        583,
+        575
+      ]
+    },
+    {
+      "name": "blush_l",
+      "file": "blush_l.png",
+      "order": 13,
+      "depth": 0.05,
+      "group": "face",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        288,
+        433,
+        365,
+        472
+      ]
+    },
+    {
+      "name": "blush_r",
+      "file": "blush_r.png",
+      "order": 14,
+      "depth": 0.05,
+      "group": "face",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        436,
+        433,
+        513,
+        472
+      ]
+    },
+    {
+      "name": "eye_white_l",
+      "file": "eye_white_l.png",
+      "order": 15,
+      "depth": 0.06,
+      "group": "eye_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        273,
+        350,
+        386,
+        416
+      ]
+    },
+    {
+      "name": "eye_white_r",
+      "file": "eye_white_r.png",
+      "order": 16,
+      "depth": 0.06,
+      "group": "eye_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        417,
+        350,
+        530,
+        416
+      ]
+    },
+    {
+      "name": "iris_l",
+      "file": "iris_l.png",
+      "order": 17,
+      "depth": 0.08,
+      "group": "iris_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        292,
+        344,
+        364,
+        428
+      ]
+    },
+    {
+      "name": "iris_r",
+      "file": "iris_r.png",
+      "order": 18,
+      "depth": 0.08,
+      "group": "iris_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        436,
+        344,
+        508,
+        428
+      ]
+    },
+    {
+      "name": "eye_highlight_l",
+      "file": "eye_highlight_l.png",
+      "order": 19,
+      "depth": 0.1,
+      "group": "iris_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        300,
+        355,
+        351,
+        410
+      ]
+    },
+    {
+      "name": "eye_highlight_r",
+      "file": "eye_highlight_r.png",
+      "order": 20,
+      "depth": 0.1,
+      "group": "iris_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        444,
+        355,
+        495,
+        410
+      ]
+    },
+    {
+      "name": "eyelash_upper_l",
+      "file": "eyelash_upper_l.png",
+      "order": 21,
+      "depth": 0.12,
+      "group": "eye_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        267,
+        343,
+        409,
+        424
+      ]
+    },
+    {
+      "name": "eyelash_upper_r",
+      "file": "eyelash_upper_r.png",
+      "order": 22,
+      "depth": 0.12,
+      "group": "eye_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        411,
+        343,
+        553,
+        424
+      ]
+    },
+    {
+      "name": "eyelid_l",
+      "file": "eyelid_l.png",
+      "order": 23,
+      "depth": 0.13,
+      "group": "eyelid_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        267,
+        351,
+        407,
+        416
+      ]
+    },
+    {
+      "name": "eyelid_r",
+      "file": "eyelid_r.png",
+      "order": 24,
+      "depth": 0.13,
+      "group": "eyelid_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        411,
+        351,
+        551,
+        416
+      ]
+    },
+    {
+      "name": "brow_l",
+      "file": "brow_l.png",
+      "order": 25,
+      "depth": 0.16,
+      "group": "brow_l",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        274,
+        311,
+        376,
+        338
+      ]
+    },
+    {
+      "name": "brow_r",
+      "file": "brow_r.png",
+      "order": 26,
+      "depth": 0.16,
+      "group": "brow_r",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        422,
+        311,
+        524,
+        338
+      ]
+    },
+    {
+      "name": "nose",
+      "file": "nose.png",
+      "order": 27,
+      "depth": 0.22,
+      "group": "face",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        392,
+        440,
+        410,
+        463
+      ]
+    },
+    {
+      "name": "mouth_open",
+      "file": "mouth_open.png",
+      "order": 28,
+      "depth": 0.14,
+      "group": "mouth_open",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        370,
+        493,
+        430,
+        537
+      ]
+    },
+    {
+      "name": "mouth_line",
+      "file": "mouth_line.png",
+      "order": 29,
+      "depth": 0.14,
+      "group": "mouth_line",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        376,
+        500,
+        424,
+        517
+      ]
+    },
+    {
+      "name": "bangs_side_l",
+      "file": "bangs_side_l.png",
+      "order": 30,
+      "depth": 0.36,
+      "group": "bangs",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        282,
+        200
+      ],
+      "physics": {
+        "stiffness": 46,
+        "damping": 7.0,
+        "swing": 1.0
+      },
+      "bounds": [
+        212,
+        169,
+        337,
+        619
+      ]
+    },
+    {
+      "name": "bangs_side_r",
+      "file": "bangs_side_r.png",
+      "order": 31,
+      "depth": 0.36,
+      "group": "bangs",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        518,
+        200
+      ],
+      "physics": {
+        "stiffness": 46,
+        "damping": 7.0,
+        "swing": 1.0
+      },
+      "bounds": [
+        463,
+        169,
+        588,
+        619
+      ]
+    },
+    {
+      "name": "bangs_center",
+      "file": "bangs_center.png",
+      "order": 32,
+      "depth": 0.4,
+      "group": "bangs",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        130
+      ],
+      "physics": {
+        "stiffness": 50,
+        "damping": 7.5,
+        "swing": 0.7
+      },
+      "bounds": [
+        218,
+        103,
+        582,
+        353
+      ]
+    },
+    {
+      "name": "ahoge",
+      "file": "ahoge.png",
+      "order": 33,
+      "depth": 0.5,
+      "group": "ahoge",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        132
+      ],
+      "physics": {
+        "stiffness": 26,
+        "damping": 4.2,
+        "swing": 1.6
+      },
+      "bounds": [
+        380,
+        38,
+        485,
+        140
+      ]
+    },
+    {
+      "name": "hairpin",
+      "file": "hairpin.png",
+      "order": 34,
+      "depth": 0.44,
+      "group": "bangs",
+      "mesh": {
+        "cols": 10,
+        "rows": 12
+      },
+      "anchor": [
+        400,
+        400
+      ],
+      "bounds": [
+        495,
+        232,
+        553,
+        289
+      ]
+    }
+  ]
+}

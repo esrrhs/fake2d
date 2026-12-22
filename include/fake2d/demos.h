@@ -57,6 +57,7 @@ inline constexpr DemoInfo kDemos[] = {
     {"audio", "scripts/audio_demo.lua", "engine"},
     {"spatial", "scripts/spatial_demo.lua", "engine"},
     {"text", "scripts/text_demo.lua", "engine"},
+    {"live2d", "scripts/live2d_demo.lua", "engine"},
 };
 
 inline constexpr std::size_t kDemoCount = sizeof(kDemos) / sizeof(kDemos[0]);

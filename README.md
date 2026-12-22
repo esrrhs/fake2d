@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
-> 🎮 **Play online:** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) — try all 36 built-in demos right in your browser (WebAssembly), no install needed. Append `?demo=<name>` (for example [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)) to jump straight to a demo.
+> 🎮 **Play online:** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) — try all 37 built-in demos right in your browser (WebAssembly), no install needed. Append `?demo=<name>` (for example [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)) to jump straight to a demo.
 
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
@@ -94,11 +94,11 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 
 **🌐 Online demo:** all of these demos run in the browser at [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/). The page opens the demo launcher; use `?demo=<name>` to open one directly, e.g. [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario) or [`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn) (`<name>` is the demo flag without the `--` and `-demo`).
 
-Fake2D comes with 36 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, sprite stacking, spatial audio, immediate UI, and graphical post-processing:
+Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, sprite stacking, spatial audio, immediate UI, and graphical post-processing:
 
 | Demo Flag | Topic | Key Highlighted Features |
 |---|---|---|
-| `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 36 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
+| `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 37 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
 | `--breakout-demo` | **Breakout** | Ball physics reflections, brick destruction, particle debris, HUD text, and procedural audio chirps |
 | `--mario-demo` | **Super Mario Bros 1-1** | Faithful SMB 1-1 recreation; small/big Mario forms, Goomba patrols & squashing, ? blocks, brick shatter particles, flag pole sequence, attract AI |
 | `--angry-birds-demo` | **Angry Birds Sandbox** | Slingshot impulse launch, stacked towers that sleep and wake, contact-driven pig pops, camera follow, synthesized SFX |
@@ -128,6 +128,7 @@ Fake2D comes with 36 rich, self-contained demos plus an in-engine launcher for p
 | `--ui-layout-demo` / `--ui-features-demo` | **Dynamic UI / Capabilities** | Short→long→short Chinese/English, digits and resize; containers, nine-slice/theme, rich input, current-frame focus/menu/modal, lists and transitions |
 | `--ui-variable-demo` / `--ui-stress-demo` | **Variable Rows / Seeded Stress** | 1200 mixed-height keyed rows, stable anchors, resize/insertion/shrink, live UTF-8 editing; reproducible dynamic layout states with manual controls and geometry/audit diagnostics |
 | `--text-demo` | **Text & Platform Layer** | UTF-8/CJK rendering with live language switching, CJK per-character wrapping, rotated and shrink-to-fit text, user save/config paths, a v2 save container with CRC, and Steam adapter state |
+| `--live2d-demo` | **Live2D 2.5D Layered Portrait** | 35 transparent anime layers on deform meshes (`sprite_draw_corners`): mouse/touch head turns with depth parallax and perspective, eye tracking and blinking, breathing, hair/ribbon spring physics, four expressions, exploded layer view and mesh wireframe overlay |
 
 ---
 
@@ -274,6 +275,7 @@ that round trip about a second instead of five; `--jit` compiles natively anyway
 
 # UTF-8/CJK text & platform layer (L switches language, SAVE writes a v2 slot)
 ./build/bin/fake2d_hello --text-demo
+./build/bin/fake2d_hello --live2d-demo
 
 # 2.5D brawler (WASD move, SPACE/J punch, K kick, L spin)
 ./build/bin/fake2d_hello --beat-em-up-demo
@@ -511,6 +513,7 @@ fake2d/
 │   ├── audio_demo.lua       # Mixing console & streaming benchmark
 │   ├── spatial_demo.lua     # 3D positional audio
 │   ├── text_demo.lua        # UTF-8/CJK, i18n, paths, save v2 & Steam
+│   ├── live2d_demo.lua      # Live2D 2.5D layered portrait runtime & demo
 │   ├── snooker_demo.lua     # Substepped snooker physics & full frame rules
 │   ├── contra_demo.lua      # Contra-style run-and-gun on a jungle stage
 │   ├── city_demo.lua        # SimCity-style zoning, economy & growth simulation

@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
-> 🎮 **在线试玩：** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) —— 无需安装，在浏览器里即可直接试玩全部 36 个内置 Demo（WebAssembly）。在链接后加上 `?demo=<名称>`（例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)）可直接跳转到指定 Demo。
+> 🎮 **在线试玩：** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) —— 无需安装，在浏览器里即可直接试玩全部 37 个内置 Demo（WebAssembly）。在链接后加上 `?demo=<名称>`（例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)）可直接跳转到指定 Demo。
 
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
@@ -94,11 +94,11 @@ Fake2D 不仅是渲染器，更是一套自洽完备的 2D 游戏开发平台：
 
 **🌐 在线演示：** 下面这些 Demo 都可以在浏览器中直接运行：[https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/)。页面默认打开 Demo 启动器；用 `?demo=<名称>` 可直接打开某个 Demo，例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)、[`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn)（`<名称>` 即启动参数去掉 `--` 和 `-demo` 后的部分）。
 
-Fake2D 仓库自带 36 个可直接运行的高质量 Demo，并提供一个引擎内启动器供你自由挑选，涵盖平台跳跃、经典街机、清版动作、纵版弹幕射击、斯诺克台球物理、魂斗罗式横版射击、城市模拟经营、红警式即时战略、心跳回忆式视觉小说、迷宫寻路、即时 UI、战争迷雾、带投影阴影的实时 2D 光照、关键帧驱动的 2D 骨骼动画、精灵堆叠（sprite stacking）、多趟后处理与空间音频等各个维度：
+Fake2D 仓库自带 37 个可直接运行的高质量 Demo，并提供一个引擎内启动器供你自由挑选，涵盖平台跳跃、经典街机、清版动作、纵版弹幕射击、斯诺克台球物理、魂斗罗式横版射击、城市模拟经营、红警式即时战略、心跳回忆式视觉小说、迷宫寻路、即时 UI、战争迷雾、带投影阴影的实时 2D 光照、关键帧驱动的 2D 骨骼动画、精灵堆叠（sprite stacking）、多趟后处理与空间音频等各个维度：
 
 | Demo 启动参数 | 演示主题 | 核心特性亮点 |
 |---|---|---|
-| `--launcher` | **Demo 启动器（默认入口）** | 36 个 Demo 的封面图选择界面：分类过滤、鼠标与键盘操作、并显示每项对应的命令行；选中后以子进程启动该 Demo，关掉游戏就回到这里继续挑 |
+| `--launcher` | **Demo 启动器（默认入口）** | 37 个 Demo 的封面图选择界面：分类过滤、鼠标与键盘操作、并显示每项对应的命令行；选中后以子进程启动该 Demo，关掉游戏就回到这里继续挑 |
 | `--breakout-demo` | **经典打砖块 (Breakout)** | 物理反弹、砖块碰撞消除、粒子碎屑飞溅、HUD 文本与音效合成 |
 | `--mario-demo` | **超级马里奥兄弟 1-1** | 完整复刻 SMB 1-1；大/小双形态、板栗仔巡逻与踩扁、顶砖块碎裂粒子、问号箱、旗杆结算流程、Attract 自动巡航 |
 | `--angry-birds-demo` | **愤怒的小鸟沙盒** | 弹弓冲量发射、休眠塔堆、接触事件爆猪与计分、相机跟随与合成音效 |
@@ -128,6 +128,7 @@ Fake2D 仓库自带 36 个可直接运行的高质量 Demo，并提供一个引�
 | `--ui-layout-demo` / `--ui-features-demo` | **动态 UI / 能力展示** | 中英文短→长→短、数字增长和缩放；容器、主题九宫格、富文本输入、同帧焦点/菜单/模态、列表和过渡 |
 | `--ui-variable-demo` / `--ui-stress-demo` | **变高列表 / 种子压力测试** | 1200 条混合高度稳定 ID 行、锚点、插删/缩放/收缩和实时 UTF-8 编辑；可手动控制且可确定性重放的动态几何/审计诊断 |
 | `--text-demo` | **文本与平台能力层** | UTF-8/CJK 渲染与运行时语言切换、中文逐字换行、旋转文字与自动缩字、用户存档/配置路径、带 CRC 的 v2 存档容器与 Steam 适配状态 |
+| `--live2d-demo` | **Live2D 2.5D 分层立绘** | 35 个透明二次元图层挂在变形网格（`sprite_draw_corners`）上：鼠标/触屏转头与深度视差、透视压缩，眼球追踪与眨眼，呼吸起伏，头发/丝带弹簧物理，四种表情，拆件爆炸视图与网格线框叠加 |
 
 ---
 
@@ -251,6 +252,7 @@ target_link_libraries(my_game PRIVATE fake2d::fake2d)   # GLFW/OpenGL/FakeLua �
 
 # UTF-8/CJK 文本与平台能力层（L 切换语言，SAVE 写入 v2 存档）
 ./build/bin/fake2d_hello --text-demo
+./build/bin/fake2d_hello --live2d-demo
 
 # 2.5D 清版动作（WASD 移动，SPACE/J 出拳，K 踢击，L 旋转）
 ./build/bin/fake2d_hello --beat-em-up-demo
@@ -485,6 +487,7 @@ fake2d/
 │   ├── audio_demo.lua       # 混音器调音台
 │   ├── spatial_demo.lua     # 3D 空间音频
 │   ├── text_demo.lua        # UTF-8/CJK、本地化、路径、存档 v2 与 Steam
+│   ├── live2d_demo.lua      # Live2D 2.5D 分层立绘运行时与演示
 │   ├── snooker_demo.lua     # 子步台球物理与完整斯诺克规则
 │   ├── contra_demo.lua      # 魂斗罗式横版射击与丛林关卡
 │   ├── city_demo.lua        # 模拟城市式划区、经济与成长模拟

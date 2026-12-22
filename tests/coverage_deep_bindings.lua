@@ -200,6 +200,13 @@ function stack_contract(dir)
     sprite_draw_stack(h, 0, 0, 8, 8, 0, 0, 8, 16, 16, 8, 8, 0, 1, 1)
     sprite_draw_stack(h, 0, 0, 8, 8, 300, 0, 0, 16, 16, 8, 8, 0, 0, 1)
     sprite_draw_stack_tinted(h, 0, 0, 8, 8, 300, 0, 0, 16, 16, 8, 8, 0, 0, 1, 1, 1, 1, 0)
+    -- Free-corner quads (deform mesh cells): full texture, a sub-rect, a
+    -- missing handle, fully transparent, and a degenerate source rect.
+    sprite_draw_corners(h, 0, 0, 0, 0, 10, 10, 30, 12, 28, 30, 12, 28, 1, 1, 1, 1)
+    sprite_draw_corners(h, 0, 0, 8, 8, 40, 10, 56, 10, 56, 26, 40, 26, 1, 0.5, 0.5, 0.8)
+    sprite_draw_corners(0, 0, 0, 8, 8, 0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1)
+    sprite_draw_corners(h, 0, 0, 8, 8, 0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 0)
+    sprite_draw_corners(h, 2, 2, 0, 4, 0, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1)
     sprite_free(h)
     return 18
 end

@@ -3425,6 +3425,52 @@ void RegisterSpriteApi(fakelua::State *state, Engine *engine) {
                 renderer->DrawSpriteStack(*texture, srcs.data(), n, params);
             }));
 
+    // Free-corner textured quad: the building block of script-side deform
+    // meshes (Live2D-style layered portraits). Corners are screen-space and
+    // ordered TL, TR, BR, BL of the source rectangle, so a grid of these
+    // quads bends, compresses and shears a layer per vertex.
+    fakelua::RegisterNativeFunction(
+        state, "sprite_draw_corners", false,
+        std::function<void(fakelua::State *, std::int64_t, double, double, double, double,
+                           double, double, double, double, double, double, double,
+                           double, double, double, double, double)>(
+            [resources, renderer](fakelua::State *, std::int64_t handle, double sx,
+                                  double sy, double sw, double sh, double x0,
+                                  double y0, double x1, double y1, double x2,
+                                  double y2, double x3, double y3, double r,
+                                  double g, double b, double a) {
+                const Texture2D *texture = resources->GetTexture(ResolveTexture(handle));
+                if (!texture || a <= 0.0) {
+                    return;
+                }
+                const float tw = static_cast<float>(texture->Width());
+                const float th = static_cast<float>(texture->Height());
+                if (tw <= 0.0f || th <= 0.0f) {
+                    return;
+                }
+                if (sw <= 0.0 || sh <= 0.0) {
+                    sx = 0.0;
+                    sy = 0.0;
+                    sw = tw;
+                    sh = th;
+                }
+                const Vec2 corners[4] = {
+                    {static_cast<float>(x0), static_cast<float>(y0)},
+                    {static_cast<float>(x1), static_cast<float>(y1)},
+                    {static_cast<float>(x2), static_cast<float>(y2)},
+                    {static_cast<float>(x3), static_cast<float>(y3)},
+                };
+                const float u0 = static_cast<float>(sx) / tw;
+                const float v0 = static_cast<float>(sy) / th;
+                const float u1 = static_cast<float>(sx + sw) / tw;
+                const float v1 = static_cast<float>(sy + sh) / th;
+                const Vec2 uvs[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+                renderer->GetSpriteBatch().DrawVertices(
+                    *texture, corners, uvs,
+                    Color{static_cast<float>(r), static_cast<float>(g),
+                          static_cast<float>(b), static_cast<float>(a)});
+            }));
+
     fakelua::RegisterNativeFunction(
         state, "sprite_draw_flip", false,
         std::function<void(fakelua::State *, std::int64_t, double, double, double, double,
