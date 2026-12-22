@@ -1173,11 +1173,17 @@ int RunFontTest(fake2d::Engine &engine) {
         t.GetCamera().SetZoom(1.0f);
 
         // Custom font + fallback propagate to tiers; failures keep them.
+        // Register a face that is not the primary: AddFallback treats the
+        // primary's own path as "already loaded" without listing it, so the
+        // old ui_layout_test.otf fallback registered nothing on hosts that
+        // lack the Linux Noto path (Windows, macOS).
+        const std::string tier_fallback =
+            cjk_path != nullptr ? std::string(cjk_path)
+                                : std::string("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc");
         if (std::filesystem::exists("assets/fonts/ui_layout_test.otf")) {
             check(t.LoadFont("assets/fonts/ui_layout_test.otf", 28.0f), "tiers: custom font loads");
             check(t.FontTierCount() == 0, "tiers: loading a font drops cached tiers");
-            t.AddFallbackFont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 28.0f) ||
-                t.AddFallbackFont("assets/fonts/ui_layout_test.otf", 20.0f);
+            t.AddFallbackFont(tier_fallback, 28.0f);
             check(t.GetFont().FallbackCount() >= 1, "tiers: fallback is listed even before it is read");
             check(!t.GetFont().FallbackPath(0).empty(), "tiers: fallback path is listed");
             t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
@@ -1192,8 +1198,7 @@ int RunFontTest(fake2d::Engine &engine) {
             check(t.FontTierCount() == 0, "tiers: clearing fallbacks drops cached tiers");
             check(t.GetFont().FallbackCount() == 0, "tiers: cleared fallbacks are unlisted");
             // External change through GetFont() is noticed on the next draw.
-            t.AddFallbackFont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 28.0f) ||
-                t.AddFallbackFont("assets/fonts/ui_layout_test.otf", 20.0f);
+            t.AddFallbackFont(tier_fallback, 28.0f);
             t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
             t.DrawText("custom", 10.0f, 10.0f, 0.4f);
             t.EndFrame();
