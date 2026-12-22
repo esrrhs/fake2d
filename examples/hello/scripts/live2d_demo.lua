@@ -202,6 +202,13 @@ local function live2d_load(dir)
     M.eye_lx, M.eye_ly = cw * 0.41, ch * 0.386
     M.eye_rx, M.eye_ry = cw * 0.59, ch * 0.386
     M.eye_tx, M.eye_ty = 12.0, 7.0
+    M.motion = num(model.motion_scale, 1.0)
+    M.mouth_y = M.head_y + 96.0 * M.motion
+    if type(model.mouth) == "table" then
+        M.mouth_y = num(model.mouth[2], M.mouth_y)
+    end
+    M.clip_hw, M.clip_hh = 47.0, 33.0
+    M.lid_drop = 24.0
     if type(model.eyes) == "table" then
         if type(model.eyes.left) == "table" then
             M.eye_lx = num(model.eyes.left[1], M.eye_lx)
@@ -215,10 +222,26 @@ local function live2d_load(dir)
             M.eye_tx = num(model.eyes.travel[1], M.eye_tx)
             M.eye_ty = num(model.eyes.travel[2], M.eye_ty)
         end
+        if type(model.eyes.clip) == "table" then
+            M.clip_hw = num(model.eyes.clip[1], M.clip_hw)
+            M.clip_hh = num(model.eyes.clip[2], M.clip_hh)
+            M.lid_drop = M.clip_hh * 0.75
+        end
     end
 
     live2d_load_layers(model.layers)
     M.ok = M.count > 0 and 1 or 0
+    M.has_closed = 0
+    M.has_alt_mouth = 0
+    for k = 1, M.count do
+        local g = M["group" .. k]
+        if g == "closed_l" or g == "closed_r" then
+            M.has_closed = 1
+        end
+        if g == "mouth_pout" or g == "mouth_surprised" then
+            M.has_alt_mouth = 1
+        end
+    end
     live2d_reset()
     log_info("live2d: loaded " .. M.count .. "/" .. #model.layers .. " layers from " .. dir)
     return M.ok
@@ -335,8 +358,8 @@ local function live2d_update(dt, target_x, target_y, use_target)
         if stiff > 0.0 then
             local swing = M["swing" .. k]
             local damp = M["damp" .. k]
-            local goal_x = (-yaw_v * 26.0 - M.yaw * 10.0) * swing
-            local goal_y = (M.breath - 0.5) * 6.0 * swing + M.pitch * 4.0 * swing
+            local goal_x = (-yaw_v * 26.0 - M.yaw * 10.0) * swing * M.motion
+            local goal_y = ((M.breath - 0.5) * 6.0 * swing + M.pitch * 4.0 * swing) * M.motion
             local px = M["spx" .. k]
             local py = M["spy" .. k]
             local vx = M["svx" .. k]
@@ -362,12 +385,12 @@ local function deform_local(k, x, y)
     local px, py = x, y
     local br = (M.breath - 0.5)
     if group == "body" then
-        py = py - br * 7.0
+        py = py - br * 7.0 * M.motion
         px = hx + (px - hx) * (1.0 + br * 0.012)
     elseif group == "neck" then
-        py = py - br * 4.0
+        py = py - br * 4.0 * M.motion
     else
-        py = py - br * 5.0
+        py = py - br * 5.0 * M.motion
     end
     if group == "iris_l" or group == "iris_r" then
         px = px + M.gaze_x * M.eye_tx
@@ -377,19 +400,19 @@ local function deform_local(k, x, y)
     local is_eye_r = group == "eye_r" or group == "iris_r"
     if is_eye_l or is_eye_r then
         local open = expr_value(1)
-        local lid = M.eye_ly - 24.0
+        local lid = M.eye_ly - M.lid_drop
         if is_eye_r then
             open = expr_value(2)
-            lid = M.eye_ry - 24.0
+            lid = M.eye_ry - M.lid_drop
         end
         local o = clamp(open, 0.05, 1.3) * (1.0 - 0.92 * M.blink)
         py = lid + (py - lid) * o
     end
     if group == "brow_l" or group == "brow_r" then
-        py = py - expr_value(3)
+        py = py - expr_value(3) * M.motion
     end
     if group == "mouth_open" then
-        local my = M.head_y + 96.0
+        local my = M.mouth_y
         py = my + (py - my) * (0.6 + 0.4 * expr_value(5))
     end
     M.dx = px
@@ -408,21 +431,22 @@ local function deform_head(k)
         body = 0.35
     end
     local nx = (px - hx) / (M.cw * 0.25)
-    local shift = yaw * (26.0 + d * 95.0) * body
+    local ms = M.motion
+    local shift = yaw * (26.0 + d * 95.0) * body * ms
     if group == "ear_l" or group == "ear_r" then
-        shift = shift - yaw * 22.0
+        shift = shift - yaw * 22.0 * ms
     end
     px = px + shift
     local compress = 1.0 - 0.16 * math.abs(yaw) * body
     local far = 1.0 - 0.10 * yaw * nx * body
     px = hx + (px - hx) * compress * far
-    px = px - yaw * 10.0 * nx * nx * d * body
+    px = px - yaw * 10.0 * nx * nx * d * body * ms
 
-    py = py + pitch * (14.0 + d * 48.0) * body
+    py = py + pitch * (14.0 + d * 48.0) * body * ms
     local ny = (py - hy) / (M.ch * 0.25)
     py = hy + (py - hy) * (1.0 - 0.08 * math.abs(pitch))
-    py = py + pitch * 6.0 * ny * d
-    py = py + math.abs(yaw) * 4.0 * nx * nx * body
+    py = py + pitch * 6.0 * ny * d * ms
+    py = py + math.abs(yaw) * 4.0 * nx * nx * body * ms
     M.dx = px
     M.dy = py
 end
@@ -441,7 +465,7 @@ local function deform_finish(k, x, y, axis, ex_d)
     end
     if M["swing" .. k] > 0.0 then
         local ddx, ddy = x - M["ax" .. k], y - M["ay" .. k]
-        local w = clamp(math.sqrt(ddx * ddx + ddy * ddy) / 380.0, 0.0, 1.0)
+        local w = clamp(math.sqrt(ddx * ddx + ddy * ddy) / (380.0 * M.motion), 0.0, 1.0)
         w = w * w * (3.0 - 2.0 * w)
         px = px + M["spx" .. k] * w
         py = py + M["spy" .. k] * w
@@ -458,28 +482,73 @@ local function deform(k, x, y, axis, ex_d)
     return deform_finish(k, x, y, axis, ex_d)
 end
 
+-- Mouth shapes. Models with extra mouth art (mouth_pout / mouth_surprised)
+-- map Neutral -> closed smile, Happy -> open smile, Surprised -> "o" mouth,
+-- Wink -> pout; simpler models cross-fade mouth_line and mouth_open.
+local function mouth_weight(group, e)
+    if M.has_alt_mouth == 1 then
+        if group == "mouth_line" then
+            if e == 0 then return 1.0 end
+            return 0.0
+        elseif group == "mouth_open" then
+            if e == 1 then return 1.0 end
+            return 0.0
+        elseif group == "mouth_pout" then
+            if e == 3 then return 1.0 end
+            return 0.0
+        elseif group == "mouth_surprised" then
+            if e == 2 then return 1.0 end
+            return 0.0
+        end
+        return 0.0
+    end
+    local open = clamp(expr_param(e, 5) * 1.6, 0.0, 1.0)
+    if group == "mouth_open" then
+        return open
+    end
+    return 1.0 - open
+end
+
+local function mouth_alpha(group)
+    local w = M.expr_w
+    w = w * w * (3.0 - 2.0 * w)
+    return lerp(mouth_weight(group, M.expr_from), mouth_weight(group, M.expr), w)
+end
+
+local function is_mouth(group)
+    return group == "mouth_open" or group == "mouth_line" or group == "mouth_pout" or group == "mouth_surprised"
+end
+
+local function eye_closed_amount(side_r)
+    local eo = expr_value(1)
+    if side_r then
+        eo = expr_value(2)
+    end
+    return math.max(M.blink, 1.0 - clamp(eo, 0.0, 1.0))
+end
+
 local function layer_alpha(k)
     local group = M["group" .. k]
     local blink = M.blink
-    if group == "mouth_open" then
-        return clamp(expr_value(5) * 1.6, 0.0, 1.0)
-    elseif group == "mouth_line" then
-        return 1.0 - clamp(expr_value(5) * 1.6, 0.0, 1.0)
+    if is_mouth(group) then
+        return mouth_alpha(group)
+    elseif group == "closed_l" or group == "closed_r" then
+        local closed = eye_closed_amount(group == "closed_r")
+        return clamp((closed - 0.45) / 0.4, 0.0, 1.0)
+    elseif group == "lid_l" or group == "lid_r" then
+        -- skin-coloured upper lid cover, only while the eye is half closed
+        local closed = eye_closed_amount(group == "lid_r")
+        if M.has_closed == 1 then
+            return clamp(1.0 - math.abs(closed - 0.45) / 0.3, 0.0, 1.0) * 0.9
+        end
+        return 0.0
     elseif group == "blush_l" or group == "blush_r" then
         return clamp(expr_value(6) + 0.25, 0.0, 1.0)
     elseif group == "eyelid_l" or group == "eyelid_r" then
-        local eo = expr_value(1)
-        if group == "eyelid_r" then
-            eo = expr_value(2)
-        end
-        local closed = math.max(blink, 1.0 - clamp(eo, 0.0, 1.0))
+        local closed = eye_closed_amount(group == "eyelid_r")
         return clamp((closed - 0.45) / 0.4, 0.0, 1.0)
     elseif group == "eye_l" or group == "iris_l" or group == "eye_r" or group == "iris_r" then
-        local eo = expr_value(1)
-        if group == "eye_r" or group == "iris_r" then
-            eo = expr_value(2)
-        end
-        local closed = math.max(blink, 1.0 - clamp(eo, 0.0, 1.0))
+        local closed = eye_closed_amount(group == "eye_r" or group == "iris_r")
         return 1.0 - clamp((closed - 0.55) / 0.3, 0.0, 1.0)
     end
     return 1.0
@@ -498,23 +567,26 @@ local function layer_setup(k, ox, oy, scale)
     local dx, dy = ox, oy
     if ex > 0.001 then
         local cols = 7
+        if n <= 25 then
+            cols = 5
+        end
         local rows = math.ceil(n / cols)
-        local ax0, ay0 = M.view_w * 0.205, M.view_h * 0.13
-        local aw, ah = M.view_w * 0.60, M.view_h * 0.80
+        -- contact sheet sits between the left info card (ends at x=260) and
+        -- the right button column (starts at view_w-128), below the header
+        local ax0, ay0 = 272.0, 70.0
+        local aw, ah = M.view_w - 215.0 - ax0, M.view_h - 40.0 - ay0
         local cw, ch = aw / cols, ah / rows
         local col = idx % cols
         local row = math.floor(idx / cols)
-        local stagger = 0.0
-        if row % 2 == 1 then
-            stagger = cw * 0.5
-        end
-        local ccx = ax0 + (col + 0.5) * cw + stagger * 0.0
+        local ccx = ax0 + (col + 0.5) * cw
         local ccy = ay0 + (row + 0.5) * ch
         local bx0, by0 = M["bx0" .. k], M["by0" .. k]
         local bw = math.max(1.0, M["bx1" .. k] - bx0)
         local bh = math.max(1.0, M["by1" .. k] - by0)
-        local fit = math.min(cw * 0.78 / bw, ch * 0.66 / bh)
-        fit = math.min(fit, scale * 0.9)
+        local fit = math.min(cw * 0.78 / bw, ch * 0.62 / bh)
+        -- small pieces (eyes, mouths, brows) are enlarged so they read in the
+        -- sheet; big pieces keep roughly their assembled size
+        fit = math.min(fit, scale * 3.0)
         local bcx, bcy = bx0 + bw * 0.5, by0 + bh * 0.5
         local gx = ccx - bcx * fit
         local gy = ccy - bcy * fit - ch * 0.06
@@ -533,7 +605,7 @@ local function cell_clip_eye(k, group)
     if group == "iris_r" then
         ecx, ecy = M.eye_rx, M.eye_ry
     end
-    local hw, hh = 47.0, 33.0
+    local hw, hh = M.clip_hw, M.clip_hh
     local s = M.ds
     local ex0 = M.dox + deform(k, ecx - hw, ecy - hh, 0, 0.0) * s
     local ey0 = M.doy + deform(k, ecx - hw, ecy - hh, 1, 0.0) * s
@@ -585,7 +657,8 @@ local function draw_layer(k, ox, oy, scale)
     end
     local alpha = layer_alpha(k)
     local group = M["group" .. k]
-    if ex > 0.01 and (group == "mouth_open" or group == "eyelid_l" or group == "eyelid_r") then
+    if ex > 0.01 and (is_mouth(group) or group == "eyelid_l" or group == "eyelid_r"
+        or group == "lid_l" or group == "lid_r" or group == "closed_l" or group == "closed_r") then
         alpha = 1.0
     end
     if alpha <= 0.01 then
