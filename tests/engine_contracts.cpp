@@ -1297,6 +1297,38 @@ int RunFontTest(fake2d::Engine &engine) {
             check(fb_rot > 20.0f && t.MeasureText("8x8") == 24.0f,
                   "fthb: embedded 8x8 fallback rotates and measures cleanly");
             t.LoadDefaultFont(28.0f);
+
+            // Malformed UTF-8 lead/continuation bytes decode to U+FFFD and advance.
+            std::string bad_lead_text = "AB";
+            bad_lead_text.insert(bad_lead_text.begin() + 1,
+                                 {static_cast<char>(0xFF), static_cast<char>(0xFE)});
+            std::string bad_cont_text = "A(B";
+            bad_cont_text.insert(1, 1, static_cast<char>(0xC3));
+            bad_cont_text.append({static_cast<char>(0xE4), static_cast<char>(0xB8), '('});
+            const float bad_lead = t.MeasureText(bad_lead_text);
+            const float bad_cont = t.MeasureText(bad_cont_text);
+            check(std::isfinite(bad_lead) && bad_lead > 0.0f &&
+                      std::isfinite(bad_cont) && bad_cont > 0.0f,
+                  "fthb: invalid UTF-8 lead and continuation bytes measure finitely");
+
+            // Leading spaces on a wrapped line are skipped instead of drawn.
+            fake2d::SpriteBatch &fb = t.GetSpriteBatch();
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            const float lead_draw = t.GetFont().DrawTextEx(
+                fb, "   leading spaces wrap here", 10.0f, 10.0f, 1.0f, 1, 60.0f);
+            const float nowrap_c = t.GetFont().DrawTextEx(
+                fb, "centered", 100.0f, 60.0f, 1.0f, 1, 0.0f);
+            const float nowrap_r = t.GetFont().DrawTextEx(
+                fb, "right", 100.0f, 90.0f, 1.0f, 2, 0.0f);
+            t.EndFrame();
+            const float lead_measure =
+                t.GetFont().MeasureTextEx("   leading spaces wrap here", 1.0f, 60.0f);
+            const float nowrap_measure = t.GetFont().MeasureTextEx("one line", 1.0f, 0.0f);
+            check(lead_draw > 10.0f && lead_measure > 0.0f,
+                  "fthb: wrapped text with leading spaces lays out");
+            check(nowrap_c > 60.0f && nowrap_r > 90.0f &&
+                      std::fabs(nowrap_measure - t.GetFont().LineHeight()) < 0.01f,
+                  "fthb: unwrapped aligned DrawTextEx and MeasureTextEx return one line");
         }
         t.Resize(lw, lh, lw, lh, 1.0f);
     }

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.16 FATAL_ERROR)
 
 project(fake2d VERSION 1.56.0 LANGUAGES C CXX)
 if (APPLE)
+    enable_language(OBJC)
     enable_language(OBJCXX)
 endif ()
 
