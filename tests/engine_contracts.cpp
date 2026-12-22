@@ -3903,8 +3903,12 @@ int RunUITest(fake2d::Engine &engine) {
         r.EndRenderTarget();
         r.EndFrame();
         float on_b = -1.0f, off_b = -1.0f;
-        if (t_tab->ReadPixel(50, 20, px)) { on_b = px.b; }
-        if (t_tab->ReadPixel(150, 20, px)) { off_b = px.b; }
+        // Probe the left padding of each tab, not its centre: the labels are
+        // centred, and system fonts differ per platform (DejaVu on Linux,
+        // Arial/Helvetica on macOS), so a centre sample can land on a white
+        // glyph stroke and stop measuring the tab fill.
+        if (t_tab->ReadPixel(16, 20, px)) { on_b = px.b; }
+        if (t_tab->ReadPixel(116, 20, px)) { off_b = px.b; }
         check(on_b > off_b + 0.05f,
               "tab: the active tab is brighter than an idle one");
         // The breaking box API no longer permits the old 2px overhang.
