@@ -1107,6 +1107,132 @@ int RunFontTest(fake2d::Engine &engine) {
         std::printf("[font] SKIP CJK checks (no CJK font on this host)\n");
     }
 
+    // --- DPI-aware native font tiers (Renderer picks a rasterization size
+    // close to the physical pixel height, keeping logical layout) ---
+    {
+        fake2d::Renderer &t = r;
+        t.LoadDefaultFont(28.0f);
+        const bool vector = t.HasVectorFont();
+        check(t.FontTierCount() == 0, "tiers: nothing is rasterized before small text is drawn");
+        const float base_w = t.MeasureText("Model Pose", 0.4f);
+        t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+        const float small_end = t.DrawText("Model Pose", 10.0f, 10.0f, 0.4f);
+        const float fit_end = t.DrawTextFit("Model Pose State", 10.0f, 40.0f, 30.0f, 0.8f, 0.2f);
+        const float shadow_end = t.DrawTextShadow("Shadow", 10.0f, 70.0f, 0.45f, 1.0f, 1.0f,
+                                                  fake2d::Color{0, 0, 0, 1});
+        const float outline_end = t.DrawTextOutline("Outline", 10.0f, 100.0f, 0.5f, 1.0f,
+                                                   fake2d::Color{0, 0, 0, 1});
+        const float rot_end = t.DrawTextRotated("Rotated", 10.0f, 140.0f, 0.5f, 0.3f);
+        const float big_end = t.DrawText("Big", 10.0f, 180.0f, 3.0f);
+        const float ex_end = t.DrawTextEx("wrap this sentence into several short lines", 10.0f,
+                                          260.0f, 0.5f, 1, 90.0f);
+        t.EndFrame();
+        if (vector) {
+            check(t.FontTierCount() >= 2, "tiers: small and large text lazily load native tiers");
+        }
+        auto near_base = [&](float end, float x, const char *text, float scale) {
+            return std::fabs((end - x) - t.MeasureText(text, scale)) < 0.75f;
+        };
+        check(near_base(small_end, 10.0f, "Model Pose", 0.4f),
+              "tiers: small text pen stays in base-font logical units");
+        check(std::fabs(t.MeasureText("Model Pose", 0.4f) - base_w) < 1e-4f,
+              "tiers: MeasureText is unchanged by tier rasterization");
+        check(fit_end > 10.0f && shadow_end > 10.0f && outline_end > 10.0f && rot_end > 10.0f,
+              "tiers: fit/shadow/outline/rotated small text advances the pen");
+        check(near_base(big_end, 10.0f, "Big", 3.0f), "tiers: large text pen stays logical");
+        check(ex_end > 260.0f + t.TextLineHeight() * 0.5f * 1.5f,
+              "tiers: wrapped small text advances by base line heights");
+        const std::size_t cached = t.FontTierCount();
+        t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+        t.DrawText("Model Pose", 10.0f, 10.0f, 0.4f);
+        t.EndFrame();
+        check(t.FontTierCount() == cached, "tiers: repeated draws reuse the cached tier");
+
+        // HiDPI: content scale 2 turns scale 1 text into 56 physical px.
+        const int lw = t.Width();
+        const int lh = t.Height();
+        t.Resize(lw * 2, lh * 2, lw, lh, 2.0f);
+        t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+        const float hidpi_end = t.DrawText("HiDPI text", 10.3f, 10.3f, 1.0f);
+        const float hidpi_small = t.DrawTextEx("hidpi wrapped text", 10.0f, 60.0f, 0.5f, 2, 200.0f);
+        t.DrawTextShadow("s", 10.0f, 100.0f, 0.4f, 1.0f, 1.0f, fake2d::Color{0, 0, 0, 1});
+        t.DrawTextOutline("o", 10.0f, 130.0f, 0.4f, 1.0f, fake2d::Color{0, 0, 0, 1});
+        t.DrawTextFit("fit fit fit", 10.0f, 160.0f, 20.0f, 1.0f, 0.1f);
+        t.DrawTextRotated("r", 10.0f, 200.0f, 0.4f, 0.2f);
+        t.EndFrame();
+        check(near_base(hidpi_end, 10.3f, "HiDPI text", 1.0f), "tiers: HiDPI pen stays logical");
+        check(hidpi_small > 60.0f, "tiers: HiDPI wrapped text draws");
+        if (vector) {
+            check(t.FontTierCount() >= 1, "tiers: HiDPI caches device-sized tiers");
+        }
+        // Zoom participates in the physical size as well.
+        t.GetCamera().SetZoom(0.5f);
+        t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+        t.DrawText("zoom", 10.0f, 10.0f, 1.0f);
+        t.EndFrame();
+        t.GetCamera().SetZoom(1.0f);
+
+        // Custom font + fallback propagate to tiers; failures keep them.
+        if (std::filesystem::exists("assets/fonts/ui_layout_test.otf")) {
+            check(t.LoadFont("assets/fonts/ui_layout_test.otf", 28.0f), "tiers: custom font loads");
+            check(t.FontTierCount() == 0, "tiers: loading a font drops cached tiers");
+            t.AddFallbackFont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 28.0f) ||
+                t.AddFallbackFont("assets/fonts/ui_layout_test.otf", 20.0f);
+            check(t.GetFont().FallbackCount() >= 1, "tiers: fallback is listed even before it is read");
+            check(!t.GetFont().FallbackPath(0).empty(), "tiers: fallback path is listed");
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            t.DrawText("custom \xe6\x98\x8e", 10.0f, 10.0f, 0.4f);
+            t.EndFrame();
+            if (vector) {
+                check(t.FontTierCount() >= 1, "tiers: custom font tier is built on demand");
+            }
+            check(!t.AddFallbackFont("/nonexistent/fake2d-fallback.ttf", 28.0f),
+                  "tiers: missing fallback rejected");
+            t.ClearFallbackFonts();
+            check(t.FontTierCount() == 0, "tiers: clearing fallbacks drops cached tiers");
+            check(t.GetFont().FallbackCount() == 0, "tiers: cleared fallbacks are unlisted");
+            // External change through GetFont() is noticed on the next draw.
+            t.AddFallbackFont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 28.0f) ||
+                t.AddFallbackFont("assets/fonts/ui_layout_test.otf", 20.0f);
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            t.DrawText("custom", 10.0f, 10.0f, 0.4f);
+            t.EndFrame();
+            t.GetFont().ClearFallbacks();
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            t.DrawText("custom", 10.0f, 10.0f, 0.4f);
+            t.EndFrame();
+            check(t.FontTierCount() <= 1, "tiers: external fallback change invalidates tiers");
+        }
+        check(t.LoadDefaultFont(28.0f), "tiers: default font restored");
+        check(t.FontTierCount() == 0, "tiers: reloading the default font drops cached tiers");
+
+        // Embedded 8x8 bitmap fallback: no vector tiers, drawing still works.
+        check(t.GetFont().LoadFallback(), "tiers: embedded bitmap font loads");
+        t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+        const float bmp_end = t.DrawText("Bitmap", 10.0f, 10.0f, 0.5f);
+        t.EndFrame();
+        check(bmp_end > 10.0f && t.FontTierCount() == 0,
+              "tiers: bitmap font draws without tiers");
+        check(t.GetFont().FallbackCount() == 0, "tiers: bitmap font has no fallbacks");
+        t.LoadDefaultFont(28.0f);
+
+        // Snap grid: rounding to a fractional physical grid.
+        {
+            fake2d::SpriteBatch &batch = t.GetSpriteBatch();
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            const float e1 = t.GetFont().DrawText(batch, "snap", 10.3f, 10.3f, 1.0f,
+                                                  fake2d::Color::White(), true, true, 0.5f);
+            const float e2 = t.GetFont().DrawTextEx(batch, "snap", 10.3f, 30.3f, 1.0f, 0, 0.0f,
+                                                    fake2d::Color::White(), true, 0.0f);
+            t.EndFrame();
+            check(e1 > 10.3f && e2 > 30.3f, "snap grid: snapped draws advance the pen");
+            check(t.GetFont().FallbackPath(99).empty() &&
+                      t.GetFont().FallbackPixelHeight(99) == 0.0f,
+                  "fallback listing: out-of-range index is empty");
+        }
+        t.Resize(lw, lh, lw, lh, 1.0f);
+    }
+
     std::printf("[font] %s: %d checks, %d failures\n",
                 failures == 0 ? "PASS" : "FAILED", checks, failures);
     return failures == 0 ? 0 : 1;

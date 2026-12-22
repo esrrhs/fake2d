@@ -22,6 +22,9 @@ void ClearCocoaImeCompositionHooks(GLFWwindow *handle);
 #endif
 
 #include <algorithm>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -199,6 +202,49 @@ bool Window::RefreshSize() {
         fbw = static_cast<int>(w * scale);
         fbh = static_cast<int>(h * scale);
     }
+
+#if defined(__EMSCRIPTEN__)
+    // The page stretches the canvas with CSS (width:100%) and browsers may
+    // run at devicePixelRatio > 1. Render at CSS size x min(DPR, 2.5)
+    // physical pixels while the logical window size (what scripts and the
+    // mouse see, in GLFW "window" coordinates) stays untouched.
+    {
+        int bw = 0;
+        int bh = 0;
+        // clang-format off
+        const int synced = MAIN_THREAD_EM_ASM_INT({
+            var c = Module['canvas'];
+            if (!c) return 0;
+            var rect = c.getBoundingClientRect();
+            var cssW = rect.width > 0 ? rect.width : c.clientWidth;
+            var cssH = rect.height > 0 ? rect.height : c.clientHeight;
+            if (!(cssW > 0) || !(cssH > 0)) return 0;
+            var dpr = (typeof window.devicePixelRatio === 'number' && window.devicePixelRatio > 0)
+                          ? window.devicePixelRatio : 1.0;
+            dpr = Math.min(dpr, 2.5);
+            var wantW = Math.max(1, Math.round(cssW * dpr));
+            var wantH = Math.max(1, Math.round(cssH * dpr));
+            // Only touch the backing store when it differs: resizing a canvas
+            // clears it, and GLFW may reset it to the logical size.
+            if (c.width !== wantW || c.height !== wantH) {
+                c.width = wantW;
+                c.height = wantH;
+            }
+            setValue($0, c.width, 'i32');
+            setValue($1, c.height, 'i32');
+            return 1;
+        }, &bw, &bh);
+        // clang-format on
+        if (synced && bw > 0 && bh > 0) {
+            fbw = bw;
+            fbh = bh;
+            if (w > 0 && h > 0) {
+                scale = 0.5f * (static_cast<float>(fbw) / static_cast<float>(w) +
+                                static_cast<float>(fbh) / static_cast<float>(h));
+            }
+        }
+    }
+#endif
 
     const bool changed = w != width_ || h != height_ ||
                          fbw != fb_width_ || fbh != fb_height_ ||

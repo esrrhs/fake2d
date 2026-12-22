@@ -156,6 +156,7 @@ struct FaceData {
     float scale = 0.0f;
     float ascent_px = 0.0f;
     float line_height = 0.0f;
+    float pixel_height = 0.0f;
     std::string path;
 };
 
@@ -185,6 +186,7 @@ bool LoadFaceFile(const std::string &path, float pixel_height, FaceData &face) {
     face.ascent_px = static_cast<float>(ascent) * face.scale;
     // descent is negative in the font metrics, so this is ascent + |descent|.
     face.line_height = face.ascent_px - static_cast<float>(descent) * face.scale;
+    face.pixel_height = pixel_height;
     face.path = path;
     return true;
 }
@@ -414,6 +416,35 @@ std::string Font::FacePath(std::size_t index) const {
                                                : std::string{};
 }
 
+std::size_t Font::FallbackCount() const {
+    if (!impl_ || !impl_->has_font || impl_->faces.empty()) {
+        return 0;
+    }
+    return (impl_->faces.size() - 1) + impl_->pending_fallbacks.size();
+}
+
+std::string Font::FallbackPath(std::size_t index) const {
+    if (index >= FallbackCount()) {
+        return {};
+    }
+    const std::size_t loaded = impl_->faces.size() - 1;
+    if (index < loaded) {
+        return impl_->faces[index + 1].path;
+    }
+    return impl_->pending_fallbacks[index - loaded].first;
+}
+
+float Font::FallbackPixelHeight(std::size_t index) const {
+    if (index >= FallbackCount()) {
+        return 0.0f;
+    }
+    const std::size_t loaded = impl_->faces.size() - 1;
+    if (index < loaded) {
+        return impl_->faces[index + 1].pixel_height;
+    }
+    return impl_->pending_fallbacks[index - loaded].second;
+}
+
 bool Font::HasGlyph(char32_t codepoint) const {
     if (!impl_ || !impl_->has_font) {
         return codepoint < 128; // the embedded bitmap font is ASCII-only
@@ -536,10 +567,11 @@ float Font::MeasureText(std::string_view text, bool kerning) const {
 
 float Font::DrawText(SpriteBatch &batch, std::string_view text,
                      float x, float y, float scale, const Color &tint, bool kerning,
-                     bool snap_pixels) const {
+                     bool snap_pixels, float snap_grid) const {
     if (!texture_.IsValid()) {
         return x;
     }
+    const float grid = snap_grid > 0.0f ? snap_grid : 1.0f;
 
     const float atlas_w = static_cast<float>(texture_.Width());
     const float atlas_h = static_cast<float>(texture_.Height());
@@ -567,8 +599,8 @@ float Font::DrawText(SpriteBatch &batch, std::string_view text,
                 // so measure() and draw() walk the same pen. Right/bottom
                 // edges grow from the rounded origin (a rounded origin plus
                 // the unrounded size is what a sprite-style draw produces).
-                const float gx = std::round(pen_x + glyph->offset.x * scale);
-                const float gy = std::round(y + glyph->offset.y * scale);
+                const float gx = std::round((pen_x + glyph->offset.x * scale) / grid) * grid;
+                const float gy = std::round((y + glyph->offset.y * scale) / grid) * grid;
                 corners[0] = {gx, gy};
                 corners[1] = {gx + glyph->size.x * scale, gy};
                 corners[2] = {gx + glyph->size.x * scale, gy + glyph->size.y * scale};
@@ -651,7 +683,7 @@ float Font::DrawTextRotated(SpriteBatch &batch, std::string_view text,
 
 float Font::DrawTextEx(SpriteBatch &batch, std::string_view text,
                        float x, float y, float scale, int align, float wrap_width,
-                       const Color &tint, bool snap_pixels) const {
+                       const Color &tint, bool snap_pixels, float snap_grid) const {
     if (!texture_.IsValid()) {
         return y;
     }
@@ -664,7 +696,7 @@ float Font::DrawTextEx(SpriteBatch &batch, std::string_view text,
         } else if (align == AlignRight) {
             ox = -w;
         }
-        DrawText(batch, text, x + ox, y, scale, tint, true, snap_pixels);
+        DrawText(batch, text, x + ox, y, scale, tint, true, snap_pixels, snap_grid);
         return y + line_height_ * scale;
     }
 
@@ -766,7 +798,7 @@ float Font::DrawTextEx(SpriteBatch &batch, std::string_view text,
         } else if (align == AlignRight) {
             ox = wrap_width - w;
         }
-        DrawText(batch, line, x + ox, pen_y, scale, tint, true, snap_pixels);
+        DrawText(batch, line, x + ox, pen_y, scale, tint, true, snap_pixels, snap_grid);
         pen_y += lh;
 
         i = scan;

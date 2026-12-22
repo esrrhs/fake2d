@@ -74,6 +74,14 @@ public:
     /// Path of the i-th face (0 = primary, "" when out of range).
     [[nodiscard]] std::string FacePath(std::size_t index) const;
 
+    /// Registered fallback faces in load order, including faces that are
+    /// registered but not read yet (AddFallback is lazy). Lets hosts rebuild
+    /// the same fallback chain for another rasterization size.
+    [[nodiscard]] std::size_t FallbackCount() const;
+    [[nodiscard]] std::string FallbackPath(std::size_t index) const;
+    /// Pixel height the i-th fallback was registered with (0 out of range).
+    [[nodiscard]] float FallbackPixelHeight(std::size_t index) const;
+
     /// Whether any loaded face can render this codepoint.
     [[nodiscard]] bool HasGlyph(char32_t codepoint) const;
 
@@ -103,10 +111,12 @@ public:
     /// device-pixel grid: fractional pen positions would otherwise be
     /// bilinear-sampled into blur at small sizes. Advances stay unrounded so
     /// measure() and draw() agree; only the emitted quads move.
+    /// snap_grid is the snap step in the same units as (x, y): 1 rounds to
+    /// whole units; 1/device_scale rounds to the physical pixel grid.
     float DrawText(SpriteBatch &batch, std::string_view text,
                    float x, float y, float scale = 1.0f,
                    const Color &tint = Color::White(), bool kerning = true,
-                   bool snap_pixels = false) const;
+                   bool snap_pixels = false, float snap_grid = 1.0f) const;
 
     /// Alignment for DrawTextEx: 0 = left, 1 = centered, 2 = right.
     enum TextAlign { AlignLeft = 0, AlignCenter = 1, AlignRight = 2 };
@@ -119,7 +129,7 @@ public:
     float DrawTextEx(SpriteBatch &batch, std::string_view text,
                      float x, float y, float scale, int align, float wrap_width,
                      const Color &tint = Color::White(),
-                     bool snap_pixels = false) const;
+                     bool snap_pixels = false, float snap_grid = 1.0f) const;
 
     /// Height text would occupy when laid out exactly as DrawTextEx places it
     /// (lines × line height at this scale), without submitting any quads.
