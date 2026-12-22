@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16 FATAL_ERROR)
 
-project(fake2d VERSION 1.56.0 LANGUAGES CXX)
+project(fake2d VERSION 1.56.0 LANGUAGES C CXX)
 if (APPLE)
     enable_language(OBJCXX)
 endif ()
@@ -175,6 +175,53 @@ CPMAddPackage(
     OPTIONS "JSON_BuildTests OFF" "JSON_Install OFF"
 )
 
+# FreeType + HarfBuzz: static cross-platform font rasterization & OpenType shaping.
+# FreeType disables optional compression/PNG/HarfBuzz plugins to keep WASM small
+# and avoid a circular dependency; HarfBuzz uses its built-in hb-ot shaper on raw
+# font bytes directly, so both libraries build cleanly on Linux/Windows/macOS/Web.
+set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+CPMAddPackage(
+    NAME freetype
+    GITHUB_REPOSITORY freetype/freetype
+    GIT_TAG VER-2-13-3
+    OPTIONS
+        "BUILD_SHARED_LIBS OFF"
+        "FT_DISABLE_ZLIB ON"
+        "FT_DISABLE_BZIP2 ON"
+        "FT_DISABLE_PNG ON"
+        "FT_DISABLE_HARFBUZZ ON"
+        "FT_DISABLE_BROTLI ON"
+        "SKIP_INSTALL_ALL ON"
+)
+CPMAddPackage(
+    NAME harfbuzz
+    GITHUB_REPOSITORY harfbuzz/harfbuzz
+    GIT_TAG 10.4.0
+    OPTIONS
+        "BUILD_SHARED_LIBS OFF"
+        "HB_HAVE_FREETYPE OFF"
+        "HB_HAVE_GLIB OFF"
+        "HB_HAVE_GOBJECT OFF"
+        "HB_HAVE_ICU OFF"
+        "HB_HAVE_GRAPHITE2 OFF"
+        "HB_HAVE_CORETEXT OFF"
+        "HB_HAVE_DIRECTWRITE OFF"
+        "HB_HAVE_GDI OFF"
+        "HB_HAVE_UNISCRIBE OFF"
+        "HB_BUILD_SUBSET OFF"
+        "HB_BUILD_TESTS OFF"
+        "HB_BUILD_UTILS OFF"
+        "HB_BUILD_DOCS OFF"
+        "SKIP_INSTALL_ALL ON"
+)
+unset(SKIP_INSTALL_ALL CACHE)
+if (EMSCRIPTEN)
+    # Match fake2d_hello_web's -fwasm-exceptions so FreeType's internal
+    # setjmp/longjmp uses Wasm EH instead of legacy emscripten_longjmp.
+    target_compile_options(freetype PRIVATE "-fwasm-exceptions")
+    target_compile_options(harfbuzz PRIVATE "-fwasm-exceptions")
+endif ()
+
 add_subdirectory(src)
 if (FAKE2D_COVERAGE)
     target_compile_options(fake2d PRIVATE --coverage -O0 -g)
@@ -339,7 +386,7 @@ if (FAKE2D_INSTALL AND NOT EMSCRIPTEN)
             "-framework Cocoa" "-framework IOKit" "-framework CoreFoundation")
     endif ()
 
-    install(TARGETS fake2d glfw EXPORT fake2dTargets
+    install(TARGETS fake2d glfw freetype harfbuzz EXPORT fake2dTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
