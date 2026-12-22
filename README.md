@@ -128,7 +128,7 @@ Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for p
 | `--ui-layout-demo` / `--ui-features-demo` | **Dynamic UI / Capabilities** | Short→long→short Chinese/English, digits and resize; containers, nine-slice/theme, rich input, current-frame focus/menu/modal, lists and transitions |
 | `--ui-variable-demo` / `--ui-stress-demo` | **Variable Rows / Seeded Stress** | 1200 mixed-height keyed rows, stable anchors, resize/insertion/shrink, live UTF-8 editing; reproducible dynamic layout states with manual controls and geometry/audit diagnostics |
 | `--text-demo` | **Text & Platform Layer** | UTF-8/CJK rendering with live language switching, CJK per-character wrapping, rotated and shrink-to-fit text, user save/config paths, a v2 save container with CRC, and Steam adapter state |
-| `--live2d-demo` | **Live2D 2.5D Layered Portrait** | 35 transparent anime layers on deform meshes (`sprite_draw_corners`): mouse/touch head turns with depth parallax and perspective, eye tracking and blinking, breathing, hair/ribbon spring physics, four expressions, exploded layer view and mesh wireframe overlay |
+| `--live2d-demo` | **Live2D 2.5D Layered Portrait** | the 25-layer "Dafeiyu" whale-maid rig (MIT, by Evan @evanpunk2077, imported from nano-banana-3-live2d-rig) on deform meshes (`sprite_draw_corners`): mouse/touch head turns with depth parallax and perspective, eye tracking and blinking, breathing, hair/ribbon spring physics, four expressions, exploded layer view and mesh wireframe overlay |
 
 ---
 

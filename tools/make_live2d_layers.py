@@ -8,7 +8,12 @@ full-canvas transparent PNG (same size, same origin), which is also the layout
 AI "see-through" style layer-separation tools export, so a model.json plus a
 directory of transparent PNGs from such a tool can be dropped in unchanged.
 
-  python3 tools/make_live2d_layers.py [out_dir]      (default assets/live2d)
+  python3 tools/make_live2d_layers.py [out_dir]      (default build/live2d_procedural)
+
+The bundled --live2d-demo model in assets/live2d/ is the imported 25-layer
+"Dafeiyu" rig (see tools/import_dafeiyu_live2d.py); this procedural painter
+therefore writes to build/live2d_procedural by default and refuses to write
+into a directory that holds the imported model unless --force is given.
 """
 
 import json
@@ -533,7 +538,15 @@ ANCHORS = {
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else "assets/live2d"
+    args = [a for a in sys.argv[1:] if a != "--force"]
+    force = "--force" in sys.argv[1:]
+    out = args[0] if args else "build/live2d_procedural"
+    model = os.path.join(out, "model.json")
+    if not force and os.path.exists(model):
+        with open(model) as f:
+            if "nano-banana-3-live2d-rig" in f.read():
+                sys.exit("live2d: %s holds the imported Dafeiyu model; "
+                         "pass another out_dir or --force" % out)
     os.makedirs(out, exist_ok=True)
     layers = []
     preview = Image.new("RGBA", (W, H), (0, 0, 0, 0))

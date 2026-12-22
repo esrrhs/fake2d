@@ -2559,9 +2559,16 @@ wireframe; `A` auto patrol; `Space` blink; `Esc` quit.
 
 The model is a directory with `model.json` and one full-canvas transparent PNG
 per layer, back to front — the same layout AI layer-separation tools such as
-See-through export. The bundled model is baked by
-`python3 tools/make_live2d_layers.py [out_dir]` (needs Pillow) and committed
-under `assets/live2d/`.
+See-through export. The bundled model is the 25-layer **Dafeiyu whale maid**
+rig imported by
+`python3 tools/import_dafeiyu_live2d.py <nano-banana-3-live2d-rig> [out_dir]`
+(needs Pillow) and committed under `assets/live2d/`. It comes from
+[fanhhh1103/nano-banana-3-live2d-rig](https://github.com/fanhhh1103/nano-banana-3-live2d-rig)
+by Evan (@evanpunk2077) under the MIT license; see
+`assets/live2d/THIRD_PARTY_NOTICE.md` and `assets/live2d/LICENSE.dafeiyu.txt`.
+The earlier procedural 35-layer bust can still be painted with
+`python3 tools/make_live2d_layers.py [out_dir]` (default
+`build/live2d_procedural`) and loaded with `LIVE2D_MODEL=<dir>`.
 
 `~json
 {
@@ -2587,6 +2594,15 @@ under `assets/live2d/`.
   (follows gaze, closes on blink), `eyelid_l/r` (shown when closed),
   `brow_l/r`, `mouth_open`, `mouth_line`, `blush_l/r`, `bangs`, `hair_back`,
   `ahoge`, `ribbon`. Unknown groups behave like plain face parts.
+  Models with separate closed-eye art use `closed_l/r` (shown when the eye is
+  closed) and `lid_l/r` (a skin-coloured lid shown while the eye is half
+  closed); models with extra mouths use `mouth_pout` (Wink) and
+  `mouth_surprised` (Surprised) next to `mouth_line` (Neutral) and
+  `mouth_open` (Happy).
+* Optional model fields: `motion_scale` multiplies every pixel offset of the
+  pose, springs and brows (use it when the face is much smaller than a bust,
+  e.g. a full-body model), `mouth: [x, y]` is the mouth centre, and
+  `eyes.clip: [half_width, half_height]` is the iris clip box around each eye.
 * `mesh.cols/rows` is the deform grid (default 8 x 10), `anchor` is the root
   of a spring layer, `bounds` (optional, canvas pixels) limits the mesh to the
   opaque area, and `physics` enables secondary spring motion.
