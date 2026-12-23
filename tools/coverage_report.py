@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import tarfile
 import json
+import xml.etree.ElementTree as ET
 import os
 from pathlib import Path
 import subprocess
@@ -17,6 +18,52 @@ from concurrent.futures import ThreadPoolExecutor
 from coverage_blocks import block_hits, merge_observed
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def publish_line_only_cobertura(path, physical):
+    """Rewrite the Cobertura upload so Codecov reports the CI line metric.
+
+    gcovr marks executed lines with partially taken C++ branches (exception
+    paths of std::string/std::vector, implicit destructors, short-circuit
+    conditions) as branch="true" with <conditions>. Codecov counts such lines
+    as partials and its badge uses hits / total, excluding partials, which is
+    far below the owned-library physical line coverage enforced by --check.
+    Drop every branch record and keep only line hits, then verify that the
+    class-level lines are exactly the gate's physical lines.
+    """
+    head = path.read_bytes().split(b'<coverage', 1)[0]
+    tree = ET.parse(path)
+    root = tree.getroot()
+    for parent in root.iter():
+        for child in list(parent):
+            if child.tag == 'conditions':
+                parent.remove(child)
+    for line in root.iter('line'):
+        line.attrib.pop('condition-coverage', None)
+        line.set('branch', 'false')
+    for element in root.iter():
+        if 'branch-rate' in element.attrib:
+            element.set('branch-rate', '0')
+        for name in ('branches-covered', 'branches-valid'):
+            if name in element.attrib:
+                element.set(name, '0')
+    files = {}
+    for cls in root.iter('class'):
+        lines = files.setdefault(cls.get('filename'), {})
+        for line in cls.findall('lines/line'):
+            number = str(int(line.get('number')))
+            lines[number] = max(lines.get(number, 0), int(line.get('hits')))
+    expected = {name: {n: c > 0 for n, c in rows.items()} for name, rows in physical.items()}
+    actual = {name: {n: c > 0 for n, c in rows.items()} for name, rows in files.items()}
+    if actual != expected:
+        raise SystemExit('Cobertura class lines differ from the owned physical-line gate')
+    covered = sum(hit for rows in actual.values() for hit in rows.values())
+    total = sum(len(rows) for rows in actual.values())
+    if (int(root.get('lines-covered')), int(root.get('lines-valid'))) != (covered, total):
+        raise SystemExit('Cobertura lines-covered/lines-valid differ from the owned physical-line gate')
+    body = ET.tostring(root, encoding='UTF-8')
+    path.write_bytes(head + body + b'\n')
+    return covered, total
 
 
 def main():
@@ -142,6 +189,8 @@ def main():
     for name, executable in [('gcovr', a.gcovr), ('gcov', a.gcov)]:
         versions[name] = subprocess.check_output([executable, '--version'], text=True)
     (out / 'tool-versions.json').write_text(json.dumps(versions, indent=2) + '\n')
+    # Align the Codecov upload with the gate above; the gate itself is unchanged.
+    publish_line_only_cobertura(out / 'cobertura.xml', physical)
     if a.check and covered * 100 < total * 95:
         print('95% line coverage target NOT achieved', file=sys.stderr)
         return 2
