@@ -2,7 +2,10 @@
 # tools/coverage_report.py: Linux/GCC owned executable lines under src/** and
 # include/fake2d/**. The required 95% gate stays in CI
 # (tools/run_coverage.sh -> coverage_report.py --check) and is not replaced
-# or relaxed here. Status checks are informational so a slight difference in
+# or relaxed here.
+# tools/coverage_report.py strips gcovr's branch records from the uploaded
+# cobertura.xml, so Codecov counts line hits only and matches that line metric.
+# Status checks are informational so a slight difference in
 # how Codecov merges line records cannot override that gate.
 ignore:
   - "tests/**"
