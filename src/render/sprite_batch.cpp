@@ -191,6 +191,8 @@ void SpriteBatch::Begin(const Mat4 &view_projection, Shader *shader) {
     current_layer_ = 0;
     current_z_ = 0.0f;
     current_blend_ = BlendMode::Alpha;
+    current_text_coverage_ = TextCoverageMode::None;
+    pending_text_coverage_ = TextCoverageMode::None;
 }
 
 void SpriteBatch::End() {
@@ -198,6 +200,22 @@ void SpriteBatch::End() {
     Flush();
     FlushLines();
     in_begin_ = false;
+}
+
+TextCoverageMode SpriteBatch::DefaultTextCoverageMode() {
+    return glcaps::legacy_mode ? TextCoverageMode::Luminance : TextCoverageMode::Alpha;
+}
+
+void SpriteBatch::SetFontContrast(float contrast) {
+    if (!std::isfinite(contrast)) {
+        return;
+    }
+    const float clamped = std::clamp(contrast, 0.0f, 1.0f);
+    if (clamped != font_contrast_ && in_begin_ && current_quads_ > 0 &&
+        pending_text_coverage_ != TextCoverageMode::None) {
+        Flush();
+    }
+    font_contrast_ = clamped;
 }
 
 void SpriteBatch::SetSorted(bool sorted) {
@@ -214,8 +232,9 @@ void SpriteBatch::EnsureCapacity(size_t quads_to_add, std::uint32_t texture_id) 
         FlushMesh();
     }
     if (!sorted_ && current_quads_ > 0 &&
-        (current_texture_id_ != texture_id || current_blend_ != pending_blend_)) {
-        // Immediate mode: a texture or blend-mode switch closes the run.
+        (current_texture_id_ != texture_id || current_blend_ != pending_blend_ ||
+         current_text_coverage_ != pending_text_coverage_)) {
+        // Immediate mode: a texture, blend-mode or text-coverage switch closes the run.
         FlushImmediate();
     }
     if (current_quads_ + quads_to_add > max_quads_) {
@@ -223,6 +242,7 @@ void SpriteBatch::EnsureCapacity(size_t quads_to_add, std::uint32_t texture_id) 
     }
     current_texture_id_ = texture_id;
     pending_blend_ = current_blend_;
+    pending_text_coverage_ = current_text_coverage_;
 }
 
 void SpriteBatch::RecordCommand(std::uint32_t texture_id) {
@@ -234,8 +254,20 @@ void SpriteBatch::RecordCommand(std::uint32_t texture_id) {
         cmd.layer = current_layer_;
         cmd.z = current_z_;
         cmd.blend = current_blend_;
+        cmd.text_coverage = current_text_coverage_;
         commands_.push_back(cmd);
     }
+}
+
+// Tells the default shader the explicit text-coverage shading mode:
+// 0 = not text, 1 = coverage in alpha, 2 = legacy luminance (coverage in rgb).
+// Always set (also to 0) so a previous text run never leaks into sprites.
+void ApplyTextCoverageUniform(Shader *shader, TextCoverageMode coverage, float font_contrast) {
+    if (shader == nullptr || !shader->IsValid()) {
+        return;
+    }
+    shader->SetFloat("u_text_coverage", static_cast<float>(static_cast<std::uint8_t>(coverage)));
+    shader->SetFloat("u_font_contrast", font_contrast);
 }
 
 void SpriteBatch::ApplyBlend(BlendMode mode) {
@@ -253,7 +285,14 @@ void SpriteBatch::ApplyBlend(BlendMode mode) {
             break;
         case BlendMode::Alpha:
         default:
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            // Colour keeps straight src-alpha blending; the destination alpha
+            // accumulates as a' = 1 - (1 - a)(1 - src.a) (src factor ONE), so
+            // drawing translucent coverage (glyph edges, fades) onto an opaque
+            // target leaves its alpha at 1 instead of punching it down to
+            // 1 - c + c^2. Otherwise an alpha-enabled canvas/FBO leaks the
+            // colour behind it through anti-aliased text.
+            glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE,
+                                GL_ONE_MINUS_SRC_ALPHA);
             break;
     }
 }
@@ -324,6 +363,7 @@ void SpriteBatch::FlushImmediate() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, current_texture_id_);
     current_shader_->SetInt("u_texture", 0);
+    ApplyTextCoverageUniform(current_shader_, pending_text_coverage_, font_contrast_);
 
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -383,6 +423,7 @@ void SpriteBatch::FlushSorted() {
         it.layer = c.layer;
         it.z = c.z;
         it.blend = c.blend;
+        it.text_coverage = c.text_coverage;
         items.push_back(it);
     }
     for (size_t i = 0; i < mesh_commands_.size(); ++i) {
@@ -402,6 +443,9 @@ void SpriteBatch::FlushSorted() {
         if (a.z != b.z) return a.z < b.z;
         if (a.blend != b.blend)
             return static_cast<std::uint8_t>(a.blend) < static_cast<std::uint8_t>(b.blend);
+        if (a.text_coverage != b.text_coverage)
+            return static_cast<std::uint8_t>(a.text_coverage) <
+                   static_cast<std::uint8_t>(b.text_coverage);
         if (a.texture_id != b.texture_id) return a.texture_id < b.texture_id;
         return a.sequence < b.sequence;
     });
@@ -450,6 +494,7 @@ void SpriteBatch::FlushSorted() {
     size_t run_count = 0;
     std::uint32_t run_texture = 0;
     BlendMode run_blend = BlendMode::Alpha;
+    TextCoverageMode run_text_coverage = TextCoverageMode::None;
     bool run_open = false;
 
     // Mesh draws overwrite the shared VBO; re-upload packed quads whenever a
@@ -464,6 +509,7 @@ void SpriteBatch::FlushSorted() {
         ApplyBlend(run_blend);
         glBindTexture(GL_TEXTURE_2D, run_texture);
         current_shader_->SetInt("u_texture", 0);
+        ApplyTextCoverageUniform(current_shader_, run_text_coverage, font_contrast_);
         glBindVertexArray(vao_);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
         if (!quads_on_gpu && packed_quads > 0) {
@@ -494,7 +540,9 @@ void SpriteBatch::FlushSorted() {
                 run_count = 1;
                 run_texture = it.texture_id;
                 run_blend = it.blend;
+                run_text_coverage = it.text_coverage;
             } else if (it.texture_id == run_texture && it.blend == run_blend &&
+                       it.text_coverage == run_text_coverage &&
                        pack == run_start_pack + run_count) {
                 ++run_count;
             } else {
@@ -504,6 +552,7 @@ void SpriteBatch::FlushSorted() {
                 run_count = 1;
                 run_texture = it.texture_id;
                 run_blend = it.blend;
+                run_text_coverage = it.text_coverage;
             }
             continue;
         }
@@ -562,6 +611,7 @@ void SpriteBatch::DrawMeshRange(std::uint32_t texture_id, BlendMode blend,
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture_id);
     current_shader_->SetInt("u_texture", 0);
+    ApplyTextCoverageUniform(current_shader_, TextCoverageMode::None, font_contrast_);
 
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -754,6 +804,14 @@ void SpriteBatch::DrawVertices(const Texture2D &texture, const Vec2 corners[4], 
     ++current_quads_;
 }
 
+void SpriteBatch::DrawTextVertices(const Texture2D &texture, const Vec2 corners[4],
+                                   const Vec2 uvs[4], const Color &tint) {
+    const TextCoverageMode prev = current_text_coverage_;
+    current_text_coverage_ = DefaultTextCoverageMode();
+    DrawVertices(texture, corners, uvs, tint);
+    current_text_coverage_ = prev;
+}
+
 void SpriteBatch::EnsureMeshCapacity(size_t verts_to_add, size_t indices_to_add,
                                      std::uint32_t texture_id) {
     if (current_quads_ > 0) {
@@ -813,6 +871,7 @@ void SpriteBatch::FlushMesh() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, mesh_texture_id_);
     current_shader_->SetInt("u_texture", 0);
+    ApplyTextCoverageUniform(current_shader_, TextCoverageMode::None, font_contrast_);
 
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -1212,6 +1271,7 @@ void SpriteBatch::FlushLines() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, Texture2D::White().Id());
     current_shader_->SetInt("u_texture", 0);
+    ApplyTextCoverageUniform(current_shader_, TextCoverageMode::None, font_contrast_);
 
     glBindVertexArray(line_vao_);
     glBindBuffer(GL_ARRAY_BUFFER, line_vbo_);

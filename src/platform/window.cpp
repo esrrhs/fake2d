@@ -38,6 +38,13 @@ Window::~Window() {
 
 bool Window::CreateGLFW(const WindowDesc &desc, int major, int minor, bool core_profile) {
     glfwDefaultWindowHints();
+    // Opaque framebuffer: Emscripten's GLFW creates the WebGL canvas with
+    // alpha = (GLFW_ALPHA_BITS > 0), and the default alpha bits are 8. An
+    // alpha canvas is composited by the browser over the page (premultiplied),
+    // so any destination alpha the blend lowers below 1 lets the white page
+    // bleed through glyph edges. Desktop compositors ignore the alpha of an
+    // opaque window, so this only ever showed on the web.
+    glfwWindowHint(GLFW_ALPHA_BITS, 0);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, major);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, minor);
     if (core_profile) {

@@ -32,6 +32,15 @@ enum class BlendMode : std::uint8_t {
     Multiply = 2,
 };
 
+/// Explicit text-coverage shading mode for glyph atlas quads.
+/// Ordinary sprites/UI/RT draws default to None; Font's text path sets
+/// DefaultTextCoverageMode() (Alpha on GL 3.3+/WebGL2, Luminance on legacy GL 2.1).
+enum class TextCoverageMode : std::uint8_t {
+    None = 0,
+    Alpha = 1,
+    Luminance = 2,
+};
+
 /// 2.5D sprite stacking parameters.
 /// Layer 0 is the ground/bottom slice; later layers are lifted along
 /// screen-up (−Y) by `spacing * sin(tilt)` (spacing is in source pixels
@@ -77,6 +86,14 @@ public:
     void SetLayer(int layer) { current_layer_ = layer; }
     void SetZ(float z) { current_z_ = z; }
     void SetBlendMode(BlendMode mode) { current_blend_ = mode; }
+    void SetTextCoverageMode(TextCoverageMode mode) { current_text_coverage_ = mode; }
+    [[nodiscard]] TextCoverageMode GetTextCoverageMode() const { return current_text_coverage_; }
+    [[nodiscard]] static TextCoverageMode DefaultTextCoverageMode();
+    /// Configurable text gamma/contrast compensation in [0, 1].
+    /// 0 disables compensation (linear FreeType coverage); 0.5 is the default
+    /// Slate/Skia-calibrated level; 1.0 applies stronger contrast.
+    void SetFontContrast(float contrast);
+    [[nodiscard]] float FontContrast() const { return font_contrast_; }
 
     /// Draw solid color quad.
     void DrawQuad(const Rect &dst, const Color &color);
@@ -130,6 +147,12 @@ public:
     /// positions ordered TL, TR, BR, BL; uvs map the same corners.
     void DrawVertices(const Texture2D &texture, const Vec2 corners[4], const Vec2 uvs[4],
                       const Color &tint = Color::White());
+
+    /// Submit a pre-transformed glyph-atlas quad tagged with the active
+    /// platform's explicit TextCoverageMode (Alpha on GL3+/WebGL2, Luminance
+    /// on legacy GL2.1), leaving caller text-coverage state restored.
+    void DrawTextVertices(const Texture2D &texture, const Vec2 corners[4], const Vec2 uvs[4],
+                          const Color &tint = Color::White());
 
     /// Indexed triangle mesh using the same Vertex2D layout as quads. In
     /// immediate mode, pending quads flush first (topology switch) and
@@ -192,6 +215,7 @@ private:
         int layer = 0;
         float z = 0.0f;
         BlendMode blend = BlendMode::Alpha;
+        TextCoverageMode text_coverage = TextCoverageMode::None;
     };
 
     /// One deferred indexed mesh (sorted mode only) with the same sort key.
@@ -217,6 +241,7 @@ private:
         int layer = 0;
         float z = 0.0f;
         BlendMode blend = BlendMode::Alpha;
+        TextCoverageMode text_coverage = TextCoverageMode::None;
     };
 
     void EnsureCapacity(size_t quads_to_add, std::uint32_t texture_id);
@@ -281,6 +306,9 @@ private:
     float current_z_ = 0.0f;
     BlendMode current_blend_ = BlendMode::Alpha;
     BlendMode pending_blend_ = BlendMode::Alpha; // blend of the unflushed run
+    TextCoverageMode current_text_coverage_ = TextCoverageMode::None;
+    TextCoverageMode pending_text_coverage_ = TextCoverageMode::None;
+    float font_contrast_ = 0.5f;
 
     Rect clip_{};
     Rect clip_rrect_{};

@@ -2,7 +2,10 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_GLYPH_H
 #include FT_MODULE_H
+#include FT_OUTLINE_H
+#include FT_STROKER_H
 
 #include <hb.h>
 #include <hb-ot.h>
@@ -42,14 +45,24 @@ namespace {
 
 constexpr int kFirstChar = 32;  // printable ASCII starts at space
 constexpr int kCharCount = 95;  // space .. tilde
-// 2048^2 single-channel dynamic atlas holds ~3k-5k glyphs across active
-// physical pixel sizes; resets safely after flushing SpriteBatch if full.
-constexpr int kAtlasWidth = 2048;
-constexpr int kAtlasHeight = 2048;
+// Multi-page dynamic atlas: each page is 2048^2 by default (configurable for
+// tests); when a page fills up, a new page is allocated up to kMaxAtlasPages
+// without clearing or invalidating existing pages in the same frame.
+constexpr int kDefaultAtlasSize = 2048;
+constexpr int kMinAtlasSize = 64;
+constexpr int kMaxAtlasSize = 4096;
+constexpr std::size_t kMaxAtlasPages = 8;
 constexpr int kPackPad = 1;
 constexpr int kMinPhysicalPx = 8;
 constexpr int kMaxPhysicalPx = 192;
+constexpr int kSubpixelMaxPx = 24;
+constexpr int kMaxOutlineQuarterPx = 64;
 constexpr std::size_t kMaxCachedSizes = 24;
+
+const Texture2D &EmptyTexture() {
+    static const Texture2D empty;
+    return empty;
+}
 
 std::vector<unsigned char> ReadFileOrEmpty(const std::string &path) {
     std::ifstream in(path, std::ios::binary);
@@ -158,10 +171,20 @@ int ClampPhysicalPx(float target_px) {
     return static_cast<int>(std::clamp<long>(rounded, kMinPhysicalPx, kMaxPhysicalPx));
 }
 
+int QuantizeOutlineQuarterPx(float outline_phys_px) {
+    if (!(outline_phys_px > 0.0f) || !std::isfinite(outline_phys_px)) {
+        return 0;
+    }
+    const long q = std::lround(outline_phys_px * 4.0f);
+    return static_cast<int>(std::clamp<long>(q, 1, kMaxOutlineQuarterPx));
+}
+
 struct AtlasKey {
     int face = 0;
     int pixel_size = 0;
     std::uint32_t glyph_id = 0;
+    int subpixel_bin = 0; // 0..3 quarter-pixel horizontal phase (<= 24px)
+    int outline_px_q = 0; // 0 = fill, >0 = FT_Stroker radius in 1/4 px
     bool operator==(const AtlasKey &o) const = default;
 };
 
@@ -170,8 +193,19 @@ struct AtlasKeyHash {
         std::size_t h = std::hash<int>{}(k.face);
         h ^= std::hash<int>{}(k.pixel_size) + 0x9e3779b9u + (h << 6) + (h >> 2);
         h ^= std::hash<std::uint32_t>{}(k.glyph_id) + 0x9e3779b9u + (h << 6) + (h >> 2);
+        h ^= std::hash<int>{}(k.subpixel_bin) + 0x9e3779b9u + (h << 6) + (h >> 2);
+        h ^= std::hash<int>{}(k.outline_px_q) + 0x9e3779b9u + (h << 6) + (h >> 2);
         return h;
     }
+};
+
+struct AtlasPage {
+    Texture2D texture;
+    int width = 0;
+    int height = 0;
+    int next_x = kPackPad;
+    int next_y = kPackPad;
+    int shelf_h = 0;
 };
 
 struct ShapedGlyph {
@@ -191,7 +225,7 @@ struct FaceData {
     hb_face_t *hb_face = nullptr;
     std::unordered_map<int, hb_font_t *> hb_fonts;
     int current_ft_px = 0;
-    int em_span = 1;
+    int upem = 1000;
     float ascent_ratio = 0.8f;
     float ascent_px = 0.0f;
     float line_height = 0.0f;
@@ -209,7 +243,7 @@ struct FaceData {
           hb_face(std::exchange(other.hb_face, nullptr)),
           hb_fonts(std::move(other.hb_fonts)),
           current_ft_px(other.current_ft_px),
-          em_span(other.em_span),
+          upem(other.upem),
           ascent_ratio(other.ascent_ratio),
           ascent_px(other.ascent_px),
           line_height(other.line_height),
@@ -225,7 +259,7 @@ struct FaceData {
             hb_face = std::exchange(other.hb_face, nullptr);
             hb_fonts = std::move(other.hb_fonts);
             current_ft_px = other.current_ft_px;
-            em_span = other.em_span;
+            upem = other.upem;
             ascent_ratio = other.ascent_ratio;
             ascent_px = other.ascent_px;
             line_height = other.line_height;
@@ -266,10 +300,10 @@ struct FaceData {
         if (current_ft_px == px) {
             return true;
         }
-        // REAL_DIM scales (ascender - descender) to `px`, matching the
-        // historical stbtt_ScaleForPixelHeight sizing across all demos/UI.
+        // Standard EM sizing (NOMINAL, equivalent to FT_Set_Pixel_Sizes),
+        // matching Godot 4, Unreal Slate and browser CSS font-size.
         FT_Size_RequestRec req{};
-        req.type = FT_SIZE_REQUEST_TYPE_REAL_DIM;
+        req.type = FT_SIZE_REQUEST_TYPE_NOMINAL;
         req.width = 0;
         req.height = static_cast<FT_Long>(px) * 64;
         req.horiResolution = 0;
@@ -288,13 +322,11 @@ struct FaceData {
         }
         hb_font_t *font = hb_font_create(hb_face);
         hb_ot_font_set_funcs(font);
-        const double upem = static_cast<double>(ft_face->units_per_EM);
-        const double span = static_cast<double>(em_span);
-        const int scale_26_6 =
-            static_cast<int>(std::lround(64.0 * static_cast<double>(px) * upem / span));
-        hb_font_set_scale(font, scale_26_6, scale_26_6);
-        const unsigned int ppem = static_cast<unsigned int>(
-            std::max<long>(1, std::lround(static_cast<double>(px) * upem / span)));
+        // Scale at upem*64 so GPOS/hmtx design advances suffer zero 1/64-px
+        // rounding drift between MeasureText(base_px) and DrawText(raster_px).
+        const int scale_units = upem * 64;
+        hb_font_set_scale(font, scale_units, scale_units);
+        const auto ppem = static_cast<unsigned int>(std::max(1, px));
         hb_font_set_ppem(font, ppem, ppem);
         hb_fonts.emplace(px, font);
         return font;
@@ -336,13 +368,16 @@ bool LoadFaceFile(FT_Library ft_lib, const std::string &path, float pixel_height
     face.ft_face = ft_face;
     face.hb_blob = blob;
     face.hb_face = hb_face;
-    face.em_span = static_cast<int>(ft_face->ascender) - static_cast<int>(ft_face->descender);
-    if (face.em_span <= 0) {
-        face.em_span = ft_face->units_per_EM > 0 ? static_cast<int>(ft_face->units_per_EM) : 1000;
-    }
-    face.ascent_ratio = static_cast<float>(ft_face->ascender) / static_cast<float>(face.em_span);
+    face.upem = ft_face->units_per_EM > 0 ? static_cast<int>(ft_face->units_per_EM) : 1000;
+    face.ascent_ratio = static_cast<float>(ft_face->ascender) / static_cast<float>(face.upem);
+    const int line_units = ft_face->height > 0
+                               ? static_cast<int>(ft_face->height)
+                               : (static_cast<int>(ft_face->ascender) -
+                                  static_cast<int>(ft_face->descender));
+    const float line_ratio =
+        line_units > 0 ? static_cast<float>(line_units) / static_cast<float>(face.upem) : 1.0f;
     face.ascent_px = pixel_height * face.ascent_ratio;
-    face.line_height = pixel_height;
+    face.line_height = pixel_height * line_ratio;
     face.pixel_height = pixel_height;
     face.path = path;
     return true;
@@ -352,6 +387,7 @@ bool LoadFaceFile(FT_Library ft_lib, const std::string &path, float pixel_height
 
 struct Font::Impl {
     FT_Library ft_lib = nullptr;
+    FT_Stroker stroker = nullptr;
     hb_buffer_t *hb_buf = nullptr;
     std::vector<FaceData> faces;
     // Lazy fallback registry: AddFallback records the path without reading a
@@ -360,15 +396,12 @@ struct Font::Impl {
     bool has_font = false;
     // Base-size codepoint cache (also holds the embedded 8x8 bitmap glyphs).
     std::unordered_map<char32_t, Glyph> codepoint_glyphs;
-    // Dynamic physical-pixel atlas keyed by (face, pixel_size, glyph_id).
+    // Dynamic physical-pixel atlas keyed by (face, pixel_size, glyph_id, subpixel_bin, outline).
     std::unordered_map<AtlasKey, Glyph, AtlasKeyHash> atlas_glyphs;
     // Non-base physical pixel sizes cached in LRU order (capped at kMaxCachedSizes).
     std::vector<int> cached_sizes_lru;
-    int atlas_w = 0;
-    int atlas_h = 0;
-    int next_x = kPackPad;
-    int next_y = kPackPad;
-    int shelf_h = 0;
+    std::vector<AtlasPage> pages;
+    int page_size = kDefaultAtlasSize;
 
     Impl() {
         if (FT_Init_FreeType(&ft_lib) == 0 && ft_lib != nullptr) {
@@ -386,20 +419,42 @@ struct Font::Impl {
             };
             FT_Property_Set(ft_lib, "cff", "darken-params", darken_params);
             FT_Property_Set(ft_lib, "autofitter", "darken-params", darken_params);
+            FT_Stroker_New(ft_lib, &stroker);
         }
         hb_buf = hb_buffer_create();
     }
 
     ~Impl() {
+        pages.clear();
         faces.clear();
         if (hb_buf != nullptr) {
             hb_buffer_destroy(hb_buf);
             hb_buf = nullptr;
         }
+        if (stroker != nullptr) {
+            FT_Stroker_Done(stroker);
+            stroker = nullptr;
+        }
         if (ft_lib != nullptr) {
             FT_Done_FreeType(ft_lib);
             ft_lib = nullptr;
         }
+    }
+
+    bool AppendAtlasPage(int width, int height, const std::uint8_t *coverage) {
+        AtlasPage page;
+        if (!page.texture.Create(width, height, coverage, 1, TextureFilter::Linear,
+                                 TextureWrap::Clamp)) {
+            return false;
+        }
+        page.texture.SetSwizzleRAsAlpha();
+        page.width = width;
+        page.height = height;
+        page.next_x = kPackPad;
+        page.next_y = kPackPad;
+        page.shelf_h = 0;
+        pages.push_back(std::move(page));
+        return true;
     }
 
     void ClearDynamicCaches() {
@@ -542,24 +597,94 @@ struct Font::Impl {
             unsigned int count = 0;
             const hb_glyph_info_t *infos = hb_buffer_get_glyph_infos(hb_buf, &count);
             const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(hb_buf, &count);
+            const float px_per_hb_unit =
+                static_cast<float>(face_px) /
+                (64.0f * static_cast<float>(faces[static_cast<std::size_t>(run.face)].upem));
             out.reserve(out.size() + count);
             for (unsigned int g = 0; g < count; ++g) {
                 out.push_back({
                     run.face,
                     face_px,
                     infos[g].codepoint,
-                    static_cast<float>(pos[g].x_advance) / 64.0f,
-                    static_cast<float>(pos[g].x_offset) / 64.0f,
-                    static_cast<float>(pos[g].y_offset) / 64.0f,
+                    static_cast<float>(pos[g].x_advance) * px_per_hb_unit,
+                    static_cast<float>(pos[g].x_offset) * px_per_hb_unit,
+                    static_cast<float>(pos[g].y_offset) * px_per_hb_unit,
                 });
             }
         }
     }
 
+    bool AllocateAtlasSlot(const Font &owner, int w, int h, SpriteBatch *batch,
+                           int &out_page, int &out_x, int &out_y) {
+        if (pages.empty() || w <= 0 || h <= 0) {
+            return false;
+        }
+        auto try_pack = [&](AtlasPage &page) -> bool {
+            if (w + 2 * kPackPad > page.width || h + 2 * kPackPad > page.height) {
+                return false;
+            }
+            if (page.next_x + w + kPackPad > page.width) {
+                page.next_x = kPackPad;
+                page.next_y += page.shelf_h + kPackPad;
+                page.shelf_h = 0;
+            }
+            if (page.next_y + h + kPackPad > page.height) {
+                return false;
+            }
+            out_x = page.next_x;
+            out_y = page.next_y;
+            page.next_x += w + kPackPad;
+            if (h > page.shelf_h) {
+                page.shelf_h = h;
+            }
+            return true;
+        };
+
+        // 1. Try current active page.
+        if (try_pack(pages.back())) {
+            out_page = static_cast<int>(pages.size() - 1);
+            return true;
+        }
+
+        // 2. Allocate a new page (up to kMaxAtlasPages) without disturbing any
+        //    existing page or flushing in-flight batch quads.
+        if (pages.size() < kMaxAtlasPages) {
+            const std::vector<std::uint8_t> zeroed(
+                static_cast<std::size_t>(page_size) * static_cast<std::size_t>(page_size), 0);
+            if (AppendAtlasPage(page_size, page_size, zeroed.data()) &&
+                try_pack(pages.back())) {
+                out_page = static_cast<int>(pages.size() - 1);
+                return true;
+            }
+        }
+
+        // 3. All pages exhausted: flush pending quads and recycle cleanly.
+        if (batch != nullptr) {
+            batch->Flush();
+        }
+        pages.clear();
+        const std::vector<std::uint8_t> zeroed(
+            static_cast<std::size_t>(page_size) * static_cast<std::size_t>(page_size), 0);
+        if (!AppendAtlasPage(page_size, page_size, zeroed.data())) {
+            return false;
+        }
+        atlas_glyphs.clear();
+        codepoint_glyphs.clear();
+        ++owner.revision_;
+        if (try_pack(pages.back())) {
+            out_page = 0;
+            return true;
+        }
+        return false;
+    }
+
     const Glyph *RasterizeGlyph(const Font &owner, int face_idx, int face_px,
                                 int primary_px, std::uint32_t glyph_id,
+                                int subpixel_bin, int outline_px_q,
                                 SpriteBatch *batch) {
-        const AtlasKey key{face_idx, face_px, glyph_id};
+        const int eff_bin = (face_px <= kSubpixelMaxPx) ? (subpixel_bin & 3) : 0;
+        const int eff_outline = std::clamp(outline_px_q, 0, kMaxOutlineQuarterPx);
+        const AtlasKey key{face_idx, face_px, glyph_id, eff_bin, eff_outline};
         auto cached = atlas_glyphs.find(key);
         if (cached != atlas_glyphs.end()) {
             return &cached->second;
@@ -583,54 +708,58 @@ struct Font::Impl {
         FT_GlyphSlot slot = face.ft_face->glyph;
         glyph.advance = static_cast<float>(slot->advance.x) / 64.0f;
 
-        if (FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT) != 0) {
-            return &atlas_glyphs.emplace(key, glyph).first->second;
+        if (eff_bin > 0 && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+            // 26.6 fixed point: 1/4 physical pixel = 16 units.
+            FT_Outline_Translate(&slot->outline, static_cast<FT_Pos>(eff_bin) * 16, 0);
         }
 
-        const FT_Bitmap &bm = slot->bitmap;
-        const int w = static_cast<int>(bm.width);
-        const int h = static_cast<int>(bm.rows);
-        if (w > 0 && h > 0 && atlas_w > 0 && bm.buffer != nullptr) {
-            // Shelf packer: left-to-right rows, then a new row. If the atlas
-            // fills up, flush any pending SpriteBatch quads and reset cleanly.
-            if (next_x + w + kPackPad > atlas_w) {
-                next_x = kPackPad;
-                next_y += shelf_h + kPackPad;
-                shelf_h = 0;
-            }
-            if (next_y + h + kPackPad > atlas_h) {
-                if (batch != nullptr) {
-                    batch->Flush();
-                }
-                const std::vector<std::uint8_t> zeroed(
-                    static_cast<std::size_t>(atlas_w) * static_cast<std::size_t>(atlas_h), 0);
-                if (owner.CreateAtlasTexture(atlas_w, atlas_h, zeroed.data())) {
-                    atlas_glyphs.clear();
-                    codepoint_glyphs.clear();
-                    next_x = kPackPad;
-                    next_y = kPackPad;
-                    shelf_h = 0;
-                    ++owner.revision_;
-                }
-            }
-            if (next_y + h + kPackPad <= atlas_h) {
-                const int px = next_x;
-                const int py = next_y;
-                next_x += w + kPackPad;
-                if (h > shelf_h) {
-                    shelf_h = h;
-                }
+        FT_Glyph stroked_glyph = nullptr;
+        const FT_Bitmap *bm = nullptr;
+        int bitmap_left = 0;
+        int bitmap_top = 0;
 
+        if (eff_outline > 0 && stroker != nullptr && slot->format == FT_GLYPH_FORMAT_OUTLINE) {
+            if (FT_Get_Glyph(slot, &stroked_glyph) != 0) {
+                return &atlas_glyphs.emplace(key, glyph).first->second;
+            }
+            const FT_Fixed radius = static_cast<FT_Fixed>(eff_outline) * 16;
+            FT_Stroker_Set(stroker, radius, FT_STROKER_LINECAP_ROUND,
+                           FT_STROKER_LINEJOIN_ROUND, 0);
+            if (FT_Glyph_StrokeBorder(&stroked_glyph, stroker, 0, 1) != 0 ||
+                FT_Glyph_To_Bitmap(&stroked_glyph, FT_RENDER_MODE_LIGHT, nullptr, 1) != 0) {
+                FT_Done_Glyph(stroked_glyph);
+                return &atlas_glyphs.emplace(key, glyph).first->second;
+            }
+            auto *bm_glyph = reinterpret_cast<FT_BitmapGlyph>(stroked_glyph);
+            bm = &bm_glyph->bitmap;
+            bitmap_left = bm_glyph->left;
+            bitmap_top = bm_glyph->top;
+        } else {
+            if (FT_Render_Glyph(slot, FT_RENDER_MODE_LIGHT) != 0) {
+                return &atlas_glyphs.emplace(key, glyph).first->second;
+            }
+            bm = &slot->bitmap;
+            bitmap_left = slot->bitmap_left;
+            bitmap_top = slot->bitmap_top;
+        }
+
+        const int w = static_cast<int>(bm->width);
+        const int h = static_cast<int>(bm->rows);
+        if (w > 0 && h > 0 && bm->buffer != nullptr) {
+            int page_idx = 0;
+            int px = 0;
+            int py = 0;
+            if (AllocateAtlasSlot(owner, w, h, batch, page_idx, px, py)) {
                 std::vector<std::uint8_t> pixels(
                     static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
-                const int pitch = bm.pitch;
+                const int pitch = bm->pitch;
                 for (int row = 0; row < h; ++row) {
                     const std::uint8_t *src =
                         pitch >= 0
-                            ? (bm.buffer + static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch))
-                            : (bm.buffer + static_cast<std::size_t>(h - 1 - row) * static_cast<std::size_t>(-pitch));
+                            ? (bm->buffer + static_cast<std::size_t>(row) * static_cast<std::size_t>(pitch))
+                            : (bm->buffer + static_cast<std::size_t>(h - 1 - row) * static_cast<std::size_t>(-pitch));
                     std::uint8_t *dst = pixels.data() + static_cast<std::size_t>(row) * static_cast<std::size_t>(w);
-                    if (bm.pixel_mode == FT_PIXEL_MODE_MONO) {
+                    if (bm->pixel_mode == FT_PIXEL_MODE_MONO) {
                         for (int col = 0; col < w; ++col) {
                             dst[col] = (src[col >> 3] & (0x80u >> (col & 7))) ? 255u : 0u;
                         }
@@ -640,16 +769,84 @@ struct Font::Impl {
                 }
 
                 const float baseline_y = static_cast<float>(primary_px) * faces[0].ascent_ratio;
-                if (owner.texture_.UpdateRegion(px, py, w, h, pixels.data(), 1)) {
+                AtlasPage &page = pages[static_cast<std::size_t>(page_idx)];
+                if (page.texture.UpdateRegion(px, py, w, h, pixels.data(), 1)) {
                     glyph.atlas = {static_cast<float>(px), static_cast<float>(py),
                                    static_cast<float>(w), static_cast<float>(h)};
-                    glyph.offset = {static_cast<float>(slot->bitmap_left),
-                                    baseline_y - static_cast<float>(slot->bitmap_top)};
+                    glyph.offset = {static_cast<float>(bitmap_left),
+                                    baseline_y - static_cast<float>(bitmap_top)};
                     glyph.size = {static_cast<float>(w), static_cast<float>(h)};
+                    glyph.page_index = page_idx;
                 }
             }
         }
+
+        if (stroked_glyph != nullptr) {
+            FT_Done_Glyph(stroked_glyph);
+        }
         return &atlas_glyphs.emplace(key, glyph).first->second;
+    }
+
+    void SubmitShapedPass(const Font &owner, SpriteBatch &batch,
+                          const std::vector<ShapedGlyph> &shaped,
+                          float x, float y, int raster_px, float eff_device,
+                          float logical_from_raster, bool exact_1x1,
+                          float quad_scale, float snap_step,
+                          int outline_px_q, const Color &tint,
+                          float *out_end_x) {
+        float pen_x = x;
+        for (const ShapedGlyph &sg : shaped) {
+            const bool use_subpixel = exact_1x1 && sg.face_px <= kSubpixelMaxPx;
+            int subpixel_bin = 0;
+            float floor_phys_x = 0.0f;
+            if (use_subpixel) {
+                const float exact_phys_x =
+                    (pen_x + sg.x_offset * logical_from_raster) * eff_device;
+                const float q = std::floor(exact_phys_x * 4.0f + 0.5f);
+                floor_phys_x = std::floor(q * 0.25f);
+                subpixel_bin = static_cast<int>(q - floor_phys_x * 4.0f) & 3;
+            }
+
+            const Glyph *glyph = RasterizeGlyph(owner, sg.face, sg.face_px, raster_px,
+                                                sg.glyph_id, subpixel_bin, outline_px_q, &batch);
+            if (glyph != nullptr && glyph->atlas.width > 0.0f && glyph->atlas.height > 0.0f &&
+                glyph->page_index >= 0 &&
+                static_cast<std::size_t>(glyph->page_index) < pages.size()) {
+                const AtlasPage &page = pages[static_cast<std::size_t>(glyph->page_index)];
+                const float atlas_w = static_cast<float>(page.width);
+                const float atlas_h = static_cast<float>(page.height);
+                float gx = 0.0f;
+                if (use_subpixel) {
+                    gx = (floor_phys_x + glyph->offset.x) / eff_device;
+                } else {
+                    gx = pen_x + sg.x_offset * logical_from_raster +
+                         glyph->offset.x * quad_scale;
+                    if (snap_step > 0.0f) {
+                        gx = std::round(gx / snap_step) * snap_step;
+                    }
+                }
+                float gy = y - sg.y_offset * logical_from_raster + glyph->offset.y * quad_scale;
+                if (snap_step > 0.0f) {
+                    gy = std::round(gy / snap_step) * snap_step;
+                }
+                const float gw = glyph->size.x * quad_scale;
+                const float gh = glyph->size.y * quad_scale;
+                const Vec2 corners[4] = {{gx, gy}, {gx + gw, gy},
+                                         {gx + gw, gy + gh}, {gx, gy + gh}};
+                const Rect &a = glyph->atlas;
+                const Vec2 uvs[4] = {
+                    {a.x / atlas_w, a.y / atlas_h},
+                    {(a.x + a.width) / atlas_w, a.y / atlas_h},
+                    {(a.x + a.width) / atlas_w, (a.y + a.height) / atlas_h},
+                    {a.x / atlas_w, (a.y + a.height) / atlas_h},
+                };
+                batch.DrawTextVertices(page.texture, corners, uvs, tint);
+            }
+            pen_x += sg.x_advance * logical_from_raster;
+        }
+        if (out_end_x != nullptr) {
+            *out_end_x = pen_x;
+        }
     }
 };
 
@@ -657,21 +854,34 @@ Font::Font() : impl_(std::make_unique<Impl>()) {}
 
 Font::~Font() = default;
 
-bool Font::CreateAtlasTexture(int width, int height, const std::uint8_t *coverage) const {
-    // Single-channel coverage atlas (1B/px on desktop GL; RGBA8 on WebGL2):
-    // SetSwizzleRAsAlpha samples as (1,1,1,cov).
-    if (!texture_.Create(width, height, coverage, 1, TextureFilter::Linear,
-                         TextureWrap::Clamp)) {
-        return false;
+void Font::SetAtlasPageSize(int size) {
+    impl_->page_size = std::clamp(size, kMinAtlasSize, kMaxAtlasSize);
+}
+
+bool Font::IsValid() const {
+    return impl_ && !impl_->pages.empty() && impl_->pages[0].texture.IsValid();
+}
+
+const Texture2D &Font::GetTexture() const {
+    return GetAtlasTexture(0);
+}
+
+std::size_t Font::AtlasPageCount() const {
+    return impl_ ? impl_->pages.size() : 0;
+}
+
+const Texture2D &Font::GetAtlasTexture(std::size_t page) const {
+    if (!impl_ || page >= impl_->pages.size()) {
+        return EmptyTexture();
     }
-    texture_.SetSwizzleRAsAlpha();
-    return true;
+    return impl_->pages[page].texture;
+}
+
+std::size_t Font::CachedGlyphCount() const {
+    return impl_ ? impl_->atlas_glyphs.size() : 0;
 }
 
 const Font::Glyph *Font::GetGlyph(char32_t codepoint) const {
-    if (!impl_) {
-        return nullptr;
-    }
     const auto cached = impl_->codepoint_glyphs.find(codepoint);
     if (cached != impl_->codepoint_glyphs.end()) {
         return &cached->second;
@@ -690,7 +900,8 @@ const Font::Glyph *Font::GetGlyph(char32_t codepoint) const {
     const std::uint32_t gid = FT_Get_Char_Index(
         impl_->faces[static_cast<std::size_t>(face_idx)].ft_face,
         static_cast<FT_ULong>(codepoint));
-    const Glyph *atlas_g = impl_->RasterizeGlyph(*this, face_idx, face_px, base_px, gid, nullptr);
+    const Glyph *atlas_g =
+        impl_->RasterizeGlyph(*this, face_idx, face_px, base_px, gid, 0, 0, nullptr);
     if (atlas_g == nullptr) {
         return nullptr;
     }
@@ -720,22 +931,28 @@ float Font::KernAdvance(const Glyph *previous, const Glyph *next) const {
 }
 
 bool Font::LoadFromTTF(const std::string &path, float pixel_height) {
-    if (!impl_ || impl_->ft_lib == nullptr) {
-        return false;
-    }
     // Parse into locals first: a failed load must leave the live font untouched.
     FaceData primary;
     if (!LoadFaceFile(impl_->ft_lib, path, pixel_height, primary)) {
         return false;
     }
 
+    const int sz = impl_->page_size;
     const std::vector<std::uint8_t> zeroed(
-        static_cast<std::size_t>(kAtlasWidth) * static_cast<std::size_t>(kAtlasHeight), 0);
-    if (!CreateAtlasTexture(kAtlasWidth, kAtlasHeight, zeroed.data())) {
+        static_cast<std::size_t>(sz) * static_cast<std::size_t>(sz), 0);
+    std::vector<AtlasPage> new_pages;
+    AtlasPage first;
+    if (!first.texture.Create(sz, sz, zeroed.data(), 1, TextureFilter::Linear,
+                              TextureWrap::Clamp)) {
         return false;
     }
+    first.texture.SetSwizzleRAsAlpha();
+    first.width = sz;
+    first.height = sz;
+    new_pages.push_back(std::move(first));
 
     impl_->ClearDynamicCaches();
+    impl_->pages = std::move(new_pages);
     impl_->faces.clear();
     impl_->pending_fallbacks.clear();
     impl_->faces.push_back(std::move(primary));
@@ -743,11 +960,6 @@ bool Font::LoadFromTTF(const std::string &path, float pixel_height) {
     impl_->codepoint_glyphs.clear();
     impl_->codepoint_glyphs.reserve(512);
     impl_->atlas_glyphs.reserve(1024);
-    impl_->atlas_w = kAtlasWidth;
-    impl_->atlas_h = kAtlasHeight;
-    impl_->next_x = kPackPad;
-    impl_->next_y = kPackPad;
-    impl_->shelf_h = 0;
 
     pixel_height_ = pixel_height;
     line_height_ = impl_->faces.front().line_height;
@@ -779,9 +991,6 @@ bool Font::AddFallback(const std::string &path, float pixel_height) {
 
 void Font::ClearFallbacks() {
     ++revision_;
-    if (!impl_) {
-        return;
-    }
     impl_->ClearDynamicCaches();
     if (impl_->faces.size() <= 1 && impl_->pending_fallbacks.empty()) {
         return;
@@ -855,11 +1064,10 @@ bool Font::LoadFallback() {
     std::vector<std::uint8_t> atlas(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
 
     impl_->ClearDynamicCaches();
+    impl_->pages.clear();
     impl_->has_font = false;
     impl_->faces.clear();
     impl_->pending_fallbacks.clear();
-    impl_->atlas_w = w;
-    impl_->atlas_h = h;
     impl_->codepoint_glyphs.clear();
 
     for (int i = 0; i < kCharCount; ++i) {
@@ -887,12 +1095,13 @@ bool Font::LoadFallback() {
         glyph.size = {static_cast<float>(kGlyph), static_cast<float>(kGlyph)};
         glyph.advance = static_cast<float>(kGlyph);
         glyph.face = -1;
+        glyph.page_index = 0;
         impl_->codepoint_glyphs[static_cast<char32_t>(c)] = glyph;
     }
 
     pixel_height_ = static_cast<float>(kGlyph);
     line_height_ = static_cast<float>(kGlyph);
-    if (!CreateAtlasTexture(w, h, atlas.data())) {
+    if (!impl_->AppendAtlasPage(w, h, atlas.data())) {
         impl_->codepoint_glyphs.clear();
         return false;
     }
@@ -925,18 +1134,13 @@ bool Font::LoadDefault(float pixel_height) {
 
 void Font::Reset() {
     ++revision_;
-    texture_.Destroy();
     if (impl_) {
+        impl_->pages.clear();
         impl_->ClearDynamicCaches();
         impl_->codepoint_glyphs.clear();
         impl_->faces.clear();
         impl_->pending_fallbacks.clear();
         impl_->has_font = false;
-        impl_->atlas_w = 0;
-        impl_->atlas_h = 0;
-        impl_->next_x = kPackPad;
-        impl_->next_y = kPackPad;
-        impl_->shelf_h = 0;
     }
     pixel_height_ = 0.0f;
     line_height_ = 0.0f;
@@ -987,7 +1191,7 @@ float Font::DrawText(SpriteBatch &batch, std::string_view text,
 float Font::DrawTextDevice(SpriteBatch &batch, std::string_view text,
                            float x, float y, float scale, float device_scale,
                            const Color &tint, bool kerning, bool snap_pixels) const {
-    if (!texture_.IsValid() || !impl_ || text.empty() || !(scale > 0.0f)) {
+    if (!IsValid() || !impl_ || text.empty() || !(scale > 0.0f)) {
         return x;
     }
     const float eff_device =
@@ -995,8 +1199,9 @@ float Font::DrawTextDevice(SpriteBatch &batch, std::string_view text,
     const float snap_step = snap_pixels ? (1.0f / eff_device) : 0.0f;
 
     if (!impl_->has_font) {
-        const float atlas_w = static_cast<float>(texture_.Width());
-        const float atlas_h = static_cast<float>(texture_.Height());
+        const AtlasPage &page = impl_->pages[0];
+        const float atlas_w = static_cast<float>(page.width);
+        const float atlas_h = static_cast<float>(page.height);
         float pen_x = x;
         std::size_t i = 0;
         while (i < text.size()) {
@@ -1026,7 +1231,7 @@ float Font::DrawTextDevice(SpriteBatch &batch, std::string_view text,
                     {(a.x + a.width) / atlas_w, (a.y + a.height) / atlas_h},
                     {a.x / atlas_w, (a.y + a.height) / atlas_h},
                 };
-                batch.DrawVertices(texture_, corners, uvs, tint);
+                batch.DrawTextVertices(page.texture, corners, uvs, tint);
             }
             pen_x += glyph->advance * scale;
         }
@@ -1042,40 +1247,79 @@ float Font::DrawTextDevice(SpriteBatch &batch, std::string_view text,
     impl_->ShapeText(text, raster_px, kerning, shaped);
 
     const float logical_from_raster = (pixel_height_ * scale) / static_cast<float>(raster_px);
-    // When target_px is within the clamp range, map each glyph bitmap 1:1 to
-    // physical framebuffer pixels so zero bilinear resampling occurs.
     const bool exact_1x1 = std::fabs(target_px - static_cast<float>(raster_px)) <= 0.55f;
     const float quad_scale = exact_1x1 ? (1.0f / eff_device) : logical_from_raster;
 
-    float pen_x = x;
-    for (const ShapedGlyph &sg : shaped) {
-        const Glyph *glyph = impl_->RasterizeGlyph(*this, sg.face, sg.face_px,
-                                                   raster_px, sg.glyph_id, &batch);
-        if (glyph != nullptr && glyph->atlas.width > 0.0f && glyph->atlas.height > 0.0f) {
-            const float atlas_w = static_cast<float>(texture_.Width());
-            const float atlas_h = static_cast<float>(texture_.Height());
-            float gx = pen_x + sg.x_offset * logical_from_raster + glyph->offset.x * quad_scale;
-            float gy = y - sg.y_offset * logical_from_raster + glyph->offset.y * quad_scale;
-            if (snap_step > 0.0f) {
-                gx = std::round(gx / snap_step) * snap_step;
-                gy = std::round(gy / snap_step) * snap_step;
-            }
-            const float gw = glyph->size.x * quad_scale;
-            const float gh = glyph->size.y * quad_scale;
-            const Vec2 corners[4] = {{gx, gy}, {gx + gw, gy},
-                                     {gx + gw, gy + gh}, {gx, gy + gh}};
-            const Rect &a = glyph->atlas;
-            const Vec2 uvs[4] = {
-                {a.x / atlas_w, a.y / atlas_h},
-                {(a.x + a.width) / atlas_w, a.y / atlas_h},
-                {(a.x + a.width) / atlas_w, (a.y + a.height) / atlas_h},
-                {a.x / atlas_w, (a.y + a.height) / atlas_h},
-            };
-            batch.DrawVertices(texture_, corners, uvs, tint);
-        }
-        pen_x += sg.x_advance * logical_from_raster;
+    float end_x = x;
+    impl_->SubmitShapedPass(*this, batch, shaped, x, y, raster_px, eff_device,
+                            logical_from_raster, exact_1x1, quad_scale, snap_step,
+                            0, tint, &end_x);
+    return end_x;
+}
+
+float Font::DrawTextOutlined(SpriteBatch &batch, std::string_view text,
+                             float x, float y, float scale, float outline_px,
+                             const Color &outline_color, const Color &fill_color,
+                             bool kerning, bool snap_pixels, float snap_grid) const {
+    const float device = (snap_pixels && snap_grid > 0.0f && std::isfinite(snap_grid))
+                             ? (1.0f / snap_grid)
+                             : 1.0f;
+    return DrawTextOutlinedDevice(batch, text, x, y, scale, device, outline_px,
+                                  outline_color, fill_color, kerning, snap_pixels);
+}
+
+float Font::DrawTextOutlinedDevice(SpriteBatch &batch, std::string_view text,
+                                   float x, float y, float scale, float device_scale,
+                                   float outline_px, const Color &outline_color,
+                                   const Color &fill_color, bool kerning,
+                                   bool snap_pixels) const {
+    if (!IsValid() || !impl_ || text.empty() || !(scale > 0.0f)) {
+        return x;
     }
-    return pen_x;
+    const float eff_device =
+        (device_scale > 0.0f && std::isfinite(device_scale)) ? device_scale : 1.0f;
+    const float snap_step = snap_pixels ? (1.0f / eff_device) : 0.0f;
+
+    if (!impl_->has_font) {
+        const float t = outline_px > 0.0f ? outline_px : 0.0f;
+        if (t > 0.0f) {
+            for (const float dx : {-t, 0.0f, t}) {
+                for (const float dy : {-t, 0.0f, t}) {
+                    if (dx != 0.0f || dy != 0.0f) {
+                        DrawTextDevice(batch, text, x + dx, y + dy, scale, eff_device,
+                                       outline_color, kerning, snap_pixels);
+                    }
+                }
+            }
+        }
+        return DrawTextDevice(batch, text, x, y, scale, eff_device, fill_color,
+                              kerning, snap_pixels);
+    }
+
+    const int base_px = ClampPhysicalPx(pixel_height_);
+    const float target_px = pixel_height_ * scale * eff_device;
+    const int raster_px = ClampPhysicalPx(target_px);
+    impl_->TouchPhysicalSize(raster_px, base_px);
+
+    std::vector<ShapedGlyph> shaped;
+    impl_->ShapeText(text, raster_px, kerning, shaped);
+
+    const float logical_from_raster = (pixel_height_ * scale) / static_cast<float>(raster_px);
+    const bool exact_1x1 = std::fabs(target_px - static_cast<float>(raster_px)) <= 0.55f;
+    const float quad_scale = exact_1x1 ? (1.0f / eff_device) : logical_from_raster;
+
+    const float outline_phys = outline_px > 0.0f ? (outline_px / quad_scale) : 0.0f;
+    const int outline_q = QuantizeOutlineQuarterPx(outline_phys);
+    if (outline_q > 0) {
+        impl_->SubmitShapedPass(*this, batch, shaped, x, y, raster_px, eff_device,
+                                logical_from_raster, exact_1x1, quad_scale, snap_step,
+                                outline_q, outline_color, nullptr);
+    }
+    float end_x = x;
+    impl_->SubmitShapedPass(*this, batch, shaped, x, y, raster_px, eff_device,
+                            logical_from_raster, exact_1x1, quad_scale, snap_step,
+                            0, fill_color, &end_x);
+    return end_x;
 }
 
 float Font::DrawTextRotated(SpriteBatch &batch, std::string_view text,
@@ -1087,7 +1331,7 @@ float Font::DrawTextRotated(SpriteBatch &batch, std::string_view text,
 float Font::DrawTextRotatedDevice(SpriteBatch &batch, std::string_view text,
                                   float x, float y, float scale, float device_scale,
                                   float angle_rad, const Color &tint) const {
-    if (!texture_.IsValid() || !impl_ || text.empty() || !(scale > 0.0f)) {
+    if (!IsValid() || !impl_ || text.empty() || !(scale > 0.0f)) {
         return x;
     }
     const float c = std::cos(angle_rad);
@@ -1099,8 +1343,9 @@ float Font::DrawTextRotatedDevice(SpriteBatch &batch, std::string_view text,
     };
 
     if (!impl_->has_font) {
-        const float atlas_w = static_cast<float>(texture_.Width());
-        const float atlas_h = static_cast<float>(texture_.Height());
+        const AtlasPage &page = impl_->pages[0];
+        const float atlas_w = static_cast<float>(page.width);
+        const float atlas_h = static_cast<float>(page.height);
         float pen_x = x;
         std::size_t i = 0;
         while (i < text.size()) {
@@ -1126,7 +1371,7 @@ float Font::DrawTextRotatedDevice(SpriteBatch &batch, std::string_view text,
                     {(a.x + a.width) / atlas_w, (a.y + a.height) / atlas_h},
                     {a.x / atlas_w, (a.y + a.height) / atlas_h},
                 };
-                batch.DrawVertices(texture_, corners, uvs, tint);
+                batch.DrawTextVertices(page.texture, corners, uvs, tint);
             }
             pen_x += glyph->advance * scale;
         }
@@ -1146,10 +1391,13 @@ float Font::DrawTextRotatedDevice(SpriteBatch &batch, std::string_view text,
     float pen_x = x;
     for (const ShapedGlyph &sg : shaped) {
         const Glyph *glyph = impl_->RasterizeGlyph(*this, sg.face, sg.face_px,
-                                                   raster_px, sg.glyph_id, &batch);
-        if (glyph != nullptr && glyph->atlas.width > 0.0f && glyph->atlas.height > 0.0f) {
-            const float atlas_w = static_cast<float>(texture_.Width());
-            const float atlas_h = static_cast<float>(texture_.Height());
+                                                   raster_px, sg.glyph_id, 0, 0, &batch);
+        if (glyph != nullptr && glyph->atlas.width > 0.0f && glyph->atlas.height > 0.0f &&
+            glyph->page_index >= 0 &&
+            static_cast<std::size_t>(glyph->page_index) < impl_->pages.size()) {
+            const AtlasPage &page = impl_->pages[static_cast<std::size_t>(glyph->page_index)];
+            const float atlas_w = static_cast<float>(page.width);
+            const float atlas_h = static_cast<float>(page.height);
             const float gx0 = pen_x + (sg.x_offset + glyph->offset.x) * logical_from_raster;
             const float gy0 = y + (-sg.y_offset + glyph->offset.y) * logical_from_raster;
             const float gx1 = gx0 + glyph->size.x * logical_from_raster;
@@ -1163,7 +1411,7 @@ float Font::DrawTextRotatedDevice(SpriteBatch &batch, std::string_view text,
                 {(a.x + a.width) / atlas_w, (a.y + a.height) / atlas_h},
                 {a.x / atlas_w, (a.y + a.height) / atlas_h},
             };
-            batch.DrawVertices(texture_, corners, uvs, tint);
+            batch.DrawTextVertices(page.texture, corners, uvs, tint);
         }
         pen_x += sg.x_advance * logical_from_raster;
     }
@@ -1184,7 +1432,7 @@ float Font::DrawTextExDevice(SpriteBatch &batch, std::string_view text,
                              float x, float y, float scale, float device_scale,
                              int align, float wrap_width,
                              const Color &tint, bool snap_pixels) const {
-    if (!texture_.IsValid()) {
+    if (!IsValid()) {
         return y;
     }
 
@@ -1313,7 +1561,7 @@ float Font::DrawTextExDevice(SpriteBatch &batch, std::string_view text,
 }
 
 float Font::MeasureTextEx(std::string_view text, float scale, float wrap_width) const {
-    if (!texture_.IsValid()) {
+    if (!IsValid()) {
         return 0.0f;
     }
     const float lh = line_height_ * scale;

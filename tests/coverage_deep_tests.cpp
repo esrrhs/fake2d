@@ -306,8 +306,8 @@ static void ci_ui_drag_lifecycle(Renderer &renderer){
         auto frame=[&](float x,bool down,bool escape=false){
             input.InjectFrame({x,10},escape?std::vector<std::string_view>{"escape"}:std::vector<std::string_view>{},down?std::vector<std::int64_t>{0}:std::vector<std::int64_t>{});
             ui.NewFrame();renderer.BeginFrame(0,0,0,1);ui.BeginFrameUI();ui.RootBegin(0,0,UISize::Fixed(100),UISize::Fixed(30),0,false);ui.HStackBegin(10,0);
-            ui.NextSize(UISize::Fixed(40),UISize::Fixed(20));ui.DragSourceBegin("source","item","payload-42");ui.Text("Source");ui.DragSourceEnd();
-            ui.NextSize(UISize::Fixed(40),UISize::Fixed(20));ui.DropTargetBegin("target",accept);ui.Text("Target");ui.DropTargetEnd();
+            ui.NextSize(UISize::Fixed(40),UISize::Fixed(20));ui.DragSourceBegin("source","item","payload-42");ui.Text("Source",0.45f);ui.DragSourceEnd();
+            ui.NextSize(UISize::Fixed(40),UISize::Fixed(20));ui.DropTargetBegin("target",accept);ui.Text("Target",0.45f);ui.DropTargetEnd();
             ui.StackEnd();ui.RootEnd();EXPECT_TRUE((ui.EndFrameUI()) && (++checks, true));renderer.EndFrame();
         };
         frame(10,false);frame(10,true);EXPECT_TRUE((!ui.IsDragging()) && (++checks, true));frame(30,true);
