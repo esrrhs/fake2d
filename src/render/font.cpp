@@ -1,4 +1,5 @@
 #include "fake2d/font.h"
+#include "text_coverage.h"
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -665,6 +666,8 @@ bool Font::CreateAtlasTexture(int width, int height, const std::uint8_t *coverag
         return false;
     }
     texture_.SetSwizzleRAsAlpha();
+    // Mark the atlas so the default shader applies text gamma compensation.
+    RegisterTextCoverageTexture(texture_.Id());
     return true;
 }
 

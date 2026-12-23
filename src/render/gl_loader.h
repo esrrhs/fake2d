@@ -28,6 +28,7 @@ typedef GLenum(APIENTRY *Fake2dCheckFramebufferStatus)(GLenum);
     X(ActiveTexture, PFNGLACTIVETEXTUREPROC)                                   \
     X(AttachShader, PFNGLATTACHSHADERPROC)                                   \
     X(BindAttribLocation, PFNGLBINDATTRIBLOCATIONPROC)                       \
+    X(BlendFuncSeparate, PFNGLBLENDFUNCSEPARATEPROC)                         \
     X(BindBuffer, PFNGLBINDBUFFERPROC)                                        \
     X(BindVertexArray, PFNGLBINDVERTEXARRAYPROC)                               \
     X(BufferData, PFNGLBUFFERDATAPROC)                                         \
@@ -71,6 +72,7 @@ FAKE2D_GL_PROCS(FAKE2D_GL_DECL)
 #define glActiveTexture           p_glActiveTexture
 #define glAttachShader            p_glAttachShader
 #define glBindAttribLocation      p_glBindAttribLocation
+#define glBlendFuncSeparate       p_glBlendFuncSeparate
 #define glBindBuffer              p_glBindBuffer
 #define glBindVertexArray         p_glBindVertexArray
 #define glBufferData              p_glBufferData

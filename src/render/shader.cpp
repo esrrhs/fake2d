@@ -174,11 +174,24 @@ in vec4 v_color;
 uniform sampler2D u_texture;
 uniform vec4 u_clip_rrect;
 uniform float u_clip_radius;
+uniform float u_text_coverage;
 
 out vec4 frag_color;
 
+float text_compensated_coverage(float cov, vec3 text_color) {
+    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float e = mix(0.94, 0.78, l);
+    float c = clamp(cov, 0.0, 1.0);
+    return 1.0 - pow(1.0 - pow(c, e), 1.0 / e);
+}
+
 void main() {
-    vec4 col = texture(u_texture, v_uv) * v_color;
+    vec4 texel = texture(u_texture, v_uv);
+    vec4 col = texel * v_color;
+    if (u_text_coverage > 0.5) {
+        // Modern GL / WebGL2: coverage atlases sample as (1, 1, 1, cov).
+        col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb);
+    }
     if (u_clip_radius > 0.0) {
         vec2 q = abs(gl_FragCoord.xy - u_clip_rrect.xy) - u_clip_rrect.zw;
         float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_clip_radius;
@@ -216,9 +229,27 @@ varying vec4 v_color;
 uniform sampler2D u_texture;
 uniform vec4 u_clip_rrect;
 uniform float u_clip_radius;
+uniform float u_text_coverage;
+
+float text_compensated_coverage(float cov, vec3 text_color) {
+    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float e = mix(0.94, 0.78, l);
+    float c = clamp(cov, 0.0, 1.0);
+    return 1.0 - pow(1.0 - pow(c, e), 1.0 / e);
+}
 
 void main() {
-    vec4 col = texture2D(u_texture, v_uv) * v_color;
+    vec4 texel = texture2D(u_texture, v_uv);
+    vec4 col = texel * v_color;
+    if (u_text_coverage > 0.5) {
+        if (u_text_coverage > 1.5) {
+            // Legacy GL 2.1 luminance atlas: samples as (cov, cov, cov, 1).
+            float cov = text_compensated_coverage(texel.r, v_color.rgb);
+            col.rgb = v_color.rgb * cov;
+        } else {
+            col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb);
+        }
+    }
     if (u_clip_radius > 0.0) {
         vec2 q = abs(gl_FragCoord.xy - u_clip_rrect.xy) - u_clip_rrect.zw;
         float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_clip_radius;

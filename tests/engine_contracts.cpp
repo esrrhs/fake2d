@@ -3403,6 +3403,93 @@ int RunRenderTargetTest(fake2d::Engine &engine) {
     check(t3 != nullptr && t3->ReadPixel(32, 32, px) && is_red(px),
           "blit: src sub-rect maps into the dst rect");
 
+    // --- alpha blend keeps an opaque target opaque ---------------------------
+    // BlendMode::Alpha must accumulate destination alpha as
+    // a' = src.a + dst.a * (1 - src.a). With the old glBlendFunc the alpha
+    // channel used src.a as its source factor too, so a half-transparent quad
+    // dropped an opaque target to 0.5*0.5 + 1*0.5 = 0.75 and glyph edges to
+    // 1 - c + c^2; a browser then composites that hole over the page.
+    {
+        const int rta = lib.Create(64, 64);
+        check(rta > 0, "alpha: target created");
+        fake2d::RenderTarget *ta = lib.Get(rta);
+        check(r.BeginRenderTarget(rta), "alpha: begin target");
+        r.ClearActiveTarget(fake2d::Color{0.0f, 0.0f, 0.0f, 1.0f});
+        r.SetBlendMode(fake2d::BlendMode::Alpha);
+        r.DrawQuad(0.0f, 0.0f, 32.0f, 64.0f, fake2d::Color{1.0f, 1.0f, 1.0f, 0.5f});
+        r.EndRenderTarget();
+        fake2d::Color pa{};
+        check(ta != nullptr && ta->ReadPixel(16, 32, pa) && near(pa.a, 1.0f),
+              "alpha: half-transparent quad keeps opaque target alpha at 1");
+        check(ta != nullptr && near(pa.r, 0.5f), "alpha: colour still blends src-alpha");
+        check(ta != nullptr && ta->ReadPixel(48, 32, pa) && near(pa.a, 1.0f),
+              "alpha: untouched opaque pixel keeps alpha 1");
+
+        // Onto a fully transparent target the alpha accumulates to src.a.
+        check(r.BeginRenderTarget(rta), "alpha: begin target again");
+        r.ClearActiveTarget(fake2d::Color{0.0f, 0.0f, 0.0f, 0.0f});
+        r.DrawQuad(0.0f, 0.0f, 32.0f, 64.0f, fake2d::Color{1.0f, 1.0f, 1.0f, 0.5f});
+        r.DrawQuad(0.0f, 0.0f, 32.0f, 32.0f, fake2d::Color{1.0f, 1.0f, 1.0f, 0.5f});
+        r.EndRenderTarget();
+        check(ta != nullptr && ta->ReadPixel(16, 48, pa) && near(pa.a, 0.5f),
+              "alpha: transparent target accumulates alpha to src alpha");
+        check(ta != nullptr && ta->ReadPixel(16, 16, pa) && near(pa.a, 0.75f),
+              "alpha: two half-alpha draws accumulate to 0.75");
+        lib.Destroy(rta);
+    }
+
+    // --- text gamma / contrast compensation ----------------------------------
+    // Light glyphs on a dark target get their partial coverage lifted, dark
+    // glyphs on a light target gain only a little, and solid glyph cores
+    // and the background stay untouched (0 and 1 are fixed points).
+    {
+        const int rtt = lib.Create(160, 96);
+        check(rtt > 0, "text gamma: target created");
+        fake2d::RenderTarget *tt = lib.Get(rtt);
+        auto scan = [&](bool light_text, int &partial, int &solid, int &background,
+                        double &ink_sum) {
+            partial = solid = background = 0;
+            ink_sum = 0.0;
+            r.BeginRenderTarget(rtt);
+            if (light_text) {
+                r.ClearActiveTarget(fake2d::Color{0.0f, 0.0f, 0.0f, 1.0f});
+                r.DrawText("Hamburgefonstiv 0123", 6.0f, 8.0f, 1.0f, fake2d::Color::White());
+                r.DrawText("Hamburgefonstiv 0123", 6.0f, 48.0f, 0.55f, fake2d::Color::White());
+            } else {
+                r.ClearActiveTarget(fake2d::Color{1.0f, 1.0f, 1.0f, 1.0f});
+                r.DrawText("Hamburgefonstiv 0123", 6.0f, 8.0f, 1.0f, fake2d::Color{0.0f, 0.0f, 0.0f, 1.0f});
+                r.DrawText("Hamburgefonstiv 0123", 6.0f, 48.0f, 0.55f, fake2d::Color{0.0f, 0.0f, 0.0f, 1.0f});
+            }
+            r.EndRenderTarget();
+            for (int y = 0; y < 96; ++y) {
+                for (int x = 0; x < 160; ++x) {
+                    fake2d::Color c{};
+                    if (tt == nullptr || !tt->ReadPixel(x, y, c)) continue;
+                    const float v = light_text ? c.r : 1.0f - c.r; // ink amount
+                    ink_sum += v;
+                    if (v <= 0.01f) ++background;
+                    else if (v >= 0.99f) ++solid;
+                    else ++partial;
+                }
+            }
+        };
+        int lp = 0, ls = 0, lb = 0, dp = 0, ds = 0, db = 0;
+        double lsum = 0.0, dsum = 0.0;
+        scan(true, lp, ls, lb, lsum);
+        scan(false, dp, ds, db, dsum);
+        std::printf("[rt] text gamma: light ink=%.1f partial=%d solid=%d bg=%d | dark ink=%.1f partial=%d solid=%d bg=%d\n",
+                    lsum, lp, ls, lb, dsum, dp, ds, db);
+        check(lp > 20 && dp > 20, "text gamma: anti-aliased edge pixels exist");
+        check(ls > 20 && ds > 20, "text gamma: solid glyph cores stay solid");
+        check(lb > 1000 && db > 1000, "text gamma: background stays untouched");
+        // Same glyphs and coverage: without compensation both ink totals match
+        // (measured 1285.0 / 1285.0 on Linux). Light text must gain clearly,
+        // dark text only a little.
+        check(dsum > 0.0 && lsum > dsum * 1.05,
+              "text gamma: light text gains more ink than dark text");
+        lib.Destroy(rtt);
+    }
+
     // --- lifetime ----------------------------------------------------------
     lib.Destroy(rt2);
     check(lib.Get(rt2) == nullptr, "destroy: slot released");
