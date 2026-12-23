@@ -1329,6 +1329,109 @@ int RunFontTest(fake2d::Engine &engine) {
             check(nowrap_c > 60.0f && nowrap_r > 90.0f &&
                       std::fabs(nowrap_measure - t.GetFont().LineHeight()) < 0.01f,
                   "fthb: unwrapped aligned DrawTextEx and MeasureTextEx return one line");
+
+            // --- Multi-page dynamic atlas expansion (no mid-frame clear) ---
+            {
+                fake2d::Font mp;
+                mp.SetAtlasPageSize(64);
+                check(mp.LoadDefault(22.0f) && mp.IsValid() && mp.AtlasPageCount() == 1,
+                      "multipage: initial font allocates page 0");
+                if (mp.HasVectorFont()) {
+                    const std::uint64_t rev_before = mp.Revision();
+                    const std::uint32_t page0_id = mp.GetAtlasTexture(0).Id();
+                    t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                    mp.DrawTextDevice(fb,
+                        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()",
+                        4.0f, 4.0f, 1.0f, 1.0f, fake2d::Color::White(), true, true);
+                    t.EndFrame();
+                    check(mp.AtlasPageCount() >= 2,
+                          "multipage: full page allocates additional pages");
+                    check(mp.Revision() == rev_before,
+                          "multipage: expansion keeps existing pages without resetting revision");
+                    check(mp.GetAtlasTexture(0).Id() == page0_id &&
+                              mp.GetAtlasTexture(1).IsValid() &&
+                              mp.GetAtlasTexture(1).Id() != page0_id &&
+                              !mp.GetAtlasTexture(99).IsValid(),
+                          "multipage: distinct valid textures per page and safe out-of-range");
+                    // Standard EM sizing (NOMINAL): typographic line height >= EM pixel height.
+                    check(mp.LineHeight() >= mp.PixelHeight() * 0.99f,
+                          "nominal em: line height reflects font typographic metrics");
+                    // Filling past the 8-page cap flushes the batch and recycles cleanly.
+                    t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                    mp.DrawTextDevice(fb,
+                        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                        4.0f, 4.0f, 2.0f, 1.0f, fake2d::Color::White(), true, true);
+                    t.EndFrame();
+                    check(mp.AtlasPageCount() >= 1 && mp.AtlasPageCount() <= 8,
+                          "multipage: page cap recycles safely without overflow");
+                }
+                // Embedded 8x8 fallback DrawTextOutlined, DrawTextRotated, newline/missing-glyph & unloaded edges.
+                fake2d::Font bm;
+                bm.LoadFallback();
+                t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                const float bm_out = bm.DrawTextOutlined(
+                    fb, "8x8", 10.0f, 10.0f, 1.0f, 1.0f,
+                    fake2d::Color{0, 0, 0, 1}, fake2d::Color::White(), true, true, 1.0f);
+                bm.DrawText(fb, "A\n\xC3\xA9", 10.0f, 30.0f, 1.0f);
+                const float bm_rot = bm.DrawTextRotated(fb, "A\n\xC3\xA9", 10.0f, 50.0f, 1.0f, 0.25f);
+                bm.MeasureText("A\nB");
+                fake2d::Font empty_font;
+                const bool bad_px = empty_font.LoadFromTTF(mp.FacePath(0), 0.0f);
+                const float empty_out = empty_font.DrawTextOutlined(fb, "", 5.0f, 5.0f, 1.0f, 0.0f,
+                    fake2d::Color::Black(), fake2d::Color::White());
+                const float empty_rot = empty_font.DrawTextRotated(fb, "x", 5.0f, 5.0f, 1.0f, 0.1f);
+                const float empty_ex = empty_font.DrawTextEx(fb, "x", 5.0f, 5.0f, 1.0f, 0, 40.0f);
+                const float empty_mex = empty_font.MeasureTextEx("x", 1.0f, 40.0f);
+                t.EndFrame();
+                check(bm_out > 10.0f && bm_rot > 10.0f && mp.GetTexture().IsValid() &&
+                          !bad_px && empty_out == 5.0f && empty_rot == 5.0f &&
+                          empty_ex == 5.0f && empty_mex == 0.0f &&
+                          mp.KernAdvance(nullptr, nullptr) == 0.0f,
+                      "stroker: fallback outline/rotated and unloaded font edge contracts");
+                if (mp.HasVectorFont() && !mp.FacePath(0).empty()) {
+                    fake2d::Font fb_test;
+                    fb_test.LoadFromTTF(mp.FacePath(0), 20.0f);
+                    fb_test.AddFallback(mp.FacePath(0), 20.0f);
+                    const float pend_h = fb_test.FallbackPixelHeight(0);
+                    (void)fb_test.GetGlyph(U'A');
+                    fb_test.ClearFallbacks();
+                    check(pend_h == 0.0f || pend_h == 20.0f,
+                          "fallback: FallbackPixelHeight and ClearFallbacks stay consistent");
+                }
+            }
+
+            // --- Horizontal 1/4-px subpixel positioning (<= 24px vs > 24px) ---
+            {
+                fake2d::Font sp;
+                if (sp.LoadDefault(16.0f) && sp.HasVectorFont()) {
+                    t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                    const std::size_t before_small = sp.CachedGlyphCount();
+                    sp.DrawTextDevice(fb, "H", 10.00f, 10.0f, 1.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.25f, 10.0f, 1.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.50f, 10.0f, 1.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.75f, 10.0f, 1.0f, 1.0f, fake2d::Color::White(), true, true);
+                    const std::size_t after_small = sp.CachedGlyphCount();
+                    // At 32px (> 24px threshold), subpixel bin collapses to 0.
+                    const std::size_t before_large = after_small;
+                    sp.DrawTextDevice(fb, "H", 10.00f, 40.0f, 2.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.25f, 40.0f, 2.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.50f, 40.0f, 2.0f, 1.0f, fake2d::Color::White(), true, true);
+                    sp.DrawTextDevice(fb, "H", 10.75f, 40.0f, 2.0f, 1.0f, fake2d::Color::White(), true, true);
+                    const std::size_t after_large = sp.CachedGlyphCount();
+                    // FT_Stroker outline caches separate stroked glyph variants.
+                    const float out_end = sp.DrawTextOutlined(
+                        fb, "Hi", 10.0f, 80.0f, 1.0f, 1.5f,
+                        fake2d::Color{0, 0, 0, 1}, fake2d::Color::White());
+                    const std::size_t after_outline = sp.CachedGlyphCount();
+                    t.EndFrame();
+                    check(after_small - before_small == 4,
+                          "subpixel: 16px caches 4 quarter-pixel horizontal variants");
+                    check(after_large - before_large == 1,
+                          "subpixel: >24px collapses to single bin=0 variant");
+                    check(out_end > 10.0f && after_outline > after_large,
+                          "stroker: DrawTextOutlined caches stroked glyphs and advances pen");
+                }
+            }
         }
         t.Resize(lw, lh, lw, lh, 1.0f);
     }
@@ -3487,6 +3590,69 @@ int RunRenderTargetTest(fake2d::Engine &engine) {
         // dark text only a little.
         check(dsum > 0.0 && lsum > dsum * 1.05,
               "text gamma: light text gains more ink than dark text");
+
+        // Configurable FontContrast: 0 disables compensation (linear coverage),
+        // 1 boosts further, and out-of-range / NaN inputs clamp safely.
+        check(near(r.FontContrast(), 0.5f), "text contrast: default is 0.5");
+        r.SetFontContrast(-0.5f);
+        check(near(r.FontContrast(), 0.0f), "text contrast: negative clamps to 0");
+        r.SetFontContrast(std::numeric_limits<float>::quiet_NaN());
+        check(near(r.FontContrast(), 0.0f), "text contrast: NaN is ignored");
+        int lp0 = 0, ls0 = 0, lb0 = 0, dp0 = 0, ds0 = 0, db0 = 0;
+        double lsum0 = 0.0, dsum0 = 0.0;
+        scan(true, lp0, ls0, lb0, lsum0);
+        scan(false, dp0, ds0, db0, dsum0);
+        check(dsum0 > 0.0 && std::fabs(lsum0 - dsum0) / dsum0 < 0.03,
+              "text contrast: contrast=0 renders symmetric linear light/dark ink");
+        r.SetFontContrast(2.0f);
+        check(near(r.FontContrast(), 1.0f), "text contrast: >1 clamps to 1");
+        int lp1 = 0, ls1 = 0, lb1 = 0;
+        double lsum1 = 0.0;
+        scan(true, lp1, ls1, lb1, lsum1);
+        check(lsum1 > lsum, "text contrast: contrast=1 lifts light ink above default 0.5");
+        r.SetFontContrast(0.5f);
+
+        // Explicit TextCoverageMode in sorted batch mode + FT_Stroker outline pixels.
+        {
+            r.GetSpriteBatch().SetSorted(true);
+            r.BeginRenderTarget(rtt);
+            r.ClearActiveTarget(fake2d::Color{0.0f, 0.0f, 0.0f, 1.0f});
+            r.DrawQuad(0.0f, 0.0f, 10.0f, 10.0f, fake2d::Color{0.0f, 0.0f, 1.0f, 1.0f});
+            r.DrawTextOutline("O", 24.0f, 16.0f, 1.2f, 2.0f,
+                              fake2d::Color{1.0f, 0.0f, 0.0f, 1.0f},
+                              fake2d::Color{0.0f, 1.0f, 0.0f, 1.0f});
+            r.EndRenderTarget();
+            r.GetSpriteBatch().SetSorted(false);
+            // Mid-frame contrast change flushes pending text run cleanly, and
+            // explicit TextCoverageMode getter/setter round-trips.
+            r.GetSpriteBatch().SetTextCoverageMode(fake2d::TextCoverageMode::Alpha);
+            check(r.GetSpriteBatch().GetTextCoverageMode() == fake2d::TextCoverageMode::Alpha,
+                  "text mode: explicit SetTextCoverageMode round-trips");
+            r.GetSpriteBatch().SetTextCoverageMode(fake2d::TextCoverageMode::None);
+            r.BeginRenderTarget(rtt);
+            r.DrawText("A", 4.0f, 4.0f, 0.5f, fake2d::Color::White());
+            r.SetFontContrast(0.75f);
+            r.DrawText("B", 20.0f, 4.0f, 0.5f, fake2d::Color::White());
+            r.SetFontContrast(0.5f);
+            r.EndRenderTarget();
+            // Exercise Texture2D move-assignment operator cleanly.
+            fake2d::Texture2D tex_a, tex_b;
+            const std::uint8_t px4[4] = {255, 255, 255, 255};
+            tex_a.Create(1, 1, px4, 4);
+            tex_b = std::move(tex_a);
+            check(tex_b.IsValid() && !tex_a.IsValid(), "texture: move-assignment transfers ownership");
+            int outline_px = 0, fill_px = 0;
+            for (int y = 0; y < 96; ++y) {
+                for (int x = 16; x < 120; ++x) {
+                    fake2d::Color c{};
+                    if (tt == nullptr || !tt->ReadPixel(x, y, c)) continue;
+                    if (c.r > 0.5f && c.g < 0.2f) ++outline_px;
+                    if (c.g > 0.8f && c.r < 0.2f) ++fill_px;
+                }
+            }
+            check(outline_px > 20 && fill_px > 20,
+                  "stroker: FT_Stroker draws crisp red outline ring around green fill");
+        }
         lib.Destroy(rtt);
     }
 
@@ -4220,7 +4386,7 @@ int RunUITest(fake2d::Engine &engine) {
                              : "short";
             in.InjectFrame({40, 40}, no_keys, none, long_state ? -100 : 0);
             begin_layout();
-            ui.RootBegin(10, 10, fake2d::UISize::Fixed(220), fake2d::UISize::Fixed(230));
+            ui.RootBegin(10, 10, fake2d::UISize::Fixed(220), fake2d::UISize::Fixed(260));
             ui.NextSize(fake2d::UISize::Fixed(100), fake2d::UISize::Auto());
             ui.VStackBegin(0, 4);
             ui.RememberBox("dyn-child");
@@ -4263,7 +4429,7 @@ int RunUITest(fake2d::Engine &engine) {
             check(ui.OverflowCount() == 0,
                   "dynamic: measured content has no unintended audit overflow");
             end_layout();
-            check(outside_black(10, 10, 220, 230), "dynamic: every transition is pixel-contained");
+            check(outside_black(10, 10, 220, 260), "dynamic: every transition is pixel-contained");
         }
         check(long_auto > short_auto, "dynamic: Chinese paragraph actually grows the child panel");
         begin_layout();

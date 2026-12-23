@@ -18,7 +18,6 @@ set(FAKE2D_SOURCES
     core/world_hash.cpp
     render/renderer.cpp
     render/shader.cpp
-    render/text_coverage.cpp
     render/texture.cpp
     render/camera.cpp
     render/sprite_batch.cpp

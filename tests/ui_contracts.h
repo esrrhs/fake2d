@@ -604,9 +604,11 @@ void RunUI149Checks(fake2d::Engine &engine, const Check &check) {
               .02f,
           "149: intentional bottom pin converges during remeasurement");
     ids.resize(2);
-    ui.ConfigureVariableList("mixed", ids, 32, "short");
+    const float short_row_h = renderer.GetFont().LineHeight() * .5f + 18.0f;
+    ui.ConfigureVariableList("mixed", ids, short_row_h, "short");
     list_frame(200, false, true);
-    check(ui.ScrollOffset("mixed") == 0 && std::abs(ui.VariableListTotal("mixed") - 64) < .02f,
+    check(ui.ScrollOffset("mixed") == 0 &&
+              std::abs(ui.VariableListTotal("mixed") - 2.0f * short_row_h) < .05f,
           "149: content shrink clamps range immediately with no old blank tail");
     // Highly overestimated bottom-pinned rows must request predecessors in this same frame.
     ids.clear();
@@ -614,7 +616,7 @@ void RunUI149Checks(fake2d::Engine &engine, const Check &check) {
         ids.push_back("pin" + std::to_string(i));
     ui.ConfigureVariableList("mixed", ids, 150, "pin");
     first = list_frame(200, true, true);
-    check(first.size() >= 4 && first.size() < 10,
+    check(first.size() >= 3 && first.size() < 10,
           "149: bottom-pin estimate shrink fills its viewport without drawing all rows");
     // UTF-8 editing, history, drag selection, word selection and safe password clipboard.
     const auto font_revision = renderer.GetFont().Revision();
@@ -790,10 +792,10 @@ void RunUI149Checks(fake2d::Engine &engine, const Check &check) {
     };
     const auto clean_issues = run_layout_audit([&]() {
         ui.BeginAlignGroup("hdr_ok", "top|bottom|center_y|height|no_overlap");
-        ui.RootBegin(180, 10, fake2d::UISize::Fixed(22), fake2d::UISize::Fixed(22));
+        ui.RootBegin(180, 10, fake2d::UISize::Fixed(26), fake2d::UISize::Fixed(26));
         ui.Button("hdr_help_ok", "?", 0.4f);
         ui.RootEnd();
-        ui.RootBegin(208, 10, fake2d::UISize::Fixed(22), fake2d::UISize::Fixed(22));
+        ui.RootBegin(212, 10, fake2d::UISize::Fixed(26), fake2d::UISize::Fixed(26));
         ui.Button("hdr_close_ok", "x", 0.4f);
         ui.RootEnd();
         ui.EndAlignGroup();

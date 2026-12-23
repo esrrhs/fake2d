@@ -599,19 +599,8 @@ float Renderer::DrawTextFit(std::string_view text, float x, float y,
 float Renderer::DrawTextOutline(std::string_view text, float x, float y,
                                 float scale, float thickness,
                                 const Color &outline, const Color &tint) {
-    const float device = TextDeviceScale();
-    const float t = thickness > 0.0f ? thickness : 0.0f;
-    if (t > 0.0f) {
-        for (const float dx : {-t, 0.0f, t}) {
-            for (const float dy : {-t, 0.0f, t}) {
-                if (dx != 0.0f || dy != 0.0f) {
-                    font_.DrawTextDevice(batch_, text, x + dx, y + dy, scale, device,
-                                         outline, true, true);
-                }
-            }
-        }
-    }
-    return font_.DrawTextDevice(batch_, text, x, y, scale, device, tint, true, true);
+    return font_.DrawTextOutlinedDevice(batch_, text, x, y, scale, TextDeviceScale(),
+                                        thickness, outline, tint, true, true);
 }
 
 float Renderer::DrawTextShadow(std::string_view text, float x, float y,

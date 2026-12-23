@@ -246,6 +246,10 @@ public:
     [[nodiscard]] const Font &GetFont() const { return font_; }
     [[nodiscard]] bool HasVectorFont() const { return font_.HasVectorFont(); }
     [[nodiscard]] float TextLineHeight() const { return font_.LineHeight(); }
+    /// Configurable text gamma/contrast compensation in [0, 1] (default 0.5).
+    /// 0 disables compensation (linear FreeType coverage).
+    void SetFontContrast(float contrast) { batch_.SetFontContrast(contrast); }
+    [[nodiscard]] float FontContrast() const { return batch_.FontContrast(); }
     /// Rotated text (angle in radians around (x, y)); returns the end pen x.
     float DrawTextRotated(std::string_view text, float x, float y, float scale,
                           float angle_rad, const Color &tint = Color::White());
@@ -258,7 +262,7 @@ public:
     float DrawTextShadow(std::string_view text, float x, float y, float scale,
                          float offset_x, float offset_y,
                          const Color &shadow, const Color &tint = Color::White());
-    /// Text with a solid outline ring of `thickness` (8 copies under the fill).
+    /// Text with a crisp FreeType FT_Stroker outline of `thickness` under the fill.
     float DrawTextOutline(std::string_view text, float x, float y, float scale,
                           float thickness, const Color &outline,
                           const Color &tint = Color::White());

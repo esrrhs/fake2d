@@ -1,6 +1,5 @@
 #include "fake2d/texture.h"
 #include "gl.h"
-#include "text_coverage.h"
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -232,7 +231,6 @@ void Texture2D::SetSwizzleRAsAlpha() {
 
 void Texture2D::Destroy() {
     if (id_) {
-        UnregisterTextCoverageTexture(id_);
         glDeleteTextures(1, &id_);
         id_ = 0;
         width_ = 0;

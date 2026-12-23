@@ -41,14 +41,16 @@
 
 namespace fake2d {
 
-/// Vector and bitmap font renderer backed by FreeType (light hinting + stem
-/// darkening), HarfBuzz (OpenType shaping, kerning, ligatures, fallback runs),
-/// and a dynamic physical-pixel glyph atlas submitted into SpriteBatch.
+/// Vector and bitmap font renderer backed by FreeType (standard EM sizing,
+/// light hinting, stem darkening, 1/4-px subpixel positioning, FT_Stroker
+/// outlines), HarfBuzz (OpenType shaping, kerning, ligatures, fallback runs),
+/// and a multi-page dynamic physical-pixel glyph atlas submitted into
+/// SpriteBatch via its explicit text-coverage path.
 ///
 /// Text is decoded as UTF-8. With a TTF/TTC/OTF loaded, glyphs are shaped by
-/// HarfBuzz and rasterized on demand at exact integer physical pixel heights
-/// into a shared 2048x2048 atlas. The public-domain 8x8 fallback font is built
-/// in so text rendering works everywhere (including fontless CI containers).
+/// HarfBuzz and rasterized on demand at exact integer physical pixel EM sizes
+/// into multi-page 2048x2048 atlases. The public-domain 8x8 fallback font is
+/// built in so text rendering works everywhere (including fontless CI).
 class Font {
 public:
     Font();
@@ -57,15 +59,15 @@ public:
     Font(const Font &) = delete;
     Font &operator=(const Font &) = delete;
 
-    /// Load a TTF/TTC/OTF (first embedded font of a collection) at
-    /// pixel_height. Glyphs are shaped and rasterized on demand, so any
+    /// Load a TTF/TTC/OTF (first embedded font of a collection) at nominal EM
+    /// `pixel_height`. Glyphs are shaped and rasterized on demand, so any
     /// codepoint present in the font can be drawn later (CJK included).
     /// Replaces all fallbacks and resets the dynamic atlas cache.
     bool LoadFromTTF(const std::string &path, float pixel_height);
 
     /// Append a fallback face: codepoints missing from the primary font are
-    /// shaped and rasterized from this face into the same atlas. Faces are
-    /// tried in load order and loaded lazily on first miss.
+    /// shaped and rasterized from this face into the same multi-page atlas.
+    /// Faces are tried in load order and loaded lazily on first miss.
     bool AddFallback(const std::string &path, float pixel_height);
 
     /// Drop every fallback face and clear cached physical-pixel tiers.
@@ -90,29 +92,41 @@ public:
     /// Try a list of common system font paths, then the embedded fallback.
     bool LoadDefault(float pixel_height = 32.0f);
 
-    /// Release the atlas texture and cached faces (must run while GL is current).
+    /// Release all atlas textures and cached faces (must run while GL is current).
     void Reset();
 
-    [[nodiscard]] bool IsValid() const { return texture_.IsValid(); }
+    /// Configure the per-page atlas dimension (square, clamped to [64, 4096],
+    /// default 2048). Takes effect on the next LoadFromTTF or newly allocated page.
+    void SetAtlasPageSize(int size);
+
+    [[nodiscard]] bool IsValid() const;
     /// True when a vector font is loaded (FreeType + HarfBuzz active).
     [[nodiscard]] bool HasVectorFont() const;
     [[nodiscard]] std::uint64_t Revision() const { return revision_; }
     [[nodiscard]] float PixelHeight() const { return pixel_height_; }
     [[nodiscard]] float LineHeight() const { return line_height_; }
-    [[nodiscard]] const Texture2D &GetTexture() const { return texture_; }
+    /// Primary (page 0) atlas texture, kept for backward compatibility.
+    [[nodiscard]] const Texture2D &GetTexture() const;
+    /// Number of allocated atlas pages (0 when unloaded, 1..8 when loaded).
+    [[nodiscard]] std::size_t AtlasPageCount() const;
+    /// Atlas texture for `page` (or an invalid Texture2D when out of range).
+    [[nodiscard]] const Texture2D &GetAtlasTexture(std::size_t page) const;
 
     /// Number of non-base physical pixel heights currently cached in the
     /// dynamic atlas (LRU-bounded). Exposed for diagnostics and tests.
     [[nodiscard]] std::size_t CachedPixelSizeCount() const;
+    /// Total cached glyph entries across all atlas pages (diagnostics/tests).
+    [[nodiscard]] std::size_t CachedGlyphCount() const;
 
     /// UTF-8 aware width of a single line, at 1.0 scale (HarfBuzz shaped).
     [[nodiscard]] float MeasureText(std::string_view text, bool kerning = true) const;
 
     /// Submit glyph quads into the batch. (x, y) is the top-left of the line
-    /// box; scale multiplies the nominal pixel height. Returns the end pen x.
-    /// With snap_pixels the quad origin of every glyph is rounded to the
+    /// box; scale multiplies the nominal EM pixel height. Returns the end pen x.
+    /// With snap_pixels the quad origin of every glyph is aligned to the
     /// snap_grid (1/device_scale for physical pixels), and vector glyphs are
-    /// rasterized at the exact integer physical pixel height.
+    /// rasterized at the exact integer physical pixel EM size (with 1/4-px
+    /// horizontal subpixel variants for physical sizes <= 24px).
     float DrawText(SpriteBatch &batch, std::string_view text,
                    float x, float y, float scale = 1.0f,
                    const Color &tint = Color::White(), bool kerning = true,
@@ -124,6 +138,21 @@ public:
                          float x, float y, float scale, float device_scale,
                          const Color &tint = Color::White(), bool kerning = true,
                          bool snap_pixels = true) const;
+
+    /// Draw single-line text with a FreeType FT_Stroker vector outline
+    /// (`outline_px` in logical pixels; outline pass first, fill pass on top).
+    float DrawTextOutlined(SpriteBatch &batch, std::string_view text,
+                           float x, float y, float scale, float outline_px,
+                           const Color &outline_color, const Color &fill_color,
+                           bool kerning = true, bool snap_pixels = false,
+                           float snap_grid = 1.0f) const;
+
+    /// Outlined single-line text with an explicit device_scale.
+    float DrawTextOutlinedDevice(SpriteBatch &batch, std::string_view text,
+                                 float x, float y, float scale, float device_scale,
+                                 float outline_px, const Color &outline_color,
+                                 const Color &fill_color, bool kerning = true,
+                                 bool snap_pixels = true) const;
 
     /// Alignment for DrawTextEx: 0 = left, 1 = centered, 2 = right.
     enum TextAlign { AlignLeft = 0, AlignCenter = 1, AlignRight = 2 };
@@ -162,12 +191,13 @@ public:
                                 const Color &tint = Color::White()) const;
 
     struct Glyph {
-        Rect atlas;        // pixel rect in the atlas
+        Rect atlas;        // pixel rect in the owning atlas page
         Vec2 offset{};     // draw offset from the line origin (top-left box)
-        Vec2 size{};       // drawn size at PixelHeight
-        float advance = 0; // pen advance at PixelHeight
+        Vec2 size{};       // drawn size at rasterized size
+        float advance = 0; // pen advance at rasterized size
         int face = -1;     // face that owns the glyph (-1 = not rasterized)
         int index = 0;     // glyph index inside that face (kerning)
+        int page_index = 0; // owning atlas page in multi-page atlas
     };
 
     /// Cached glyph at base PixelHeight, rasterizing and uploading it on first
@@ -178,13 +208,8 @@ public:
     [[nodiscard]] float KernAdvance(const Glyph *previous, const Glyph *next) const;
 
 private:
-    bool CreateAtlasTexture(int width, int height, const std::uint8_t *coverage) const;
-
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    // Mutable: on-demand glyph rasterization updates the shared atlas texture
-    // even from const measure/draw calls.
-    mutable Texture2D texture_;
     mutable std::uint64_t revision_ = 0;
     float pixel_height_ = 0.0f;
     float line_height_ = 0.0f;

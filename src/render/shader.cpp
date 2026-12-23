@@ -175,13 +175,18 @@ uniform sampler2D u_texture;
 uniform vec4 u_clip_rrect;
 uniform float u_clip_radius;
 uniform float u_text_coverage;
+uniform float u_font_contrast;
 
 out vec4 frag_color;
 
-float text_compensated_coverage(float cov, vec3 text_color) {
-    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    float e = mix(0.94, 0.78, l);
+float text_compensated_coverage(float cov, vec3 text_color, float contrast) {
     float c = clamp(cov, 0.0, 1.0);
+    float k = clamp(contrast, 0.0, 1.0);
+    if (c <= 0.0 || c >= 1.0 || k <= 0.001) {
+        return c;
+    }
+    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float e = mix(1.0, mix(0.88, 0.56, l), k);
     return 1.0 - pow(1.0 - pow(c, e), 1.0 / e);
 }
 
@@ -190,7 +195,7 @@ void main() {
     vec4 col = texel * v_color;
     if (u_text_coverage > 0.5) {
         // Modern GL / WebGL2: coverage atlases sample as (1, 1, 1, cov).
-        col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb);
+        col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb, u_font_contrast);
     }
     if (u_clip_radius > 0.0) {
         vec2 q = abs(gl_FragCoord.xy - u_clip_rrect.xy) - u_clip_rrect.zw;
@@ -230,11 +235,16 @@ uniform sampler2D u_texture;
 uniform vec4 u_clip_rrect;
 uniform float u_clip_radius;
 uniform float u_text_coverage;
+uniform float u_font_contrast;
 
-float text_compensated_coverage(float cov, vec3 text_color) {
-    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    float e = mix(0.94, 0.78, l);
+float text_compensated_coverage(float cov, vec3 text_color, float contrast) {
     float c = clamp(cov, 0.0, 1.0);
+    float k = clamp(contrast, 0.0, 1.0);
+    if (c <= 0.0 || c >= 1.0 || k <= 0.001) {
+        return c;
+    }
+    float l = clamp(dot(text_color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    float e = mix(1.0, mix(0.88, 0.56, l), k);
     return 1.0 - pow(1.0 - pow(c, e), 1.0 / e);
 }
 
@@ -244,10 +254,11 @@ void main() {
     if (u_text_coverage > 0.5) {
         if (u_text_coverage > 1.5) {
             // Legacy GL 2.1 luminance atlas: samples as (cov, cov, cov, 1).
-            float cov = text_compensated_coverage(texel.r, v_color.rgb);
-            col.rgb = v_color.rgb * cov;
+            // Put coverage in alpha so BlendMode::Alpha works on any background.
+            float cov = text_compensated_coverage(texel.r, v_color.rgb, u_font_contrast);
+            col = vec4(v_color.rgb, v_color.a * cov);
         } else {
-            col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb);
+            col.a = v_color.a * text_compensated_coverage(texel.a, v_color.rgb, u_font_contrast);
         }
     }
     if (u_clip_radius > 0.0) {
