@@ -152,7 +152,11 @@ endif ()
 # JSON parsing for TexturePacker atlases (header-only, kept out of the public API).
 # BUILD_INTERFACE keeps it out of the exported link interface: consumers never
 # need json symbols at link time, and the target itself is not exported.
-target_link_libraries(fake2d PRIVATE $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>)
+target_link_libraries(fake2d PRIVATE
+    $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
+    freetype
+    harfbuzz
+)
 
 # miniaudio platform backends.
 if (APPLE)
@@ -172,10 +176,9 @@ target_compile_options(fake2d PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wno-unused-parameter>
 )
 
-# Vendored single-header libraries (miniaudio, stb_truetype) trip -Wextra.
+# Vendored single-header library (miniaudio) trips -Wextra.
 set_source_files_properties(
     audio/audio.cpp
-    render/font.cpp
     PROPERTIES
         COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wno-deprecated-declarations;-Wno-unused-but-set-variable>"
 )

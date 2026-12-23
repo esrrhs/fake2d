@@ -1235,6 +1235,101 @@ int RunFontTest(fake2d::Engine &engine) {
                       t.GetFont().FallbackPixelHeight(99) == 0.0f,
                   "fallback listing: out-of-range index is empty");
         }
+
+        // FreeType + HarfBuzz shaping, kerning, glyph atlas, LRU cap & corrupt rollback.
+        {
+            t.LoadDefaultFont(28.0f);
+            if (t.HasVectorFont()) {
+                const float w_kern = t.MeasureText("AVToWa", 1.0f, true);
+                const float w_nokern = t.MeasureText("AVToWa", 1.0f, false);
+                check(w_kern > 0.0f && w_nokern > 0.0f,
+                      "fthb: HarfBuzz shapes kerning pairs with positive width");
+                check(w_kern <= w_nokern + 0.01f,
+                      "fthb: kerning never widens classic AV/To/Wa pairs");
+
+                const auto *gA = t.GetFont().GetGlyph('A');
+                const auto *gV = t.GetFont().GetGlyph('V');
+                check(gA != nullptr && gA->atlas.width > 0.0f && gA->atlas.height > 0.0f,
+                      "fthb: FreeType rasterizes non-empty glyph bitmap into atlas");
+                check(std::isfinite(t.GetFont().KernAdvance(gA, gV)),
+                      "fthb: KernAdvance returns finite value");
+                const auto *gMiss = t.GetFont().GetGlyph(0x10FFFE);
+                check(gMiss != nullptr && gMiss->face < 0,
+                      "fthb: missing codepoint caches negative glyph safely");
+
+                // Combining mark & UTF-8 run shaping.
+                t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                const float comb_end = t.DrawText("e\xcc\x81 caf\xc3\xa9", 10.0f, 10.0f, 0.6f);
+                t.EndFrame();
+                check(comb_end > 10.0f, "fthb: combining mark UTF-8 text shapes and draws");
+
+                // LRU physical-pixel size cache stays bounded under continuous zoom.
+                t.LoadDefaultFont(28.0f);
+                t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+                for (int step = 0; step < 30; ++step) {
+                    const float sc = 0.30f + static_cast<float>(step) * 0.11f;
+                    t.DrawText("Zoom", 10.0f, 10.0f, sc);
+                }
+                t.EndFrame();
+                check(t.FontTierCount() <= 24 && t.FontTierCount() >= 20,
+                      "fthb: dynamic physical-pixel size cache is LRU-bounded");
+
+                // Corrupt file rejected without disturbing live font.
+                std::error_code tmp_ec;
+                const auto corrupt = std::filesystem::temp_directory_path(tmp_ec) /
+                                     "fake2d_corrupt_font_test.ttf";
+                {
+                    std::ofstream out(corrupt, std::ios::binary);
+                    out << "not-a-valid-ttf-file";
+                }
+                check(!t.LoadFont(corrupt.string(), 28.0f),
+                      "fthb: corrupt font file is rejected");
+                check(t.MeasureText("Alive") > 0.0f,
+                      "fthb: live font survives corrupt font rejection");
+                std::filesystem::remove(corrupt, tmp_ec);
+            }
+
+            // Embedded 8x8 fallback rotated draw & measurement.
+            check(t.GetFont().LoadFallback(), "fthb: embedded 8x8 fallback loads");
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            const float fb_rot = t.DrawTextRotated("8x8", 20.0f, 20.0f, 1.0f, 0.25f);
+            t.EndFrame();
+            check(fb_rot > 20.0f && t.MeasureText("8x8") == 24.0f,
+                  "fthb: embedded 8x8 fallback rotates and measures cleanly");
+            t.LoadDefaultFont(28.0f);
+
+            // Malformed UTF-8 lead/continuation bytes decode to U+FFFD and advance.
+            std::string bad_lead_text = "AB";
+            bad_lead_text.insert(bad_lead_text.begin() + 1,
+                                 {static_cast<char>(0xFF), static_cast<char>(0xFE)});
+            std::string bad_cont_text = "A(B";
+            bad_cont_text.insert(1, 1, static_cast<char>(0xC3));
+            bad_cont_text.append({static_cast<char>(0xE4), static_cast<char>(0xB8), '('});
+            const float bad_lead = t.MeasureText(bad_lead_text);
+            const float bad_cont = t.MeasureText(bad_cont_text);
+            check(std::isfinite(bad_lead) && bad_lead > 0.0f &&
+                      std::isfinite(bad_cont) && bad_cont > 0.0f,
+                  "fthb: invalid UTF-8 lead and continuation bytes measure finitely");
+
+            // Leading spaces on a wrapped line are skipped instead of drawn.
+            fake2d::SpriteBatch &fb = t.GetSpriteBatch();
+            t.BeginFrame(0.0f, 0.0f, 0.0f, 1.0f);
+            const float lead_draw = t.GetFont().DrawTextEx(
+                fb, "   leading spaces wrap here", 10.0f, 10.0f, 1.0f, 1, 60.0f);
+            const float nowrap_c = t.GetFont().DrawTextEx(
+                fb, "centered", 100.0f, 60.0f, 1.0f, 1, 0.0f);
+            const float nowrap_r = t.GetFont().DrawTextEx(
+                fb, "right", 100.0f, 90.0f, 1.0f, 2, 0.0f);
+            t.EndFrame();
+            const float lead_measure =
+                t.GetFont().MeasureTextEx("   leading spaces wrap here", 1.0f, 60.0f);
+            const float nowrap_measure = t.GetFont().MeasureTextEx("one line", 1.0f, 0.0f);
+            check(lead_draw > 10.0f && lead_measure > 0.0f,
+                  "fthb: wrapped text with leading spaces lays out");
+            check(nowrap_c > 60.0f && nowrap_r > 90.0f &&
+                      std::fabs(nowrap_measure - t.GetFont().LineHeight()) < 0.01f,
+                  "fthb: unwrapped aligned DrawTextEx and MeasureTextEx return one line");
+        }
         t.Resize(lw, lh, lw, lh, 1.0f);
     }
 
@@ -3808,8 +3903,12 @@ int RunUITest(fake2d::Engine &engine) {
         r.EndRenderTarget();
         r.EndFrame();
         float on_b = -1.0f, off_b = -1.0f;
-        if (t_tab->ReadPixel(50, 20, px)) { on_b = px.b; }
-        if (t_tab->ReadPixel(150, 20, px)) { off_b = px.b; }
+        // Probe the left padding of each tab, not its centre: the labels are
+        // centred, and system fonts differ per platform (DejaVu on Linux,
+        // Arial/Helvetica on macOS), so a centre sample can land on a white
+        // glyph stroke and stop measuring the tab fill.
+        if (t_tab->ReadPixel(16, 20, px)) { on_b = px.b; }
+        if (t_tab->ReadPixel(116, 20, px)) { off_b = px.b; }
         check(on_b > off_b + 0.05f,
               "tab: the active tab is brighter than an idle one");
         // The breaking box API no longer permits the old 2px overhang.

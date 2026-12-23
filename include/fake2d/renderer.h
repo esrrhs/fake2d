@@ -317,36 +317,8 @@ private:
     /// half size is told it is running at half size, not at window size.
     void StampAutoUniforms(int width, int height);
 
-    /// DPI-aware native-size font selection. The base font_ is rasterized at
-    /// one pixel height (28 by default); drawing it at other scales or on a
-    /// HiDPI surface resamples that bitmap and blurs or drops thin strokes.
-    /// Instead, pick (and lazily rasterize) the tier whose native pixel
-    /// height is closest to the physical size the text lands at, and draw it
-    /// with a compensating scale so logical layout is unchanged.
-    struct TextFontChoice {
-        const Font *font = nullptr;
-        float scale = 1.0f;      // draw scale for the chosen font
-        bool snap = false;       // align glyph origins to the physical grid
-        float snap_grid = 1.0f;  // snap step in logical units
-    };
     /// Physical pixels per logical unit on the surface being drawn into.
     [[nodiscard]] float TextDeviceScale() const;
-    /// Drop cached tiers when the base font changed behind the renderer's
-    /// back (e.g. through GetFont()).
-    void SyncFontTiers();
-    void ClearFontTiers();
-    [[nodiscard]] TextFontChoice ChooseTextFont(float scale);
-    /// End pen x mapped back from the tier font to base-font logical units.
-    [[nodiscard]] float MapTierPen(const TextFontChoice &choice, float x, float end) const;
-
-    struct FontTier {
-        float pixel_height = 0.0f;
-        std::unique_ptr<Font> font;  // null when loading failed
-    };
-    std::vector<FontTier> font_tiers_;
-    std::uint64_t font_tiers_revision_ = 0;
-    std::uint32_t font_tiers_texture_ = 0;
-    float font_tiers_pixel_height_ = 0.0f;
 
     int width_ = 0;
     int height_ = 0;

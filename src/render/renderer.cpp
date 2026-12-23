@@ -390,7 +390,6 @@ void Renderer::Shutdown() {
         }
         active_shader_ = nullptr;
         // Release the glyph atlas while the GL context is still current.
-        ClearFontTiers();
         font_.Reset();
         // Lights hold two textures and one pooled target; free them while the
         // context is current and before the pool is cleared under them.
@@ -541,10 +540,7 @@ bool Renderer::LoadDefaultFont(float pixel_height) {
     if (ready_) {
         batch_.Flush();
     }
-    const bool ok = font_.LoadDefault(pixel_height);
-    ClearFontTiers();
-    SyncFontTiers();
-    return ok;
+    return font_.LoadDefault(pixel_height);
 }
 
 bool Renderer::LoadFont(const std::string &path, float pixel_height) {
@@ -554,12 +550,7 @@ bool Renderer::LoadFont(const std::string &path, float pixel_height) {
     // Text already queued in the batch references the old atlas; flush it
     // before the font destroys that texture.
     batch_.Flush();
-    const bool ok = font_.LoadFromTTF(path, pixel_height);
-    if (ok) {
-        ClearFontTiers();
-        SyncFontTiers();
-    }
-    return ok;
+    return font_.LoadFromTTF(path, pixel_height);
 }
 
 bool Renderer::AddFallbackFont(const std::string &path, float pixel_height) {
@@ -567,47 +558,8 @@ bool Renderer::AddFallbackFont(const std::string &path, float pixel_height) {
         return false;
     }
     // The atlas is shared and stays current, so queued text needs no flush.
-    const bool ok = font_.AddFallback(path, pixel_height);
-    if (ok) {
-        // Tiers carry their own copy of the fallback chain: rebuild lazily.
-        ClearFontTiers();
-        SyncFontTiers();
-    }
-    return ok;
+    return font_.AddFallback(path, pixel_height);
 }
-
-
-namespace {
-
-// Geometric ladder of native rasterization heights (step ~1.4x): the
-// nearest tier is always within ~[0.84, 1.19] of the requested physical
-// size, so glyphs are sampled close to 1:1.
-constexpr float kFontTierLadder[] = {10.0f, 14.0f, 20.0f, 28.0f,
-                                     40.0f, 56.0f, 80.0f, 112.0f};
-
-float NearestFontTier(float target_px) {
-    const float lo = kFontTierLadder[0];
-    const std::size_t n = sizeof(kFontTierLadder) / sizeof(kFontTierLadder[0]);
-    const float hi = kFontTierLadder[n - 1];
-    if (!(target_px > lo)) {
-        return lo;
-    }
-    if (target_px >= hi) {
-        return hi;
-    }
-    float best = lo;
-    float best_err = std::fabs(std::log(target_px / lo));
-    for (std::size_t i = 1; i < n; ++i) {
-        const float err = std::fabs(std::log(target_px / kFontTierLadder[i]));
-        if (err < best_err) {
-            best_err = err;
-            best = kFontTierLadder[i];
-        }
-    }
-    return best;
-}
-
-} // namespace
 
 float Renderer::TextDeviceScale() const {
     const Camera2D &cam = ActiveCamera();
@@ -618,114 +570,18 @@ float Renderer::TextDeviceScale() const {
     return device;
 }
 
-void Renderer::ClearFontTiers() {
-    // Tier atlases are GL textures: release them while the context is current.
-    for (FontTier &tier : font_tiers_) {
-        if (tier.font) {
-            tier.font->Reset();
-        }
-    }
-    font_tiers_.clear();
-}
-
-void Renderer::SyncFontTiers() {
-    const std::uint32_t texture = font_.GetTexture().Id();
-    if (font_tiers_revision_ != font_.Revision() || font_tiers_texture_ != texture ||
-        font_tiers_pixel_height_ != font_.PixelHeight()) {
-        ClearFontTiers();
-        font_tiers_revision_ = font_.Revision();
-        font_tiers_texture_ = texture;
-        font_tiers_pixel_height_ = font_.PixelHeight();
-    }
-}
-
 std::size_t Renderer::FontTierCount() const {
-    std::size_t n = 0;
-    for (const FontTier &tier : font_tiers_) {
-        if (tier.font) {
-            ++n;
-        }
-    }
-    return n;
-}
-
-Renderer::TextFontChoice Renderer::ChooseTextFont(float scale) {
-    TextFontChoice choice;
-    choice.font = &font_;
-    choice.scale = scale;
-    const float device = TextDeviceScale();
-    // Snap glyph origins to the physical pixel grid whenever a logical unit
-    // is not exactly one framebuffer pixel (Windows 125/150%, Retina, web
-    // HiDPI, zoomed cameras); at 1:1 keep the historical unsnapped placement.
-    if (std::fabs(device - 1.0f) > 1e-3f) {
-        choice.snap = true;
-        choice.snap_grid = 1.0f / device;
-    }
-    const float base_px = font_.PixelHeight();
-    if (!font_.HasVectorFont() || !(base_px > 0.0f) || !(scale > 0.0f) ||
-        !std::isfinite(scale)) {
-        return choice; // embedded 8x8 bitmap font: no native re-rasterization
-    }
-    SyncFontTiers();
-    const float target_px = base_px * scale * device;
-    const float tier_px = NearestFontTier(target_px);
-    if (std::fabs(tier_px - base_px) < 1e-3f) {
-        return choice; // the base atlas already matches
-    }
-    FontTier *slot = nullptr;
-    for (FontTier &tier : font_tiers_) {
-        if (std::fabs(tier.pixel_height - tier_px) < 1e-3f) {
-            slot = &tier;
-            break;
-        }
-    }
-    if (slot == nullptr) {
-        // Lazy: a tier atlas is only rasterized the first time it is needed.
-        const std::string primary = font_.FacePath(0);
-        FontTier created;
-        created.pixel_height = tier_px;
-        auto font = std::make_unique<Font>();
-        if (!primary.empty() && font->LoadFromTTF(primary, tier_px)) {
-            const float ratio = tier_px / base_px;
-            for (std::size_t i = 0; i < font_.FallbackCount(); ++i) {
-                float fb_px = font_.FallbackPixelHeight(i);
-                if (!(fb_px > 0.0f)) {
-                    fb_px = base_px;
-                }
-                font->AddFallback(font_.FallbackPath(i), fb_px * ratio);
-            }
-            created.font = std::move(font);
-        }
-        font_tiers_.push_back(std::move(created));
-        slot = &font_tiers_.back();
-    }
-    if (slot->font && slot->font->IsValid() && slot->font->PixelHeight() > 0.0f) {
-        choice.font = slot->font.get();
-        choice.scale = scale * (base_px / slot->font->PixelHeight());
-    }
-    return choice;
-}
-
-float Renderer::MapTierPen(const TextFontChoice &choice, float x, float end) const {
-    (void)x;
-    // Advances, kerning and offsets are outline units times the raster
-    // scale, so tier_advance * tier_scale == base_advance * scale: the pen
-    // the tier font returns is already in base-font logical units.
-    (void)choice;
-    return end;
+    return font_.CachedPixelSizeCount();
 }
 
 void Renderer::ClearFallbackFonts() {
     font_.ClearFallbacks();
-    ClearFontTiers();
-    SyncFontTiers();
 }
 
 float Renderer::DrawTextRotated(std::string_view text, float x, float y,
                                 float scale, float angle_rad, const Color &tint) {
-    const TextFontChoice c = ChooseTextFont(scale);
-    const float end = c.font->DrawTextRotated(batch_, text, x, y, c.scale, angle_rad, tint);
-    return MapTierPen(c, x, end);
+    return font_.DrawTextRotatedDevice(batch_, text, x, y, scale, TextDeviceScale(),
+                                       angle_rad, tint);
 }
 
 float Renderer::DrawTextFit(std::string_view text, float x, float y,
@@ -736,66 +592,47 @@ float Renderer::DrawTextFit(std::string_view text, float x, float y,
     if (max_width > 0.0f && width > max_width) {
         fitted = std::max(min_scale, scale * (max_width / width));
     }
-    const TextFontChoice c = ChooseTextFont(fitted);
-    const float end = c.font->DrawText(batch_, text, x, y, c.scale, tint, true, c.snap, c.snap_grid);
-    return MapTierPen(c, x, end);
+    return font_.DrawTextDevice(batch_, text, x, y, fitted, TextDeviceScale(),
+                                tint, true, true);
 }
 
 float Renderer::DrawTextOutline(std::string_view text, float x, float y,
                                 float scale, float thickness,
                                 const Color &outline, const Color &tint) {
-    const TextFontChoice c = ChooseTextFont(scale);
+    const float device = TextDeviceScale();
     const float t = thickness > 0.0f ? thickness : 0.0f;
     if (t > 0.0f) {
         for (const float dx : {-t, 0.0f, t}) {
             for (const float dy : {-t, 0.0f, t}) {
                 if (dx != 0.0f || dy != 0.0f) {
-                    c.font->DrawText(batch_, text, x + dx, y + dy, c.scale, outline, true,
-                                     c.snap, c.snap_grid);
+                    font_.DrawTextDevice(batch_, text, x + dx, y + dy, scale, device,
+                                         outline, true, true);
                 }
             }
         }
     }
-    const float end = c.font->DrawText(batch_, text, x, y, c.scale, tint, true, c.snap, c.snap_grid);
-    return MapTierPen(c, x, end);
+    return font_.DrawTextDevice(batch_, text, x, y, scale, device, tint, true, true);
 }
 
 float Renderer::DrawTextShadow(std::string_view text, float x, float y,
                                float scale, float offset_x, float offset_y,
                                const Color &shadow, const Color &tint) {
-    const TextFontChoice c = ChooseTextFont(scale);
-    c.font->DrawText(batch_, text, x + offset_x, y + offset_y, c.scale, shadow, true,
-                     c.snap, c.snap_grid);
-    const float end = c.font->DrawText(batch_, text, x, y, c.scale, tint, true, c.snap, c.snap_grid);
-    return MapTierPen(c, x, end);
+    const float device = TextDeviceScale();
+    font_.DrawTextDevice(batch_, text, x + offset_x, y + offset_y, scale, device,
+                         shadow, true, true);
+    return font_.DrawTextDevice(batch_, text, x, y, scale, device, tint, true, true);
 }
 
 float Renderer::DrawText(std::string_view text, float x, float y, float scale, const Color &tint,
                          bool kerning) {
-    const TextFontChoice c = ChooseTextFont(scale);
-    const float end = c.font->DrawText(batch_, text, x, y, c.scale, tint, kerning, c.snap, c.snap_grid);
-    return MapTierPen(c, x, end);
+    return font_.DrawTextDevice(batch_, text, x, y, scale, TextDeviceScale(),
+                                tint, kerning, true);
 }
 
 float Renderer::DrawTextEx(std::string_view text, float x, float y, float scale,
                            int align, float wrap_width, const Color &tint) {
-    const TextFontChoice c = ChooseTextFont(scale);
-    if (c.font == &font_) {
-        return font_.DrawTextEx(batch_, text, x, y, scale, align, wrap_width, tint,
-                                c.snap, c.snap_grid);
-    }
-    // Same outline scaled by pixel height: line breaks and alignment computed
-    // from the tier's metrics at c.scale match the base font's at `scale`.
-    const float end_y = c.font->DrawTextEx(batch_, text, x, y, c.scale, align, wrap_width,
-                                           tint, c.snap, c.snap_grid);
-    // Line height is proportional too; keep the returned y identical to the
-    // base font's by recomputing it from the base line height.
-    const float tier_lh = c.font->LineHeight() * c.scale;
-    if (tier_lh > 0.0f) {
-        const float lines = (end_y - y) / tier_lh;
-        return y + lines * font_.LineHeight() * scale;
-    }
-    return end_y;
+    return font_.DrawTextExDevice(batch_, text, x, y, scale, TextDeviceScale(),
+                                  align, wrap_width, tint, true);
 }
 
 void Renderer::SetClipRect(const Rect &points_rect, float radius_points, const Rect *rrect_points) {
