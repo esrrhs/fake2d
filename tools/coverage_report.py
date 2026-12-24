@@ -86,7 +86,10 @@ def main():
     commands = json.loads((build / 'compile_commands.json').read_text())
     owned = sorted({str(Path(c['file']).resolve().relative_to(ROOT)) for c in commands
                     if Path(c['file']).resolve().is_relative_to(ROOT / 'src')})
-    inactive_sources = {'src/script/script_host_stub.cpp': 'FakeLua is enabled'}
+    inactive_sources = {
+        'src/script/script_host_stub.cpp': 'FakeLua is enabled',
+        'src/script/script_host_web_jit.cpp': 'Emscripten web JIT_WASM build only',
+    }
     all_implementation = {str(p.relative_to(ROOT)) for p in (ROOT/'src').rglob('*.cpp')}
     omitted = all_implementation - set(owned) - set(inactive_sources)
     if omitted:

@@ -4,6 +4,9 @@
 
 #include "script_bindings.h"
 #include "fakelua.h"
+#if defined(__EMSCRIPTEN__)
+#include "script/script_host_web_jit.h"
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -64,6 +67,9 @@ bool ScriptHost::Init() {
     const fakelua::StateConfig cfg;
     impl_->state = fakelua::FakeluaNewState(cfg);
     impl_->owns_state = true;
+#if defined(__EMSCRIPTEN__)
+    webjit::RegisterHost({impl_->state, &impl_->jit, &impl_->script_ready, &impl_->interp_only});
+#endif
     if (EnvForcesInterpreter()) {
         impl_->interp_only = true;
         impl_->jit = fakelua::JIT_INTERP;
@@ -76,6 +82,9 @@ void ScriptHost::PreferInterpreter() {
     // Init(), and nothing here turns the JIT back on once it has been off.
     impl_->interp_only = true;
     impl_->jit = fakelua::JIT_INTERP;
+#if defined(__EMSCRIPTEN__)
+    webjit::Disable();
+#endif
 }
 
 void ScriptHost::BindEngine(Engine *engine) {
@@ -88,6 +97,16 @@ bool ScriptHost::CompileFile(std::string_view path) {
         return false;
     }
     const std::string path_str(path);
+#if defined(__EMSCRIPTEN__)
+    // Default web mode: the page compiles the generated C with clang.wasm and
+    // attaches the guest image later; do not run the interpreter meanwhile.
+    if (!impl_->interp_only && webjit::DeferCompile(path_str)) {
+        impl_->script_ready = false;
+        impl_->entry_path = std::filesystem::path(path);
+        impl_->has_mtime = false;
+        return true;
+    }
+#endif
     try {
         if (impl_->interp_only) {
             // Reuse the configuration that worked before.
@@ -181,6 +200,11 @@ void ScriptHost::ResetFrame() {
 }
 
 void ScriptHost::Shutdown() {
+#if defined(__EMSCRIPTEN__)
+    if (impl_) {
+        webjit::UnregisterHost(impl_->state);
+    }
+#endif
     if (impl_ && impl_->owns_state && impl_->state) {
         fakelua::FakeluaDeleteState(impl_->state);
         impl_->state = nullptr;

@@ -43,7 +43,7 @@ local CATS = {
 -- art from assets/; a missing or unreadable cover falls back to a flat panel.
 local INFO = {
     {flag = "breakout", title = "BRICK BREAKER", cat = CATS_GAME,
-     blurb = "Neon arcade breakout with an illustrated brick, paddle and coin.",
+     blurb = "Neon arcade breakout: three stages, armor and bomb bricks, power-ups and combos.",
      controls = "MOUSE / ARROWS move   SPACE launch",
      cover = "assets/arcade/bg.png"},
     {flag = "angry-birds", title = "ANGRY BIRDS", cat = CATS_GAME,

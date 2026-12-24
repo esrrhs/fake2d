@@ -236,10 +236,15 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     // through the VM. A headless run keeps the JIT, because that is the backend
     // CI has always exercised, and `--jit` / `--interp` override either way.
 #if defined(__EMSCRIPTEN__)
-    // No GCC JIT exists in the browser: every script, including a custom
-    // --script/--entry project, runs on the interpreter.
+    // No GCC JIT exists in the browser. By default the page compiles the
+    // script to a guest wasm image with clang.wasm (FakeLua JIT_WASM); the
+    // interpreter is only used when the page passes --interp (?jit=interp).
     cfg.script_jit = false;
-    (void)jit_choice;
+    if (jit_choice == 0) {
+        setenv("FAKE2D_WEB_JIT", "interp", 1);
+    } else {
+        setenv("FAKE2D_WEB_JIT", "wasm", 1);
+    }
 #else
     cfg.script_jit = jit_choice != 0 &&
                      (jit_choice > 0 || cfg.headless ||

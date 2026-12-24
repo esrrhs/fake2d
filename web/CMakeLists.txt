@@ -26,7 +26,7 @@ set(FAKE2D_WEB_COMMON_LINK_OPTIONS
     "-fwasm-exceptions"
     "-sFORCE_FILESYSTEM=1"
     "-lidbfs.js"
-    "-sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString"
+    "-sEXPORTED_RUNTIME_METHODS=FS,ccall,UTF8ToString,wasmMemory,wasmTable"
     "-sEXPORTED_FUNCTIONS=_main,_malloc,_free"
     "-sEXIT_RUNTIME=0"
     "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/shell.html"
@@ -37,6 +37,46 @@ set(FAKE2D_WEB_COMMON_COMPILE_OPTIONS
     "-fwasm-exceptions"
     "$<$<CONFIG:Release>:-O2;-g0>"
 )
+
+# FakeLua JIT_WASM: the page compiles the generated C with clang.wasm into a
+# guest wasm image that shares this module's memory and indirect function
+# table, so the table must be growable and every host/libc symbol the guest C
+# may import must stay exported (mirrors fakelua web/CMakeLists.txt).
+set(FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS
+    "_fake2d_jit_pending"
+    "_fake2d_jit_generation"
+    "_fake2d_jit_mode"
+    "_fake2d_jit_script"
+    "_fake2d_jit_message"
+    "_fake2d_jit_generate_c"
+    "_fake2d_jit_attach"
+    "_fake2d_jit_fallback_interp"
+    "_FakeluaAlloc"
+    "_FakeluaThrowError"
+    "_FakeluaThrowSpec"
+    "_FakeluaCallByName"
+    "_FakeluaCallByNameCached"
+    "_FakeluaCallNativeCached"
+    "_FlEvalLoadClosure"
+    "_FakeluaInterpCall"
+    "_FakeluaAllocMultiCVar"
+    "_FakeluaSetMultiCVarElement"
+    "_FakeluaJitContextPush"
+    "_FakeluaJitContextPop"
+    "_FakeluaLogLua"
+    "_GetLogLevel"
+    "_FlEnsureNativeSpecSnapshot"
+    "_FakeluaRegisterLuaLoc"
+    "_FakeluaRegisterFnMap"
+    "_FakeluaPromoteConstBoxValue"
+    "_FlHostStringLower"
+    "_FlHostStringUpper"
+    "_FlHostStringReverse"
+    "_snprintf"
+    "_memchr"
+    "_rand"
+    "_srand")
+list(JOIN FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS "," FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS_ARG)
 
 # --- fake2d_hello (full engine + demos) ------------------------------------
 if (TARGET fake2d_hello)
@@ -69,6 +109,8 @@ if (TARGET fake2d_hello)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/web")
     target_link_options(fake2d_hello_web PRIVATE
         ${FAKE2D_WEB_COMMON_LINK_OPTIONS}
+        "-sALLOW_TABLE_GROWTH=1"
+        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_fake2d_web_launch,_fake2d_web_sync_fs,${FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS_ARG}"
         "--preload-file=${FAKE2D_WEB_ASSET_DIR}@/assets"
         "--preload-file=${_web_scripts}@/scripts"
         # Browser has no system fonts: ship DejaVu Sans as the default face and a
