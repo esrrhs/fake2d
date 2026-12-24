@@ -47,7 +47,7 @@ permissions:
 # shared library and OpenSSL, which the packaging scripts bundle.
 env:
   # ObjectSnapshotChain requires NativeObject::GetVersion.
-  FAKELUA_REF: 0a2835aab972125b822a22f28b6c36a88b087353
+  FAKELUA_REF: e50dc85f38cfb3803b0e2d876c1484012575c167
   # Public repos only: fail fast instead of prompting for credentials.
   GIT_TERMINAL_PROMPT: "0"
 
@@ -168,6 +168,10 @@ jobs:
 
   build:
     name: package ${{ matrix.label }}
+    concurrency:
+      group: ${{ matrix.label == 'macos' && 'macos-serial' || format('{0}-{1}-{2}', github.workflow, github.run_id, matrix.label) }}
+      cancel-in-progress: false
+
     needs: assets
     if: needs.assets.outputs.matrix != '{"include":[]}'
     runs-on: ${{ matrix.os }}

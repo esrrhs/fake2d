@@ -9,6 +9,7 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -58,11 +59,21 @@ Host *g_host = nullptr;
 
 extern "C" {
 
+// Browser JIT_WASM bridge (src/script/script_host_web_jit.cpp). Weak so the
+// zero-asset showcase and FAKE2D_WITH_FAKELUA=OFF builds still link.
+__attribute__((weak)) std::uint32_t fake2d_jit_pending();
+
 EMSCRIPTEN_KEEPALIVE void fake2d_web_launch(const char *flag) {
     fake2d::web::g_requested_demo = flag ? flag : "";
     if (fake2d::web::g_session_engine != nullptr) {
         fake2d::web::g_session_engine->RequestQuit();
     }
+}
+
+// While the page compiles the session script to JIT_WASM the frame loop keeps
+// running (so the page can poll and switch demos) but frames are not stepped.
+static bool ScriptCompilePending() {
+    return fake2d_jit_pending != nullptr && fake2d_jit_pending() != 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void fake2d_web_sync_fs() {
@@ -186,6 +197,9 @@ void HostTick(void *arg) {
     if (!host->app_mode && !g_requested_demo.empty()) {
         engine->RequestQuit();
     }
+    if (ScriptCompilePending() && (host->app_mode || g_requested_demo.empty())) {
+        return;
+    }
     if (engine->StepFrame(host->hooks.max_frames)) {
         const double now = emscripten_get_now();
         if (now - host->last_sync > 5000.0) {
@@ -215,6 +229,9 @@ void HostTick(void *arg) {
 void SessionTick(void *) {
     Engine *engine = g_session_engine;
     if (engine == nullptr) {
+        return;
+    }
+    if (ScriptCompilePending()) {
         return;
     }
     if (!engine->StepFrame(g_session_max_frames)) {

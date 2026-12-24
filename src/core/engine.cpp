@@ -6,6 +6,10 @@
 
 #include "platform/window.h"
 
+#if defined(__EMSCRIPTEN__)
+#include <cstdlib>
+#include <cstring>
+#endif
 #include <algorithm>
 #include <cstdint>
 #include <chrono>
@@ -187,9 +191,18 @@ bool Engine::Init(const EngineConfig &config) {
 
 #if defined(FAKE2D_WITH_FAKELUA) && FAKE2D_WITH_FAKELUA
     if (!impl_->config.script_entry.empty()) {
+#if defined(__EMSCRIPTEN__)
+        // Web default is FakeLua JIT_WASM compiled by the page (see
+        // script_host_web_jit.cpp); --interp / ?jit=interp selects JIT_INTERP.
+        const char *web_jit = std::getenv("FAKE2D_WEB_JIT");
+        if (!impl_->config.script_jit && (web_jit == nullptr || std::strcmp(web_jit, "wasm") != 0)) {
+            impl_->script.PreferInterpreter();
+        }
+#else
         if (!impl_->config.script_jit) {
             impl_->script.PreferInterpreter();
         }
+#endif
         if (!impl_->script.CompileFile(impl_->config.script_entry)) {
             std::fprintf(stderr, "fake2d: warning: script entry compile failed, continuing without scripts\n");
         }

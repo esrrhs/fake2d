@@ -53,7 +53,7 @@ if (EMSCRIPTEN)
     # of the pinned commit.
     set(FAKE2D_FAKELUA_SOURCE_DIR "" CACHE PATH
         "FakeLua source tree for the Emscripten build (empty = fetch pinned commit)")
-    set(FAKE2D_FAKELUA_GIT_REF "0a2835aab972125b822a22f28b6c36a88b087353" CACHE STRING
+    set(FAKE2D_FAKELUA_GIT_REF "e50dc85f38cfb3803b0e2d876c1484012575c167" CACHE STRING
         "FakeLua commit fetched for the Emscripten build")
     if (FAKE2D_WITH_FAKELUA AND NOT TARGET fakelua)
         set(FAKELUA_BUILD_WEB OFF CACHE BOOL "" FORCE)

@@ -21,7 +21,7 @@ concurrency:
 
 env:
   # Same pinned fakelua as build.yml / release.yml.
-  FAKELUA_REF: 0a2835aab972125b822a22f28b6c36a88b087353
+  FAKELUA_REF: e50dc85f38cfb3803b0e2d876c1484012575c167
   GIT_TERMINAL_PROMPT: "0"
 
 jobs:

@@ -48,6 +48,31 @@
     }
     .bar { width: 60%; max-width: 360px; height: 3px; border-radius: 2px; background: #e4e4e7; overflow: hidden; }
     #progress { width: 0%; height: 100%; background: #18181b; transition: width .2s; }
+    #loading { background: #f8fafc; }
+    #loading-card {
+      width: min(440px, 86%); background: #ffffff; border: 1px solid #e2e4e8; border-radius: 12px;
+      box-shadow: 0 8px 30px rgba(15,23,42,.08); padding: 22px 24px 18px; display: flex; flex-direction: column; gap: 10px;
+    }
+    #loading-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    #loading-text { font-size: 14px; font-weight: 600; color: #18181b; }
+    #loading-pct { font-size: 13px; color: #52525b; font-variant-numeric: tabular-nums; }
+    #loading-card .bar { width: 100%; max-width: none; height: 8px; border-radius: 4px; }
+    #progress { background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width .25s ease; }
+    #loading-detail { font-size: 12px; color: #71717a; min-height: 18px; font-variant-numeric: tabular-nums; }
+    #loading-stages { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; font-size: 12px; color: #a1a1aa; }
+    #loading-stages li::before { content: '○'; display: inline-block; width: 16px; }
+    #loading-stages li.active { color: #1d4ed8; font-weight: 600; }
+    #loading-stages li.active::before { content: '●'; }
+    #loading-stages li.done { color: #16a34a; }
+    #loading-stages li.done::before { content: '✓'; }
+    #jit-switch {
+      position: absolute; left: 0; right: 0; top: 0; display: none; flex-direction: column; gap: 6px;
+      padding: 8px 14px 10px; background: rgba(255,255,255,.72); backdrop-filter: blur(3px);
+      font-size: 12px; color: #27272a; pointer-events: none; z-index: 3;
+    }
+    #jit-switch.show { display: flex; }
+    #jit-switch .bar { width: 100%; max-width: none; height: 4px; }
+    #jit-switch-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #7c3aed); transition: width .2s ease; }
     #error-box {
       display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; max-height: 40%;
       overflow: auto; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;
@@ -79,9 +104,21 @@
   <div id="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
     <div id="loading">
-      <div id="loading-text">正在加载…</div>
-      <div class="bar"><div id="progress"></div></div>
+      <div id="loading-card">
+        <div id="loading-head"><div id="loading-text">正在加载…</div><div id="loading-pct">0%</div></div>
+        <div class="bar"><div id="progress"></div></div>
+        <div id="loading-detail"></div>
+        <ol id="loading-stages">
+          <li data-from="0" data-to="35">引擎与资源下载</li>
+          <li data-from="35" data-to="40">引擎初始化</li>
+          <li data-from="40" data-to="70">clang.wasm 工具链</li>
+          <li data-from="70" data-to="75">Lua 生成 C</li>
+          <li data-from="75" data-to="95">clang 编译与链接</li>
+          <li data-from="95" data-to="100">接入运行</li>
+        </ol>
+      </div>
     </div>
+    <div id="jit-switch"><span id="jit-switch-text">正在切换…</span><div class="bar"><div id="jit-switch-fill"></div></div></div>
     <div id="error-box"></div>
   </div>
 
@@ -90,6 +127,185 @@
     <span id="audio-hint">点击画面启用声音</span>
   </footer>
   <div id="console"></div>
+
+<script id="jit-worker-src" type="javascript/worker">
+// 该脚本不会直接在页面执行，而是由主线程取出文本包成 Blob Worker。
+// Worker 内加载固定版本的 clang-wasm IIFE，长驻工具链并串行处理
+// 编译请求；只把最终 guest wasm 字节 transfer 回主线程做共享实例化/attach。
+// 首次加载时按真实下载字节统计工具链资产进度并回报主线程。
+let tcPromise = null;
+
+// 已知压缩资产大小（@live-codes/clang-wasm 0.3.0），响应没有 Content-Length 时兜底。
+const KNOWN_ASSET_BYTES = {
+  'clang.wasm.gz': 15721977,
+  'lld.wasm.gz': 7837837,
+  'sysroot.tar.gz': 5401380,
+  'memfs.wasm.gz': 38702
+};
+const assetProgress = {}; // name -> { loaded, total, done }
+let progressPost = null;
+let lastProgressAt = 0;
+
+function assetNameOf(url) {
+  const path = String(url || '').split(/[?#]/)[0];
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  return Object.prototype.hasOwnProperty.call(KNOWN_ASSET_BYTES, base) ? base : null;
+}
+
+function reportProgress(stage, force) {
+  if (!progressPost) return;
+  const now = Date.now();
+  if (!force && now - lastProgressAt < 60) return;
+  lastProgressAt = now;
+  let loaded = 0;
+  let total = 0;
+  const parts = [];
+  for (const name of Object.keys(KNOWN_ASSET_BYTES)) {
+    const p = assetProgress[name];
+    const t = p ? p.total : KNOWN_ASSET_BYTES[name];
+    const l = p ? p.loaded : 0;
+    loaded += l;
+    total += t;
+    if (p) parts.push(name.replace('.gz', '').replace('.tar', '') + ' ' + Math.min(100, Math.floor(l * 100 / Math.max(1, t))) + '%');
+  }
+  progressPost({ type: 'progress', loaded, total, stage, detail: parts.join(' · ') });
+}
+
+// 包装 self.fetch：对四个工具链资产按流读取字节数，再把同样的字节交还给工具链。
+function installFetchProgress() {
+  if (typeof self.fetch !== 'function' || self.__flFetchWrapped) return;
+  self.__flFetchWrapped = true;
+  const origFetch = self.fetch.bind(self);
+  self.fetch = async function (input, init) {
+    const url = (typeof input === 'string') ? input : (input && input.url) ? input.url : String(input);
+    const name = assetNameOf(url);
+    const resp = await origFetch(input, init);
+    if (!name || !resp.ok || !resp.body || typeof resp.body.getReader !== 'function') return resp;
+    const cl = Number(resp.headers.get('Content-Length'));
+    const entry = { loaded: 0, total: (cl > 0 ? cl : KNOWN_ASSET_BYTES[name]), done: false };
+    assetProgress[name] = entry;
+    const reader = resp.body.getReader();
+    const stream = new ReadableStream({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            entry.done = true;
+            if (!(cl > 0)) entry.total = entry.loaded;
+            reportProgress('download', true);
+            controller.close();
+            return;
+          }
+          entry.loaded += value.byteLength;
+          reportProgress('download', false);
+          controller.enqueue(value);
+        } catch (e) {
+          controller.error(e);
+        }
+      },
+      cancel(reason) { return reader.cancel(reason); }
+    });
+    return new Response(stream, { status: resp.status, statusText: resp.statusText, headers: resp.headers });
+  };
+}
+
+// 先用 fetch 取工具链脚本（可读进度、失败信息更明确），再通过 Blob URL importScripts。
+async function loadToolchainScript(toolchainUrl) {
+  try {
+    const resp = await fetch(toolchainUrl);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    try {
+      importScripts(blobUrl);
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  } catch (e) {
+    // 兜底：直接 importScripts（例如 Blob URL 被 CSP 拒绝时）。
+    importScripts(toolchainUrl);
+  }
+}
+
+async function bootToolchain(toolchainUrl, baseUrl, post) {
+  progressPost = post;
+  post({ type: 'log', message: '加载 clang.wasm 工具链脚本与资产（首次约 29MB）…' });
+  reportProgress('script', true);
+  installFetchProgress();
+  await loadToolchainScript(toolchainUrl);
+  if (!self.clangWasmToolchain) throw new Error('clang-wasm IIFE 未注册全局 clangWasmToolchain');
+  const t0 = Date.now();
+  const tc = await self.clangWasmToolchain.createToolchain({ baseUrl });
+  reportProgress('ready', true);
+  post({ type: 'log', message: '工具链就绪（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）' });
+  return tc;
+}
+
+self.onmessage = async (ev) => {
+  const d = ev.data;
+  const post = (patch) => self.postMessage(Object.assign({ id: d.id }, patch));
+  try {
+    if (d.preload) {
+      // Page-open warm-up: only download/initialise the toolchain.
+      if (!tcPromise) {
+        tcPromise = bootToolchain(d.toolchainUrl, d.baseUrl, post).catch((e) => {
+          tcPromise = null;
+          throw e;
+        });
+      }
+      await tcPromise;
+      post({ type: 'ready' });
+      return;
+    }
+    if (!tcPromise) {
+      tcPromise = bootToolchain(d.toolchainUrl, d.baseUrl, post).catch((e) => {
+        tcPromise = null; // 允许下次重试加载
+        throw e;
+      });
+    }
+    const tc = await tcPromise;
+    const rt = tc.runtime;
+    const tag = 'jit_' + d.id;
+
+    let t = Date.now();
+    const cap = await tc.captureCompilerOutput(() => rt.compile({
+      input: tag + '.c',
+      code: d.cText,
+      obj: tag + '.pic.o',
+      language: 'C',
+      opt: '2',
+      // -DFAKELUA_JIT_TYPE=3 == JIT_WASM：guest C 内的回调/上下文标记全部走独立的
+      // WASM 槽（编号必须与 include/fakelua.h 的枚举一致，只能末尾追加）。
+      compileArgs: ['-mrelocation-model', 'pic', '-pic-level', '2', '-DFAKELUA_JIT_TYPE=3']
+    }));
+    const obj = rt.memfs.getFileContents(tag + '.pic.o');
+    if (cap.error || !obj || !obj.length) {
+      throw new Error('clang 编译失败：\n' + String(cap.raw || '').slice(-4000));
+    }
+    post({ type: 'log', message: 'clang -cc1 编译完成 ' + (Date.now() - t) +
+      'ms，obj=' + obj.length + 'B' });
+
+    const lld = await rt.getModule(rt.assetUrls.lld);
+    t = Date.now();
+    const linkCap = await tc.captureCompilerOutput(() => rt.run(
+      lld, true, 'wasm-ld',
+      '--shared', '--no-entry', '--allow-undefined', '--export-dynamic',
+      tag + '.pic.o', '-o', tag + '.dl.wasm'
+    ));
+    const bytes = rt.memfs.getFileContents(tag + '.dl.wasm');
+    if (linkCap.error || !bytes || !bytes.length) {
+      throw new Error('wasm-ld 链接失败：\n' + String(linkCap.raw || '').slice(-4000));
+    }
+    post({ type: 'log', message: 'wasm-ld --shared 链接完成 ' + (Date.now() - t) +
+      'ms，wasm=' + bytes.length + 'B' });
+
+    const copy = bytes.slice();
+    post({ type: 'done', bytes: copy }, [copy.buffer]);
+  } catch (e) {
+    post({ type: 'error', message: (e && e.stack) ? e.stack : String(e) });
+  }
+};
+</script>
 
   <script>
     const loading = document.getElementById('loading');
@@ -138,6 +354,651 @@
     const demoParam = params.get('demo');
     if (demoParam && demoParam !== 'launcher') urlArgs.push('--' + demoParam + '-demo');
     if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
+
+    // ── FakeLua JIT_WASM ──────────────────────────────────────────────
+    // Default web mode: each session script is compiled to C by FakeLua,
+    // turned into a guest wasm image by clang.wasm in a Worker, and attached
+    // to the shared memory/table. ?jit=interp keeps the interpreter.
+    const JIT = {
+      wanted: (params.get('jit') || '').toLowerCase() !== 'interp',
+      fakeluaRef: 'e50dc85f38cfb3803b0e2d876c1484012575c167',
+      clangVersion: '0.3.0',
+      compileArgs: '-mrelocation-model pic -pic-level 2 -DFAKELUA_JIT_TYPE=3; wasm-ld --shared --no-entry --allow-undefined --export-dynamic; opt=2',
+      cacheName: 'fake2d-jit-wasm-v1',
+      compileTimeoutMs: 240000,
+      toolchainTimeoutMs: 180000,
+    };
+    if (!JIT.wanted) urlArgs.push('--interp');
+
+    const jitUi = {
+      pct: 0,
+      firstDone: false,
+      stages: [
+        [0, '引擎与资源下载'],
+        [35, '引擎初始化'],
+        [40, 'clang.wasm 工具链加载'],
+        [70, 'Lua 生成 C'],
+        [75, 'clang 编译与链接'],
+        [95, '接入运行'],
+      ],
+    };
+    const switchEl = document.getElementById('jit-switch');
+    const switchFill = document.getElementById('jit-switch-fill');
+    const switchText = document.getElementById('jit-switch-text');
+    const loadingPct = document.getElementById('loading-pct');
+    const loadingDetail = document.getElementById('loading-detail');
+    const stageList = document.getElementById('loading-stages');
+
+    function stageName(pct) {
+      let name = jitUi.stages[0][1];
+      for (const [p, n] of jitUi.stages) if (pct >= p) name = n;
+      return name;
+    }
+    // Monotonic progress: never moves backwards within one load/switch.
+    function setProgress(pct, text, detail) {
+      pct = Math.max(jitUi.pct, Math.min(100, pct));
+      jitUi.pct = pct;
+      const label = text || stageName(pct);
+      if (!jitUi.firstDone) {
+        progressEl.style.width = pct.toFixed(1) + '%';
+        loadingText.textContent = label;
+        if (loadingPct) loadingPct.textContent = Math.floor(pct) + '%';
+        if (loadingDetail && detail !== undefined) loadingDetail.textContent = detail;
+        if (stageList) {
+          for (const li of stageList.children) {
+            const p = Number(li.dataset.from);
+            li.classList.toggle('done', pct >= Number(li.dataset.to));
+            li.classList.toggle('active', pct >= p && pct < Number(li.dataset.to));
+          }
+        }
+      } else if (switchEl) {
+        switchEl.classList.add('show');
+        switchFill.style.width = pct.toFixed(1) + '%';
+        switchText.textContent = label + ' · ' + Math.floor(pct) + '%';
+      }
+    }
+    function beginSwitchProgress() {
+      jitUi.pct = 40;  // engine already loaded; toolchain is usually warm
+      if (switchEl) {
+        switchFill.style.width = '40%';
+        switchEl.classList.add('show');
+      }
+    }
+    function endProgress() {
+      jitUi.pct = 100;
+      if (!jitUi.firstDone) {
+        jitUi.firstDone = true;
+        progressEl.style.width = '100%';
+        if (loadingPct) loadingPct.textContent = '100%';
+        loading.style.opacity = '0';
+        setTimeout(() => { loading.style.display = 'none'; }, 400);
+      }
+      if (switchEl) {
+        switchFill.style.width = '100%';
+        setTimeout(() => switchEl.classList.remove('show'), 250);
+      }
+    }
+
+    function jitLog(text) {
+      console.log('[fake2d jit]', text);
+      if (typeof logLine === 'function') logLine('out', '[jit] ' + text);
+    }
+
+    // clang.wasm locations (same trust rules as the FakeLua playground).
+    const clangTrustedCdn = 'https://cdn.jsdelivr.net';
+    let clangOverrideError = '';
+    function resolveClangOverride(name, raw, def) {
+      if (!raw) return def;
+      let u;
+      try { u = new URL(raw, location.href); } catch (e) {
+        clangOverrideError += '?' + name + ' 不是合法 URL：' + raw;
+        return def;
+      }
+      const pageIsHttp = location.protocol === 'http:' || location.protocol === 'https:';
+      const sameOrigin = pageIsHttp && u.origin === location.origin &&
+        (u.protocol === 'http:' || u.protocol === 'https:');
+      if (sameOrigin || u.origin === clangTrustedCdn) return u.href;
+      clangOverrideError += '已拒绝 ?' + name + '=' + raw;
+      return def;
+    }
+    const clangToolchainUrl = resolveClangOverride('clangScript', params.get('clangScript'),
+      clangTrustedCdn + '/npm/@live-codes/clang-wasm@' + JIT.clangVersion + '/dist/clang-wasm-toolchain.global.js');
+    const clangBaseUrl = resolveClangOverride('clangBase', params.get('clangBase'),
+      clangTrustedCdn + '/npm/@live-codes/clang-wasm@' + JIT.clangVersion + '/assets/');
+
+    // ── Worker ──
+    let jitWorker = null;
+    let jitSeq = 0;
+    const jitPending = new Map();
+    let toolchainState = 'idle';   // idle | loading | ready | failed
+    let toolchainError = '';
+    let toolchainProgress = null;
+    const toolchainWaiters = [];
+
+    function getJitWorker() {
+      if (jitWorker) return jitWorker;
+      const src = document.getElementById('jit-worker-src').textContent;
+      jitWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      jitWorker.onmessage = (ev) => {
+        const d = ev.data;
+        const p = jitPending.get(d.id);
+        if (d.type === 'progress') {
+          toolchainProgress = d;
+          if (p && p.onProgress) p.onProgress(d);
+          onToolchainProgress(d);
+          return;
+        }
+        if (!p) return;
+        if (d.type === 'log') { jitLog(d.message); if (p.onLog) p.onLog(d.message); }
+        else if (d.type === 'ready') { jitPending.delete(d.id); p.resolve(null); }
+        else if (d.type === 'done') { jitPending.delete(d.id); p.resolve(d.bytes); }
+        else { jitPending.delete(d.id); p.reject(new Error(d.message || 'clang worker 错误')); }
+      };
+      jitWorker.onerror = (e) => {
+        const err = new Error((e.message || 'worker error') +
+          (e.filename ? '\n' + e.filename + ':' + e.lineno : ''));
+        jitPending.forEach((p) => p.reject(err));
+        jitPending.clear();
+      };
+      return jitWorker;
+    }
+    function workerRequest(msg, handlers) {
+      const id = ++jitSeq;
+      return new Promise((resolve, reject) => {
+        jitPending.set(id, Object.assign({ resolve, reject }, handlers || {}));
+        getJitWorker().postMessage(Object.assign({
+          id, toolchainUrl: clangToolchainUrl, baseUrl: clangBaseUrl,
+        }, msg));
+      });
+    }
+    function withTimeout(promise, ms, what) {
+      let timer = 0;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(what + '超时（' + Math.round(ms / 1000) + 's）')), ms);
+      });
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    }
+    function preloadToolchain() {
+      if (!JIT.wanted || toolchainState !== 'idle') return;
+      if (clangOverrideError) jitLog(clangOverrideError);
+      toolchainState = 'loading';
+      const t0 = performance.now();
+      withTimeout(workerRequest({ preload: true }), JIT.toolchainTimeoutMs, 'clang.wasm 工具链加载')
+        .then(() => {
+          toolchainState = 'ready';
+          jitLog('clang.wasm 工具链就绪（' + ((performance.now() - t0) / 1000).toFixed(1) + 's）');
+        })
+        .catch((e) => {
+          toolchainState = 'failed';
+          toolchainError = String((e && e.message) || e);
+          jitLog('clang.wasm 工具链加载失败：' + toolchainError);
+        })
+        .finally(() => { toolchainWaiters.splice(0).forEach((f) => f()); });
+    }
+    function onToolchainProgress(d) {
+      if (toolchainState !== 'loading' && d.stage === 'ready') return;
+      if (!engineReadySeen) return;
+      const frac = d.total > 0 ? Math.min(1, d.loaded / d.total) : 0;
+      const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
+      const detail = d.stage === 'ready' ? '工具链已就绪'
+        : (frac >= 0.995 ? '已下载 ' + mb(d.loaded) + '，正在解压/初始化…'
+          : '已下载 ' + mb(d.loaded) + ' / ' + mb(d.total) + (d.detail ? ' · ' + d.detail : ''));
+      setProgress(40 + 30 * (d.stage === 'ready' ? 1 : frac * 0.95), null, detail);
+    }
+    let engineReadySeen = false;
+
+    // ── guest wasm cache ──
+    async function sha256Hex(text) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    async function cacheKeyFor(cText) {
+      const h = await sha256Hex(cText);
+      const id = await sha256Hex([JIT.fakeluaRef, JIT.clangVersion, JIT.compileArgs, h].join('|'));
+      return new URL('__fake2d_jit_cache/' + id + '.wasm', location.href).href;
+    }
+    async function cacheGet(key) {
+      try {
+        if (!self.caches) return null;
+        const c = await caches.open(JIT.cacheName);
+        const r = await c.match(key);
+        return r ? new Uint8Array(await r.arrayBuffer()) : null;
+      } catch (e) { return null; }
+    }
+    async function cachePut(key, bytes) {
+      try {
+        if (!self.caches) return;
+        const c = await caches.open(JIT.cacheName);
+        await c.put(key, new Response(bytes.slice(), { headers: { 'Content-Type': 'application/wasm' } }));
+      } catch (e) { /* quota or private mode: cache is optional */ }
+    }
+
+    // ── guest memory / table pool ──
+    // One live guest per session: released when the next session starts.
+    const guestPool = { allocs: [], instances: [], tableBase: -1, tableNext: 0, tableEnd: 0 };
+    function guestTableAlloc(table, count) {
+      if (guestPool.tableBase < 0) {
+        guestPool.tableBase = table.length;
+        guestPool.tableNext = table.length;
+        guestPool.tableEnd = table.length;
+      }
+      if (guestPool.tableNext + count > guestPool.tableEnd) {
+        table.grow(guestPool.tableNext + count - guestPool.tableEnd);
+        guestPool.tableEnd = guestPool.tableNext + count;
+      }
+      const start = guestPool.tableNext;
+      guestPool.tableNext += count;
+      return start;
+    }
+    function releaseGuestPool() {
+      if (typeof Module._free === 'function') {
+        guestPool.allocs.forEach((ptr) => { if (ptr) Module._free(ptr); });
+      }
+      guestPool.allocs = [];
+      guestPool.instances = [];
+      if (guestPool.tableBase >= 0 && Module.wasmTable) {
+        for (let i = guestPool.tableBase; i < guestPool.tableNext; i++) Module.wasmTable.set(i, null);
+        guestPool.tableNext = guestPool.tableBase;
+      }
+    }
+
+    function readLeb(u8, pos) {
+      let result = 0, shift = 0, b;
+      do { b = u8[pos.i++]; result += (b & 0x7f) * Math.pow(2, shift); shift += 7; } while (b & 0x80);
+      return result;
+    }
+    // Reads mem_size / table_size from the dylink(.0) custom section of a
+    // shared-library wasm so the guest region and table slots fit any script.
+    function parseDylink(bytes) {
+      const out = { memSize: 0, memAlign: 0, tableSize: 0 };
+      try {
+        const pos = { i: 8 };
+        while (pos.i < bytes.length) {
+          const id = bytes[pos.i++];
+          const size = readLeb(bytes, pos);
+          const end = pos.i + size;
+          if (id === 0) {
+            const nameLen = readLeb(bytes, pos);
+            const name = new TextDecoder().decode(bytes.subarray(pos.i, pos.i + nameLen));
+            pos.i += nameLen;
+            if (name === 'dylink.0' || name === 'dylink') {
+              if (name === 'dylink') {
+                out.memSize = readLeb(bytes, pos); out.memAlign = readLeb(bytes, pos);
+                out.tableSize = readLeb(bytes, pos);
+              } else {
+                while (pos.i < end) {
+                  const sub = bytes[pos.i++];
+                  const subSize = readLeb(bytes, pos);
+                  const subEnd = pos.i + subSize;
+                  if (sub === 1) {
+                    out.memSize = readLeb(bytes, pos); out.memAlign = readLeb(bytes, pos);
+                    out.tableSize = readLeb(bytes, pos);
+                  }
+                  pos.i = subEnd;
+                }
+              }
+              return out;
+            }
+          }
+          pos.i = end;
+        }
+      } catch (e) { /* fall through to estimates */ }
+      return out;
+    }
+
+    function parseAotManifest(cText) {
+      const start = cText.indexOf('__fakelua_aot_manifest[]');
+      if (start < 0) throw new Error('生成的 C 中缺少 __fakelua_aot_manifest');
+      const end = cText.indexOf('};', start);
+      const block = cText.slice(start, end < 0 ? undefined : end);
+      const re = /\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*\(const void \*\)\s*([A-Za-z_]\w*)\s*,\s*(-?\d+)\s*,\s*(\d+)\s*\}/g;
+      const entries = [];
+      let m;
+      while ((m = re.exec(block))) entries.push({ name: m[1], sym: m[2], params: +m[3], vararg: +m[4] });
+      const cm = /__fakelua_aot_manifest_count\s*=\s*(\d+)/.exec(cText);
+      const count = cm ? +cm[1] : entries.length;
+      if (!entries.length || count !== entries.length) {
+        throw new Error('manifest 解析失败：entries=' + entries.length + ' count=' + count);
+      }
+      return { entries, count };
+    }
+
+    // Instantiates the guest in the shared memory/table and builds the
+    // manifest in host memory. Returns attach arguments.
+    function instantiateGuest(bytes, manifest) {
+      const memory = Module.wasmMemory;
+      const table = Module.wasmTable;
+      if (!memory || !table || !Module._malloc) throw new Error('宿主 wasm 未导出 wasmMemory/wasmTable/_malloc');
+      const dl = parseDylink(bytes);
+      const stackBytes = 2 * 1024 * 1024;
+      const dataBytes = dl.memSize > 0 ? dl.memSize : Math.max(1024 * 1024, bytes.length * 2);
+      const REGION = Math.ceil((dataBytes + stackBytes + 65536) / 65536) * 65536;
+      const tableSlots = Math.max(64, (dl.tableSize || 0) + manifest.entries.length + 16);
+      jitLog('guest 区域 ' + (REGION / 1048576).toFixed(2) + ' MB（静态数据 ' + dl.memSize +
+        ' B），table 槽位 ' + tableSlots + '（dylink table ' + dl.tableSize + '）');
+
+      const memBase = Module._malloc(REGION);
+      if (!memBase) throw new Error('guest 内存分配失败（' + REGION + ' B）');
+      guestPool.allocs.push(memBase);
+      new Uint8Array(memory.buffer).fill(0, memBase, memBase + REGION);
+      const stackGlobal = new WebAssembly.Global({ value: 'i32', mutable: true }, memBase + REGION - 16);
+      const tableBase = guestTableAlloc(table, tableSlots);
+
+      const u8 = () => new Uint8Array(memory.buffer);
+      const dv = () => new DataView(memory.buffer);
+      const libc = {
+        memcpy: (d, s, n) => { u8().copyWithin(d, s, s + n); return d; },
+        memmove: (d, s, n) => { u8().copyWithin(d, s, s + n); return d; },
+        memset: (d, c, n) => { u8().fill(c & 0xff, d, d + n); return d; },
+        memcmp: (a, b, n) => {
+          const x = u8();
+          for (let i = 0; i < n; i++) if (x[a + i] !== x[b + i]) return x[a + i] - x[b + i];
+          return 0;
+        },
+        __builtin_clzll: (x) => {
+          const s = BigInt.asUintN(64, BigInt(x)).toString(2).padStart(64, '0');
+          const i = s.indexOf('1');
+          return i < 0 ? 64 : i;
+        },
+        abort: () => { throw new Error('guest abort'); },
+        __assert_fail: () => { throw new Error('guest assertion failed'); },
+        modf: (x, p) => { const i = Math.trunc(x); dv().setFloat64(p, i, true); return x - i; },
+      };
+      // Host libc the guest C may import but the engine itself never references
+      // (so wasm-ld drops it from the host image). Implemented on the shared
+      // memory here; signatures follow the wasm C ABI.
+      const latin1 = (p) => {
+        const x = u8();
+        let e = p;
+        while (x[e] !== 0) e++;
+        return x.subarray(p, e);
+      };
+      const parseNumber = (p) => {
+        const x = u8();
+        let e = p;
+        while (x[e] === 32 || (x[e] >= 9 && x[e] <= 13)) e++;
+        const txt = String.fromCharCode(...x.subarray(e, e + 64)).toLowerCase();
+        const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|^[+-]?inf(?:inity)?|^[+-]?nan/.exec(txt);
+        return { value: m ? Number(m[0].replace('infinity', 'inf')) : 0, end: e + (m ? m[0].length : 0) };
+      };
+      const hostLibc = {
+        sin: Math.sin, cos: Math.cos, tan: Math.tan,
+        asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2,
+        sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+        exp: Math.exp, log: Math.log, log2: Math.log2, log10: Math.log10,
+        pow: Math.pow, sqrt: Math.sqrt, cbrt: Math.cbrt, hypot: Math.hypot,
+        floor: Math.floor, ceil: Math.ceil, fabs: Math.abs, round: Math.round, trunc: Math.trunc,
+        fmin: Math.min, fmax: Math.max,
+        fmod: (a, b) => a % b,
+        ldexp: (x, n) => {
+          let r = x;
+          while (n > 1000) { r *= 2 ** 1000; n -= 1000; }
+          while (n < -1000) { r *= 2 ** -1000; n += 1000; }
+          return r * 2 ** n;
+        },
+        frexp: (x, p) => {
+          if (x === 0 || !Number.isFinite(x)) { dv().setInt32(p, 0, true); return x; }
+          const dvx = new DataView(new ArrayBuffer(8));
+          dvx.setFloat64(0, x, true);
+          let exp = (dvx.getUint16(6, true) >> 4) & 0x7ff;
+          if (exp === 0) {
+            dvx.setFloat64(0, x * 2 ** 64, true);
+            exp = ((dvx.getUint16(6, true) >> 4) & 0x7ff) - 64;
+          }
+          dv().setInt32(p, exp - 1022, true);
+          dvx.setUint16(6, (dvx.getUint16(6, true) & 0x800f) | (1022 << 4), true);
+          return dvx.getFloat64(0, true);
+        },
+        malloc: (n) => Module._malloc(n),
+        calloc: (n, sz) => { const p = Module._malloc(n * sz); if (p) u8().fill(0, p, p + n * sz); return p; },
+        realloc: (p, n) => {
+          const q = Module._malloc(n);
+          if (p && q) u8().copyWithin(q, p, p + n);
+          if (p) Module._free(p);
+          return q;
+        },
+        free: (p) => Module._free(p),
+        strlen: (p) => latin1(p).length,
+        strcmp: (a, b) => {
+          const x = u8();
+          for (let i = 0; ; i++) {
+            if (x[a + i] !== x[b + i]) return x[a + i] - x[b + i];
+            if (x[a + i] === 0) return 0;
+          }
+        },
+        strncmp: (a, b, n) => {
+          const x = u8();
+          for (let i = 0; i < n; i++) {
+            if (x[a + i] !== x[b + i]) return x[a + i] - x[b + i];
+            if (x[a + i] === 0) return 0;
+          }
+          return 0;
+        },
+        strcpy: (d, s) => { const n = latin1(s).length; u8().copyWithin(d, s, s + n); u8()[d + n] = 0; return d; },
+        strchr: (s, c) => {
+          const x = u8(); c &= 0xff;
+          for (let i = s; ; i++) { if (x[i] === c) return i; if (x[i] === 0) return 0; }
+        },
+        strstr: (h, n) => {
+          const hs = String.fromCharCode(...latin1(h));
+          const ns = String.fromCharCode(...latin1(n));
+          const i = hs.indexOf(ns);
+          return i < 0 ? 0 : h + i;
+        },
+        abs: (x) => Math.abs(x) | 0,
+        labs: (x) => (x < 0 ? -x : x),
+        llabs: (x) => (x < 0n ? -x : x),
+        atof: (p) => parseNumber(p).value,
+        strtod: (p, endp) => {
+          const r = parseNumber(p);
+          if (endp) dv().setUint32(endp, r.end, true);
+          return r.value;
+        },
+        atoi: (p) => (parseInt(String.fromCharCode(...latin1(p)).trim(), 10) || 0),
+        clock: () => Math.round(performance.now() * 1000),
+        time: (p) => {
+          const t = Math.floor(Date.now() / 1000);
+          if (p) dv().setBigInt64(p, BigInt(t), true);
+          return t;
+        },
+      };
+
+      const wmod = new WebAssembly.Module(bytes);
+      const env = { memory, __indirect_function_table: table };
+      const gotFunc = [];
+      const missing = [];
+      WebAssembly.Module.imports(wmod).forEach((imp) => {
+        if (imp.module === 'env') {
+          if (imp.kind === 'global') {
+            if (imp.name === '__memory_base') env[imp.name] = new WebAssembly.Global({ value: 'i32' }, memBase);
+            else if (imp.name === '__table_base') env[imp.name] = new WebAssembly.Global({ value: 'i32' }, tableBase);
+            else if (imp.name === '__stack_pointer') env[imp.name] = stackGlobal;
+            else missing.push('env.' + imp.name + ' (global)');
+          } else if (imp.kind === 'function') {
+            if (libc[imp.name]) env[imp.name] = libc[imp.name];
+            else if (typeof Module['_' + imp.name] === 'function') env[imp.name] = Module['_' + imp.name];
+            else if (hostLibc[imp.name]) env[imp.name] = hostLibc[imp.name];
+            else missing.push('env.' + imp.name);
+          }
+        } else if (imp.module === 'GOT.func' && imp.kind === 'global') {
+          const g = new WebAssembly.Global({ value: 'i32', mutable: true }, 0);
+          gotFunc.push({ name: imp.name, global: g });
+        } else if (imp.kind !== 'memory' && imp.kind !== 'table') {
+          missing.push(imp.module + '.' + imp.name);
+        }
+      });
+      if (missing.length) throw new Error('缺少 guest 导入：' + missing.join(', '));
+      const importObject = { env };
+      if (gotFunc.length) {
+        importObject['GOT.func'] = {};
+        gotFunc.forEach((g) => { importObject['GOT.func'][g.name] = g.global; });
+      }
+      const inst = new WebAssembly.Instance(wmod, importObject);
+      guestPool.instances.push(inst);
+      gotFunc.forEach((g) => {
+        const fn = inst.exports[g.name];
+        if (typeof fn !== 'function') throw new Error('GOT.func 目标缺失：' + g.name);
+        const idx = guestTableAlloc(table, 1);
+        table.set(idx, fn);
+        g.global.value = idx;
+      });
+      if (inst.exports.__wasm_apply_data_relocs) inst.exports.__wasm_apply_data_relocs();
+      if (inst.exports.__tinyc_dylink_init) inst.exports.__tinyc_dylink_init(0);
+      if (typeof inst.exports.__fakelua_bind !== 'function') throw new Error('guest 缺少 __fakelua_bind 导出');
+      const bindSlot = guestTableAlloc(table, 1);
+      table.set(bindSlot, inst.exports.__fakelua_bind);
+
+      const slotCache = new Map();
+      const slotFor = (sym) => {
+        if (slotCache.has(sym)) return slotCache.get(sym);
+        const fn = inst.exports[sym];
+        if (typeof fn !== 'function') throw new Error('manifest 符号未从 guest 导出：' + sym);
+        const idx = guestTableAlloc(table, 1);
+        table.set(idx, fn);
+        slotCache.set(sym, idx);
+        return idx;
+      };
+      const manifestPtr = Module._malloc(manifest.entries.length * 16);
+      guestPool.allocs.push(manifestPtr);
+      manifest.entries.forEach((e, i) => {
+        const nameBytes = new TextEncoder().encode(e.name + String.fromCharCode(0));
+        const namePtr = Module._malloc(nameBytes.length);
+        guestPool.allocs.push(namePtr);
+        u8().set(nameBytes, namePtr);
+        const p = manifestPtr + i * 16;
+        dv().setUint32(p, namePtr, true);
+        dv().setUint32(p + 4, slotFor(e.sym), true);
+        dv().setInt32(p + 8, e.params, true);
+        dv().setInt32(p + 12, e.vararg, true);
+      });
+      return { bindSlot, manifestPtr, count: manifest.count };
+    }
+
+    // ── session orchestration ──
+    let currentFlag = '';
+    let sessionSeq = 0;
+    const jitStats = [];
+    window.__fake2dJit = { stats: jitStats, mode: '', flag: '' };
+
+    function modeName() {
+      const m = Module._fake2d_jit_mode ? Module.ccall('fake2d_jit_mode', 'number', [], []) : 0;
+      return m === 2 ? 'JIT_WASM' : (m === 3 ? 'JIT_INTERP（回退）' : 'JIT_INTERP');
+    }
+    function showRunning(flag, note) {
+      const mode = Module._fake2d_jit_mode ? modeName() : 'JIT_INTERP';
+      window.__fake2dJit.mode = mode;
+      window.__fake2dJit.flag = flag;
+      statusEl.textContent = '运行中 · ' + flag + ' · ' + mode + (note ? ' · ' + note : '');
+      statusEl.title = note || '';
+    }
+
+    function stillCurrent(gen, seq) {
+      if (seq !== sessionSeq) return false;
+      return Module.ccall('fake2d_jit_pending', 'number', [], []) === gen;
+    }
+
+    async function fallbackInterp(gen, seq, reason, flag) {
+      if (!stillCurrent(gen, seq)) return;
+      jitLog(flag + ': 回退到 JIT_INTERP：' + reason);
+      setProgress(97, 'JIT 失败，回退到解释器…');
+      const rc = Module.ccall('fake2d_jit_fallback_interp', 'number', ['number'], [gen]);
+      if (seq !== sessionSeq) return;
+      endProgress();
+      showRunning(flag, rc < 0 ? '解释器加载失败' : String(reason).split('\n')[0].slice(0, 80));
+    }
+
+    async function compileSession(gen, seq, flag) {
+      const stat = { flag, gen, cached: false, generateMs: 0, compileMs: 0, attachMs: 0, totalMs: 0, mode: '' };
+      const t0 = performance.now();
+      jitStats.push(stat);
+      try {
+        setProgress(70, 'Lua 生成 C…', flag);
+        let t = performance.now();
+        const res = Module.ccall('fake2d_jit_generate_c', 'string', ['number'], [gen]);
+        stat.generateMs = performance.now() - t;
+        if (!res.startsWith('OK\n')) throw new Error('Lua 生成 C 失败：' + res.slice(res.indexOf('\n') + 1));
+        const cText = res.slice(3);
+        const manifest = parseAotManifest(cText);
+        setProgress(75, null, '生成的 C ' + (cText.length / 1024).toFixed(0) + ' KB，' + manifest.count + ' 个函数');
+
+        const key = await cacheKeyFor(cText);
+        let bytes = await cacheGet(key);
+        if (bytes) {
+          stat.cached = true;
+          jitLog(flag + ': 命中 guest wasm 缓存（' + bytes.length + ' B），跳过 clang');
+          setProgress(95, '命中编译缓存，跳过 clang…', 'guest wasm ' + (bytes.length / 1024).toFixed(0) + ' KB');
+        } else {
+          if (toolchainState === 'failed') {
+            toolchainState = 'idle';  // retry once per session
+            preloadToolchain();
+          }
+          if (toolchainState === 'loading') {
+            await new Promise((r) => toolchainWaiters.push(r));
+          }
+          if (toolchainState === 'failed') throw new Error('clang.wasm 工具链不可用：' + toolchainError);
+          if (!stillCurrent(gen, seq)) return;
+          setProgress(75, null, 'clang 编译中…');
+          const started = performance.now();
+          const ticker = setInterval(() => {
+            if (seq !== sessionSeq) { clearInterval(ticker); return; }
+            const sec = (performance.now() - started) / 1000;
+            // Creep towards 94% while clang works; the elapsed time is live.
+            setProgress(Math.min(94, 75 + 19 * (1 - Math.exp(-sec / 12))),
+              'clang 编译与链接… 已用 ' + sec.toFixed(1) + ' s');
+          }, 200);
+          try {
+            t = performance.now();
+            bytes = await withTimeout(workerRequest({ cText }), JIT.compileTimeoutMs, 'clang 编译');
+            stat.compileMs = performance.now() - t;
+          } finally {
+            clearInterval(ticker);
+          }
+          toolchainState = 'ready';
+          if (!stillCurrent(gen, seq)) { cachePut(key, bytes); return; }
+          await cachePut(key, bytes);
+          jitLog(flag + ': clang 编译完成 ' + stat.compileMs.toFixed(0) + ' ms，guest wasm ' + bytes.length + ' B');
+        }
+        if (!stillCurrent(gen, seq)) return;
+        setProgress(95, '接入运行…');
+        t = performance.now();
+        releaseGuestPool();
+        const a = instantiateGuest(bytes, manifest);
+        if (!stillCurrent(gen, seq)) { releaseGuestPool(); return; }
+        const rc = Module.ccall('fake2d_jit_attach', 'number',
+          ['number', 'number', 'number', 'number'], [a.bindSlot, a.manifestPtr, a.count, gen]);
+        stat.attachMs = performance.now() - t;
+        if (rc === 0) { releaseGuestPool(); return; }  // stale
+        if (rc < 0) throw new Error('接入失败：' + Module.ccall('fake2d_jit_message', 'string', [], []));
+        stat.totalMs = performance.now() - t0;
+        stat.mode = 'JIT_WASM';
+        if (seq !== sessionSeq) return;
+        endProgress();
+        showRunning(flag);
+        jitLog(flag + ': JIT_WASM 就绪，总计 ' + stat.totalMs.toFixed(0) + ' ms' +
+          (stat.cached ? '（缓存）' : '（clang ' + stat.compileMs.toFixed(0) + ' ms）'));
+      } catch (e) {
+        stat.mode = 'fallback';
+        stat.error = String((e && e.message) || e);
+        stat.totalMs = performance.now() - t0;
+        await fallbackInterp(gen, seq, stat.error, flag);
+      }
+    }
+
+    function onSessionStarted(flag) {
+      currentFlag = flag;
+      const seq = ++sessionSeq;
+      const gen = Module._fake2d_jit_pending ? Module.ccall('fake2d_jit_pending', 'number', [], []) : 0;
+      if (!gen) {
+        releaseGuestPool();
+        endProgress();
+        showRunning(flag);
+        return;
+      }
+      if (jitUi.firstDone) beginSwitchProgress();
+      statusEl.textContent = '编译中 · ' + flag + ' · JIT_WASM';
+      // Let the browser paint the progress UI before the synchronous C generation.
+      setTimeout(() => { if (seq === sessionSeq) compileSession(gen, seq, flag); }, 0);
+    }
 
     function launchDemo(flag) {
       if (typeof Module._fake2d_web_launch !== 'function') { return; }
@@ -188,10 +1049,14 @@
       printErr: (...a) => { const t = a.join(' '); console.warn('[fake2d]', t); logLine('err', t); },
       setStatus: (text) => {
         if (!text) return;
-        statusEl.textContent = text;
         const m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
-        if (m) progressEl.style.width = Math.min(100, 100 * parseFloat(m[1]) / parseFloat(m[2])) + '%';
-        else loadingText.textContent = text;
+        if (m && !jitUi.firstDone) {
+          const frac = Math.min(1, parseFloat(m[1]) / Math.max(1, parseFloat(m[2])));
+          setProgress(33 * frac, '引擎与资源下载…', (parseFloat(m[1]) / 1048576).toFixed(1) + ' / ' +
+            (parseFloat(m[2]) / 1048576).toFixed(1) + ' MB');
+        } else if (!jitUi.firstDone && /Downloading|Downloading data/.test(text)) {
+          setProgress(2, '引擎与资源下载…');
+        }
       },
       preRun: [function () {
         // Persistent user data (saves/settings) in IndexedDB.
@@ -216,14 +1081,16 @@
         });
       }],
       onRuntimeInitialized: () => {
-        statusEl.textContent = '运行中';
-        hideLoading();
+        engineReadySeen = true;
+        setProgress(35, '引擎初始化…', '');
+        if (!JIT.wanted) setProgress(40, '解释器模式（?jit=interp）');
+        else if (toolchainState === 'ready') setProgress(70, 'clang.wasm 工具链已就绪');
         canvas.focus();
       },
       onAbort: (what) => { showError('Aborted: ' + what); statusEl.textContent = '已中止'; }
     };
     Module.__fake2dSession = (flag) => {
-      statusEl.textContent = '运行中 · ' + flag;
+      onSessionStarted(flag);
       select.value = flag;
       const url = new URL(location.href);
       if (flag === 'launcher') url.searchParams.delete('demo');
@@ -248,6 +1115,9 @@
     // Keep the canvas backing store in sync with CSS size * devicePixelRatio
     // when GLFW does not do it itself.
     window.addEventListener('resize', () => { window.dispatchEvent(new Event('fake2d-resize')); });
+    // Warm up the clang.wasm toolchain in parallel with the engine download.
+    preloadToolchain();
+    setProgress(1, '引擎与资源下载…');
   </script>
   {{{ SCRIPT }}}
 </body>

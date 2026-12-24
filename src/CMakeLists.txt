@@ -60,6 +60,17 @@ if (FAKE2D_WITH_FAKELUA)
         script/script_host.cpp
         script/script_bindings.cpp
     )
+    if (EMSCRIPTEN)
+        # Browser JIT_WASM bridge (page-side clang.wasm compiles the guest).
+        list(APPEND FAKE2D_SOURCES script/script_host_web_jit.cpp)
+        # code_binding.h / state internals used by the bridge live in the
+        # FakeLua source tree, which is not part of its public include path.
+        get_target_property(_f2d_fl_src fakelua SOURCE_DIR)
+        if (_f2d_fl_src)
+            set_source_files_properties(script/script_host_web_jit.cpp PROPERTIES
+                INCLUDE_DIRECTORIES "${_f2d_fl_src};${_f2d_fl_src}/platform")
+        endif ()
+    endif ()
 else ()
     list(APPEND FAKE2D_SOURCES script/script_host_stub.cpp)
 endif ()
