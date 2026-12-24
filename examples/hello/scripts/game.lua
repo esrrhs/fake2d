@@ -11,9 +11,9 @@ local W, H = 960, 540
 local COLS, ROWS = 10, 5
 local BW, BH, GAP = 80, 24, 6
 local LEFT = (W - (COLS * BW + (COLS - 1) * GAP)) * 0.5
-local TOP = 84
-
-local WALL_L, WALL_R, WALL_T = 22, 938, 58
+local HUD_H = 64
+local WALL_L, WALL_R, WALL_T = 22, 938, 74
+local TOP = 98
 
 local PADDLE_W, PADDLE_H, PADDLE_Y = 124, 16, 496
 local WIDE_W = 188
@@ -86,8 +86,12 @@ end
 --- reads back nil, and "tex == 0" is how the asset loader detects "not yet".
 local function reset_state()
     S.brick_tex = 0
+    S.brick_sw = 0
+    S.brick_sh = 0
     S.paddle_tex = 0
     S.ball_tex = 0
+    S.ball_sw = 0
+    S.ball_sh = 0
     S.coin_tex = 0
     S.bg_tex = 0
     S.coin_anim = 0
@@ -117,7 +121,7 @@ local function reset_state()
     for b = 0, MAX_BALLS - 1 do
         S["bon" .. b] = 0
         S["bx" .. b] = W * 0.5
-        S["by" .. b] = PADDLE_Y - BALL_R - 1
+        S["by" .. b] = PADDLE_Y - BALL_R + 1.0
         S["bvx" .. b] = 0.0
         S["bvy" .. b] = 0.0
         S["bsp" .. b] = BASE_SPEED
@@ -195,7 +199,7 @@ local function stick_ball()
     for b = 0, MAX_BALLS - 1 do S["bon" .. b] = 0 end
     S.bon0 = 1
     S.bx0 = S.paddle_x
-    S.by0 = PADDLE_Y - BALL_R - 2
+    S.by0 = PADDLE_Y - BALL_R + 1.0
     S.bvx0 = 0.0
     S.bvy0 = 0.0
     S.bsp0 = stage_speed()
@@ -234,6 +238,27 @@ local function ensure_assets()
         S.ball_tex = load_art("assets/arcade/ball.png", "assets/ball.png")
         S.coin_tex = load_art("assets/arcade/coin.png", "assets/coin.png")
         S.bg_tex = sprite_load("assets/arcade/bg.png")
+
+        -- Shipped arcade PNGs have right/bottom transparent margins; crop to
+        -- their tight visible bounds so circles and bricks align to 0px.
+        if S.ball_tex ~= 0 then
+            local bw = sprite_width(S.ball_tex)
+            local bh = sprite_height(S.ball_tex)
+            if bw == 64 and bh == 64 then
+                S.ball_sw, S.ball_sh = 56, 56
+            else
+                S.ball_sw, S.ball_sh = bw, bh
+            end
+        end
+        if S.brick_tex ~= 0 then
+            local kw = sprite_width(S.brick_tex)
+            local kh = sprite_height(S.brick_tex)
+            if kw == 172 and kh == 52 then
+                S.brick_sw, S.brick_sh = 167, 40
+            else
+                S.brick_sw, S.brick_sh = kw, kh
+            end
+        end
 
         -- Spinning coin: four equal frames packed side by side in one strip,
         -- which covers both the shipped 128x32 sheet and the 64x16 placeholder.
@@ -744,10 +769,20 @@ end
 -- ---------------------------------------------------------------- drawing
 
 local function glow_circle(x, y, r, cr, cg, cb, a)
-    if S.ball_tex ~= 0 then
-        sprite_draw_tinted(S.ball_tex, x - r, y - r, r * 2, r * 2, cr, cg, cb, a)
+    if S.ball_tex ~= 0 and S.ball_sw > 0 then
+        sprite_draw_rotated_tinted(S.ball_tex, 0, 0, S.ball_sw, S.ball_sh,
+            x - r, y - r, r * 2, r * 2, 0, 0, 0, cr, cg, cb, a)
     else
         draw_quad(x - r * 0.7, y - r * 0.7, r * 1.4, r * 1.4, cr, cg, cb, a)
+    end
+end
+
+local function draw_brick_tex(x, y, w, h, cr, cg, cb, a)
+    if S.brick_tex ~= 0 and S.brick_sw > 0 then
+        sprite_draw_rotated_tinted(S.brick_tex, 0, 0, S.brick_sw, S.brick_sh,
+            x, y, w, h, 0, 0, 0, cr, cg, cb, a)
+    else
+        draw_quad(x, y, w, h, cr, cg, cb, a)
     end
 end
 
@@ -780,113 +815,136 @@ local function draw_background()
 end
 
 local function draw_frame()
-    local pulse = 0.75 + 0.25 * math.sin(S.time * 2.2)
+    local pulse = 0.78 + 0.22 * math.sin(S.time * 2.2)
+    local bot = H - 6
     draw_set_blend(1)
-    -- outer halo
-    draw_quad(WALL_L - 7, WALL_T - 7, WALL_R - WALL_L + 14, 7, 0.2, 0.6, 1.0, 0.10 * pulse)
-    draw_quad(WALL_L - 7, H - 1, WALL_R - WALL_L + 14, 1, 0.2, 0.6, 1.0, 0.0)
-    draw_quad(WALL_L - 7, WALL_T - 7, 7, H - WALL_T + 7, 0.2, 0.6, 1.0, 0.10 * pulse)
-    draw_quad(WALL_R, WALL_T - 7, 7, H - WALL_T + 7, 0.9, 0.3, 0.8, 0.10 * pulse)
+    -- subtle outer halo (stays cleanly below HUD divider)
+    draw_quad(WALL_L - 5, WALL_T - 5, WALL_R - WALL_L + 10, 5, 0.25, 0.65, 1.0, 0.08 * pulse)
+    draw_quad(WALL_L - 5, WALL_T - 5, 5, bot - WALL_T + 8, 0.25, 0.75, 1.0, 0.08 * pulse)
+    draw_quad(WALL_R, WALL_T - 5, 5, bot - WALL_T + 8, 0.95, 0.35, 0.85, 0.08 * pulse)
     draw_set_blend(0)
-    -- double neon border: left / right / top rails
-    draw_quad(WALL_L - 3, WALL_T - 3, 3, H - WALL_T + 3, 0.25, 0.85, 1.0, 0.95)
-    draw_quad(WALL_R, WALL_T - 3, 3, H - WALL_T + 3, 1.0, 0.35, 0.85, 0.95)
-    draw_quad(WALL_L - 3, WALL_T - 3, WALL_R - WALL_L + 6, 3, 0.55, 0.6, 1.0, 0.95)
-    draw_quad(WALL_L + 3, WALL_T + 3, 1, H - WALL_T - 3, 0.25, 0.85, 1.0, 0.30)
-    draw_quad(WALL_R - 4, WALL_T + 3, 1, H - WALL_T - 3, 1.0, 0.35, 0.85, 0.30)
-    draw_quad(WALL_L + 3, WALL_T + 3, WALL_R - WALL_L - 6, 1, 0.55, 0.6, 1.0, 0.30)
-    -- corner brackets
-    local L = 22
-    draw_quad(WALL_L - 6, WALL_T - 6, L, 3, 1.0, 0.9, 0.5, 1.0)
-    draw_quad(WALL_L - 6, WALL_T - 6, 3, L, 1.0, 0.9, 0.5, 1.0)
-    draw_quad(WALL_R + 6 - L, WALL_T - 6, L, 3, 1.0, 0.9, 0.5, 1.0)
-    draw_quad(WALL_R + 3, WALL_T - 6, 3, L, 1.0, 0.9, 0.5, 1.0)
-    draw_quad(WALL_L - 6, H - 3, L, 3, 1.0, 0.9, 0.5, 0.8)
-    draw_quad(WALL_L - 6, H - L, 3, L, 1.0, 0.9, 0.5, 0.8)
-    draw_quad(WALL_R + 6 - L, H - 3, L, 3, 1.0, 0.9, 0.5, 0.8)
-    draw_quad(WALL_R + 3, H - L, 3, L, 1.0, 0.9, 0.5, 0.8)
+    -- double neon border: left / right / top rails + restrained bottom edge
+    draw_quad(WALL_L - 2, WALL_T - 2, 2, bot - WALL_T + 4, 0.25, 0.85, 1.0, 0.95)
+    draw_quad(WALL_R, WALL_T - 2, 2, bot - WALL_T + 4, 1.0, 0.35, 0.85, 0.95)
+    draw_quad(WALL_L - 2, WALL_T - 2, WALL_R - WALL_L + 4, 2, 0.55, 0.65, 1.0, 0.95)
+    draw_quad(WALL_L - 2, bot, WALL_R - WALL_L + 4, 2, 0.35, 0.45, 0.75, 0.35)
+    -- delicate inner accent rails
+    draw_quad(WALL_L + 3, WALL_T + 3, 1, bot - WALL_T - 6, 0.25, 0.85, 1.0, 0.24)
+    draw_quad(WALL_R - 4, WALL_T + 3, 1, bot - WALL_T - 6, 1.0, 0.35, 0.85, 0.24)
+    draw_quad(WALL_L + 3, WALL_T + 3, WALL_R - WALL_L - 6, 1, 0.55, 0.65, 1.0, 0.24)
+    -- crisp gold corner brackets (4px outside rails, well clear of HUD line)
+    local L = 18
+    draw_quad(WALL_L - 4, WALL_T - 4, L, 2, 1.0, 0.9, 0.5, 0.95)
+    draw_quad(WALL_L - 4, WALL_T - 4, 2, L, 1.0, 0.9, 0.5, 0.95)
+    draw_quad(WALL_R + 4 - L, WALL_T - 4, L, 2, 1.0, 0.9, 0.5, 0.95)
+    draw_quad(WALL_R + 2, WALL_T - 4, 2, L, 1.0, 0.9, 0.5, 0.95)
+    draw_quad(WALL_L - 4, bot + 2, L, 2, 1.0, 0.9, 0.5, 0.75)
+    draw_quad(WALL_L - 4, bot + 4 - L, 2, L, 1.0, 0.9, 0.5, 0.75)
+    draw_quad(WALL_R + 4 - L, bot + 2, L, 2, 1.0, 0.9, 0.5, 0.75)
+    draw_quad(WALL_R + 2, bot + 4 - L, 2, L, 1.0, 0.9, 0.5, 0.75)
 end
 
 local function draw_hud()
-    -- top bar
-    draw_quad(0, 0, W, 50, 0.02, 0.02, 0.07, 0.88)
+    -- top bar (64px tall with clean 10px+ bottom margin above divider)
+    draw_quad(0, 0, W, HUD_H, 0.015, 0.02, 0.065, 0.92)
     draw_set_blend(1)
-    draw_quad(0, 48, W, 2, 0.3, 0.7, 1.0, 0.8)
-    draw_quad(0, 44, W, 4, 0.3, 0.7, 1.0, 0.12)
+    draw_quad(0, HUD_H - 2, W, 2, 0.30, 0.72, 1.0, 0.82)
+    draw_quad(0, HUD_H - 5, W, 3, 0.30, 0.72, 1.0, 0.12)
     draw_set_blend(0)
 
-    -- SCORE
-    draw_text_outline("SCORE", 30, 5, 0.46, 1.0, 0.0, 0.05, 0.12, 0.9, 0.45, 0.85, 1.0, 0.95)
-    draw_text_outline(string.format("%06d", S.score), 30, 19, 0.92, 1.5, 0.0, 0.05, 0.12, 0.95, 1.0, 1.0, 1.0, 1.0)
+    local lbl_y = 8
+    local val_y = 25
+    local lbl_s = 0.44
+    local val_s = 0.84
 
-    -- BEST
-    draw_text_outline("BEST", 196, 5, 0.46, 1.0, 0.0, 0.05, 0.12, 0.9, 1.0, 0.82, 0.35, 0.95)
+    -- 1. SCORE (left-aligned inside playfield margin)
+    draw_text_outline("SCORE", 34, lbl_y, lbl_s, 1.0, 0.0, 0.05, 0.12, 0.9, 0.45, 0.85, 1.0, 0.95)
+    draw_text_outline(string.format("%06d", S.score), 34, val_y, val_s, 1.5, 0.0, 0.05, 0.12, 0.95, 1.0, 1.0, 1.0, 1.0)
+
+    -- 2. BEST
+    draw_text_outline("BEST", 204, lbl_y, lbl_s, 1.0, 0.0, 0.05, 0.12, 0.9, 1.0, 0.82, 0.35, 0.95)
     local best = S.best
     if S.score > best then best = S.score end
-    draw_text_outline(string.format("%06d", best), 196, 19, 0.92, 1.5, 0.0, 0.05, 0.12, 0.95, 1.0, 0.9, 0.55, 1.0)
+    draw_text_outline(string.format("%06d", best), 204, val_y, val_s, 1.5, 0.0, 0.05, 0.12, 0.95, 1.0, 0.90, 0.55, 1.0)
 
-    -- STAGE centered
+    -- 3. STAGE (strictly centered at x = W * 0.5 = 480)
     local st = "STAGE " .. S.stage .. "/3"
-    text_center(st, W * 0.5, 12, 0.95, 0.85, 0.95, 1.0, 1.0, 1.5)
+    text_center(st, W * 0.5, 11, 0.88, 0.88, 0.96, 1.0, 1.0, 1.5)
+    local pip_w, pip_h, pip_gap = 16, 4, 8
+    local pip_total = pip_w * 3 + pip_gap * 2
+    local pip_x0 = W * 0.5 - pip_total * 0.5
+    local pip_y = 47
     for s = 1, 3 do
-        local dx = W * 0.5 - 24 + (s - 1) * 20
+        local dx = pip_x0 + (s - 1) * (pip_w + pip_gap)
         if s < S.stage or S.state == ST_WIN then
-            draw_quad(dx, 41, 12, 4, 0.4, 1.0, 0.7, 1.0)
+            draw_quad(dx, pip_y, pip_w, pip_h, 0.40, 1.0, 0.70, 1.0)
         elseif s == S.stage then
-            draw_quad(dx, 41, 12, 4, 1.0, 0.85, 0.35, 1.0)
+            draw_quad(dx, pip_y, pip_w, pip_h, 1.0, 0.85, 0.35, 1.0)
         else
-            draw_quad(dx, 41, 12, 4, 0.3, 0.32, 0.45, 0.9)
+            draw_quad(dx, pip_y, pip_w, pip_h, 0.30, 0.34, 0.48, 0.9)
         end
     end
 
-    -- COMBO
+    -- 4. COMBO (centered symmetrically opposite BEST around x = 480)
     local combo = S.combo
-    local cs = 0.92 + 0.25 * S.combo_pop
-    local cr, cg, cb = 0.75, 0.8, 0.95
-    if combo >= 3 then cr, cg, cb = 1.0, 0.85, 0.3 end
-    if combo >= 6 then cr, cg, cb = 1.0, 0.45, 0.3 end
+    local cs = val_s + 0.22 * S.combo_pop
+    local cr, cg, cb = 0.75, 0.82, 0.96
+    if combo >= 3 then cr, cg, cb = 1.0, 0.85, 0.30 end
+    if combo >= 6 then cr, cg, cb = 1.0, 0.45, 0.30 end
     if combo >= 10 then cr, cg, cb = 1.0, 0.35, 0.85 end
-    draw_text_outline("COMBO", 640, 5, 0.46, 1.0, 0.0, 0.05, 0.12, 0.9, cr, cg, cb, 0.95)
+    local combo_cx = 708
+    text_center("COMBO", combo_cx, lbl_y, lbl_s, cr, cg, cb, 0.95, 1.0)
     local ctxt = "x" .. math.max(combo, 1)
     if combo == 0 then ctxt = "x1" end
-    draw_text_outline(ctxt, 640, 19 - (cs - 0.92) * 14, cs, 1.5, 0.0, 0.05, 0.12, 0.95, cr, cg, cb, 1.0)
+    text_center(ctxt, combo_cx, val_y - (cs - val_s) * 10, cs, cr, cg, cb, 1.0, 1.5)
     if combo >= 3 then
         draw_set_blend(1)
-        glow_circle(640 + text_width(ctxt, cs) * 0.5, 32, 30 + combo, cr, cg, cb, 0.10)
+        glow_circle(combo_cx, 39, 22 + combo, cr, cg, cb, 0.10)
         draw_set_blend(0)
     end
 
-    -- LIVES
+    -- 5. LIVES (right-aligned as a cohesive group to x = W - 34 = 926)
+    local right_x = W - 34
     local lt = "LIVES"
-    local lw = text_width(lt, 0.46)
-    draw_text_outline(lt, W - 30 - lw, 5, 0.46, 1.0, 0.0, 0.05, 0.12, 0.9, 1.0, 0.55, 0.65, 0.95)
-    for i = 0, 4 do
-        local lx = W - 40 - i * 22
+    local lw = text_width(lt, lbl_s)
+    draw_text_outline(lt, right_x - lw, lbl_y, lbl_s, 1.0, 0.0, 0.05, 0.12, 0.9, 1.0, 0.55, 0.65, 0.95)
+    local orb_y = 40
+    local orb_r = 7.0
+    local orb_step = 21
+    local slots = 3
+    if S.lives > slots then slots = S.lives end
+    if slots > 5 then slots = 5 end
+    for i = 0, slots - 1 do
+        local lx = right_x - orb_r - i * orb_step
         if i < S.lives then
             draw_set_blend(1)
-            glow_circle(lx, 32, 15, 0.3, 0.85, 1.0, 0.45)
+            glow_circle(lx, orb_y, 11.5, 0.30, 0.85, 1.0, 0.42)
             draw_set_blend(0)
-            glow_circle(lx, 32, 8.5, 1.0, 1.0, 1.0, 1.0)
-        elseif i < 3 or i < S.lives then
-            glow_circle(lx, 32, 7, 0.25, 0.28, 0.4, 0.7)
+            glow_circle(lx, orb_y, orb_r, 1.0, 1.0, 1.0, 1.0)
+        else
+            glow_circle(lx, orb_y, orb_r - 1.0, 0.25, 0.28, 0.42, 0.65)
         end
     end
 
-    -- active power-up timers, small bars under the HUD on the right
-    local ty = 62
+    -- active power-up timers: compact horizontal bars in the margin between WALL_T and TOP
+    local tx = WALL_R - 10
+    local ty = WALL_T + 8
     if S.fire_t > 0 then
-        draw_quad(WALL_R - 70, ty, 60, 5, 0.2, 0.1, 0.1, 0.8)
-        draw_quad(WALL_R - 70, ty, 60 * S.fire_t / 8.0, 5, 1.0, 0.5, 0.15, 1.0)
-        ty = ty + 9
+        tx = tx - 56
+        draw_quad(tx, ty, 56, 5, 0.2, 0.1, 0.1, 0.8)
+        draw_quad(tx, ty, 56 * S.fire_t / 8.0, 5, 1.0, 0.5, 0.15, 1.0)
+        tx = tx - 8
     end
     if S.wide_t > 0 then
-        draw_quad(WALL_R - 70, ty, 60, 5, 0.1, 0.1, 0.2, 0.8)
-        draw_quad(WALL_R - 70, ty, 60 * S.wide_t / 12.0, 5, 0.35, 0.8, 1.0, 1.0)
-        ty = ty + 9
+        tx = tx - 56
+        draw_quad(tx, ty, 56, 5, 0.1, 0.1, 0.2, 0.8)
+        draw_quad(tx, ty, 56 * S.wide_t / 12.0, 5, 0.35, 0.8, 1.0, 1.0)
+        tx = tx - 8
     end
     if S.slow_t > 0 then
-        draw_quad(WALL_R - 70, ty, 60, 5, 0.1, 0.2, 0.1, 0.8)
-        draw_quad(WALL_R - 70, ty, 60 * S.slow_t / 8.0, 5, 0.5, 1.0, 0.5, 1.0)
+        tx = tx - 56
+        draw_quad(tx, ty, 56, 5, 0.1, 0.2, 0.1, 0.8)
+        draw_quad(tx, ty, 56 * S.slow_t / 8.0, 5, 0.5, 1.0, 0.5, 1.0)
     end
 end
 
@@ -904,11 +962,7 @@ local function draw_brick(i)
     if k == BR_ARMOR or k == BR_CRACK then
         -- metallic steel plate
         draw_quad(x + 2, y + 4, BW, BH, 0.0, 0.0, 0.0, 0.45)
-        if S.brick_tex ~= 0 then
-            sprite_draw_tinted(S.brick_tex, x, y, BW, BH, 0.62, 0.68, 0.80, 1.0)
-        else
-            draw_quad(x, y, BW, BH, 0.62, 0.68, 0.80, 1.0)
-        end
+        draw_brick_tex(x, y, BW, BH, 0.62, 0.68, 0.80, 1.0)
         draw_quad(x + 3, y + 3, BW - 6, BH - 6, 0.36, 0.42, 0.55, 0.85)
         -- diagonal metal stripes
         for s = 0, 4 do
@@ -931,11 +985,7 @@ local function draw_brick(i)
     elseif k == BR_BOMB then
         local pulse = 0.5 + 0.5 * math.sin(S.time * 6.0 + i)
         draw_quad(x + 2, y + 4, BW, BH, 0.0, 0.0, 0.0, 0.45)
-        if S.brick_tex ~= 0 then
-            sprite_draw_tinted(S.brick_tex, x, y, BW, BH, 0.30, 0.20, 0.36, 1.0)
-        else
-            draw_quad(x, y, BW, BH, 0.30, 0.20, 0.36, 1.0)
-        end
+        draw_brick_tex(x, y, BW, BH, 0.30, 0.20, 0.36, 1.0)
         draw_quad(x + 3, y + 3, BW - 6, BH - 6, 0.16, 0.08, 0.22, 0.9)
         draw_set_blend(1)
         glow_circle(x + BW * 0.5, y + BH * 0.5, 16 + pulse * 6, 1.0, 0.45, 0.15, 0.55 + 0.3 * pulse)
@@ -949,11 +999,7 @@ local function draw_brick(i)
         draw_quad(x + 2, y + 4, BW, BH, 0.0, 0.0, 0.0, 0.45)
         -- body: saturated base, darker lower half for volume
         draw_quad(x, y, BW, BH, cr * 0.55, cg * 0.55, cb * 0.55, 1.0)
-        if S.brick_tex ~= 0 then
-            sprite_draw_tinted(S.brick_tex, x, y, BW, BH, cr, cg, cb, 0.92)
-        else
-            draw_quad(x, y, BW, BH, cr, cg, cb, 1.0)
-        end
+        draw_brick_tex(x, y, BW, BH, cr, cg, cb, 0.92)
         draw_quad(x + 2, y + BH * 0.55, BW - 4, BH * 0.45 - 2, cr * 0.35, cg * 0.35, cb * 0.35, 0.35)
         -- bevel highlights: bright top edge, soft left edge, dark bottom
         draw_quad(x + 3, y + 2, BW - 6, 3, 1.0, 1.0, 1.0, 0.55)
@@ -975,50 +1021,67 @@ end
 local function draw_paddle()
     local pw = S.paddle_w
     local hit = S.paddle_hit
-    local sq = hit * 3.0
+    local sq = hit * 2.5
     local x = S.paddle_x - pw * 0.5
     local y = PADDLE_Y + sq * 0.5
     local h = PADDLE_H - sq * 0.5
+    local r = h * 0.5
+    local cy = y + r
+    local lx = x + r
+    local rx = x + pw - r
+    local mid_w = pw - h
     local wide = S.wide_t > 0
     local fire = S.fire_t > 0
     local gr, gg, gb = 0.25, 0.85, 1.0
     if wide then gr, gg, gb = 0.35, 1.0, 0.75 end
-    if fire then gr, gg, gb = 1.0, 0.55, 0.2 end
+    if fire then gr, gg, gb = 1.0, 0.55, 0.20 end
 
-    -- outer glow
+    -- soft rounded pill aura (no sharp rectangular outer box)
     draw_set_blend(1)
-    draw_quad(x - 10, y - 8, pw + 20, h + 16, gr, gg, gb, 0.10)
-    draw_quad(x - 5, y - 4, pw + 10, h + 8, gr, gg, gb, 0.16 + 0.2 * hit)
+    glow_circle(lx, cy, r + 3, gr, gg, gb, 0.09 + 0.12 * hit)
+    glow_circle(rx, cy, r + 3, gr, gg, gb, 0.09 + 0.12 * hit)
+    draw_quad(lx, y - 2, mid_w, h + 4, gr, gg, gb, 0.08 + 0.10 * hit)
     draw_set_blend(0)
-    -- shadow
-    draw_quad(x + 2, y + 4, pw, h, 0.0, 0.0, 0.0, 0.45)
-    -- metal body
-    draw_quad(x + 8, y, pw - 16, h, 0.16, 0.20, 0.32, 1.0)
-    draw_quad(x + 8, y, pw - 16, h * 0.45, 0.42, 0.50, 0.66, 1.0)
-    draw_quad(x + 8, y + 1, pw - 16, 2, 0.85, 0.92, 1.0, 0.75)
-    -- energy core
-    draw_quad(x + 14, y + h * 0.5 - 2, pw - 28, 4, gr * 0.5, gg * 0.5, gb * 0.5, 1.0)
+
+    -- subtle drop shadow
+    glow_circle(lx, cy + 3, r, 0.0, 0.0, 0.0, 0.38)
+    glow_circle(rx, cy + 3, r, 0.0, 0.0, 0.0, 0.38)
+    draw_quad(lx, y + 3, mid_w, h, 0.0, 0.0, 0.0, 0.38)
+
+    -- outer neon rim (rounded pill silhouette, top edge strictly at y = PADDLE_Y)
+    glow_circle(lx, cy, r, gr, gg, gb, 0.95)
+    glow_circle(rx, cy, r, gr, gg, gb, 0.95)
+    draw_quad(lx, y, mid_w, h, gr, gg, gb, 0.95)
+
+    -- dark metallic inner body
+    local ir = r - 1.5
+    glow_circle(lx, cy, ir, 0.14, 0.18, 0.30, 1.0)
+    glow_circle(rx, cy, ir, 0.14, 0.18, 0.30, 1.0)
+    draw_quad(lx, y + 1.5, mid_w, h - 3.0, 0.14, 0.18, 0.30, 1.0)
+
+    -- upper metallic sheen & crisp top specular bevel
+    draw_quad(lx, y + 1.5, mid_w, (h - 3.0) * 0.45, 0.36, 0.46, 0.64, 0.85)
+    draw_quad(lx + 2, y + 1.5, mid_w - 4, 1.5, 0.90, 0.96, 1.0, 0.80)
+
+    -- glowing energy core strip
+    draw_quad(lx + 6, cy - 2, mid_w - 12, 4, gr * 0.45, gg * 0.45, gb * 0.45, 1.0)
     draw_set_blend(1)
-    draw_quad(x + 14, y + h * 0.5 - 3, pw - 28, 6, gr, gg, gb, 0.55)
-    draw_quad(x + 16, y + h * 0.5 - 1, pw - 32, 2, 1.0, 1.0, 1.0, 0.9)
+    draw_quad(lx + 6, cy - 2.5, mid_w - 12, 5, gr, gg, gb, 0.55)
+    draw_quad(lx + 8, cy - 1, mid_w - 16, 2, 1.0, 1.0, 1.0, 0.92)
     draw_set_blend(0)
-    draw_rect_outline(x + 8, y, pw - 16, h, gr, gg, gb, 0.8)
-    -- end caps (thruster pods)
-    for e = 0, 1 do
-        local ex = x
-        if e == 1 then ex = x + pw - 14 end
-        draw_quad(ex, y - 3, 14, h + 6, 0.10, 0.12, 0.22, 1.0)
-        draw_quad(ex + 2, y - 1, 10, (h + 2) * 0.45, 0.45, 0.52, 0.70, 1.0)
-        draw_rect_outline(ex, y - 3, 14, h + 6, gr, gg, gb, 0.95)
-        draw_set_blend(1)
-        glow_circle(ex + 7, y + h * 0.5, 9 + hit * 3, gr, gg, gb, 0.55)
-        draw_set_blend(0)
-        glow_circle(ex + 7, y + h * 0.5, 3, 1.0, 1.0, 1.0, 1.0)
-    end
+
+    -- centered thruster accents on left & right rounded caps
+    draw_set_blend(1)
+    glow_circle(lx, cy, 5.5 + hit * 2, gr, gg, gb, 0.50)
+    glow_circle(rx, cy, 5.5 + hit * 2, gr, gg, gb, 0.50)
+    draw_set_blend(0)
+    glow_circle(lx, cy, 2.5, 1.0, 1.0, 1.0, 0.95)
+    glow_circle(rx, cy, 2.5, 1.0, 1.0, 1.0, 0.95)
+
     -- impact flash on the contact spot
     if hit > 0 then
         draw_set_blend(1)
-        glow_circle(S.pad_spot_x, y + 2, 14 + 10 * (1 - hit), 0.8, 0.95, 1.0, 0.7 * hit)
+        glow_circle(S.pad_spot_x, y + 2, 12 + 8 * (1 - hit), 0.8, 0.95, 1.0, 0.65 * hit)
         draw_set_blend(0)
     end
 end
@@ -1049,19 +1112,20 @@ local function draw_ball(b)
     local fire = S.fire_t > 0 and S.state == ST_PLAY
     draw_set_blend(1)
     if fire then
-        glow_circle(x, y, BALL_R * 3.0, 1.0, 0.4, 0.1, 0.45)
-        glow_circle(x, y, BALL_R * 2.0, 1.0, 0.75, 0.25, 0.55)
+        glow_circle(x, y, BALL_R * 2.6, 1.0, 0.4, 0.1, 0.42)
+        glow_circle(x, y, BALL_R * 1.7, 1.0, 0.75, 0.25, 0.50)
     else
-        glow_circle(x, y, BALL_R * 2.6, 0.3, 0.75, 1.0, 0.40)
-        glow_circle(x, y, BALL_R * 1.7, 0.6, 0.9, 1.0, 0.35)
+        glow_circle(x, y, BALL_R * 1.85, 0.30, 0.78, 1.0, 0.16)
+        glow_circle(x, y, BALL_R * 1.35, 0.65, 0.92, 1.0, 0.20)
     end
     draw_set_blend(0)
     if fire then
-        glow_circle(x, y, BALL_R + 1, 1.0, 0.7, 0.3, 1.0)
+        glow_circle(x, y, BALL_R, 1.0, 0.70, 0.30, 1.0)
         glow_circle(x, y, BALL_R * 0.55, 1.0, 1.0, 0.85, 1.0)
     else
-        if S.ball_tex ~= 0 then
-            sprite_draw(S.ball_tex, x - BALL_R - 1, y - BALL_R - 1, BALL_R * 2 + 2, BALL_R * 2 + 2)
+        if S.ball_tex ~= 0 and S.ball_sw > 0 then
+            sprite_draw_region(S.ball_tex, 0, 0, S.ball_sw, S.ball_sh,
+                x - BALL_R, y - BALL_R, BALL_R * 2, BALL_R * 2)
         else
             glow_circle(x, y, BALL_R, 1, 1, 1, 1)
         end
@@ -1092,22 +1156,25 @@ local function draw_capsules()
             local y = S["cy" .. c] + math.sin(S.time * 5 + c) * 1.5
             local cr, cg, cb = capsule_color(k)
             local cw, ch = 40, 20
+            local cr_end = ch * 0.5
+            local lx = x - cw * 0.5 + cr_end
+            local rx = x + cw * 0.5 - cr_end
             draw_set_blend(1)
-            glow_circle(x, y, 30, cr, cg, cb, 0.30)
-            draw_quad(x - cw * 0.5 - 4, y - ch * 0.5 - 4, cw + 8, ch + 8, cr, cg, cb, 0.18)
+            glow_circle(x, y, 22, cr, cg, cb, 0.22)
             draw_set_blend(0)
-            -- capsule body with rounded ends (end circles + middle)
-            glow_circle(x - cw * 0.5 + ch * 0.5, y, ch * 0.5 + 1, 0.05, 0.06, 0.12, 1.0)
-            glow_circle(x + cw * 0.5 - ch * 0.5, y, ch * 0.5 + 1, 0.05, 0.06, 0.12, 1.0)
-            draw_quad(x - cw * 0.5 + ch * 0.5, y - ch * 0.5 - 1, cw - ch, ch + 2, 0.05, 0.06, 0.12, 1.0)
-            glow_circle(x - cw * 0.5 + ch * 0.5, y, ch * 0.5 - 1.5, cr * 0.8, cg * 0.8, cb * 0.8, 1.0)
-            glow_circle(x + cw * 0.5 - ch * 0.5, y, ch * 0.5 - 1.5, cr * 0.8, cg * 0.8, cb * 0.8, 1.0)
-            draw_quad(x - cw * 0.5 + ch * 0.5, y - ch * 0.5 + 1.5, cw - ch, ch - 3, cr * 0.8, cg * 0.8, cb * 0.8, 1.0)
-            draw_quad(x - cw * 0.5 + 6, y - ch * 0.5 + 3, cw - 12, 3, 1.0, 1.0, 1.0, 0.45)
+            -- capsule body with rounded ends (centered circles + middle)
+            glow_circle(lx, y, cr_end + 1.2, 0.04, 0.05, 0.10, 1.0)
+            glow_circle(rx, y, cr_end + 1.2, 0.04, 0.05, 0.10, 1.0)
+            draw_quad(lx, y - cr_end - 1.2, cw - ch, ch + 2.4, 0.04, 0.05, 0.10, 1.0)
+            glow_circle(lx, y, cr_end - 1.0, cr * 0.85, cg * 0.85, cb * 0.85, 1.0)
+            glow_circle(rx, y, cr_end - 1.0, cr * 0.85, cg * 0.85, cb * 0.85, 1.0)
+            draw_quad(lx, y - cr_end + 1.0, cw - ch, ch - 2.0, cr * 0.85, cg * 0.85, cb * 0.85, 1.0)
+            draw_quad(lx, y - cr_end + 2.5, cw - ch, 2.5, 1.0, 1.0, 1.0, 0.45)
             local lab = capsule_label(k)
-            local ls = 0.62
+            local ls = 0.58
             local lw = text_width(lab, ls)
-            draw_text_outline(lab, x - lw * 0.5, y - 10, ls, 1.2, 0.0, 0.0, 0.05, 0.9, 1.0, 1.0, 1.0, 1.0)
+            local lh = text_line_height() * ls
+            draw_text_outline(lab, x - lw * 0.5, y - lh * 0.52, ls, 1.2, 0.0, 0.0, 0.06, 0.95, 1.0, 1.0, 1.0, 1.0)
         end
     end
 end
@@ -1163,8 +1230,9 @@ local function draw_pops()
             if t > 0.85 then scale = scale * (1.0 + (t - 0.85) * 2.5) end
             local txt = pop_text(p)
             local w = text_width(txt, scale)
-            local x = clamp(S["px" .. p] - w * 0.5, WALL_L + 4, WALL_R - w - 4)
-            draw_text_outline(txt, x, S["py" .. p] - 10, scale, 1.6, 0.0, 0.0, 0.06, 0.95 * a, r, g, b, a)
+            local x = clamp(S["px" .. p] - w * 0.5, WALL_L + 8, WALL_R - w - 8)
+            local py = clamp(S["py" .. p] - 10, WALL_T + 6, H - 28)
+            draw_text_outline(txt, x, py, scale, 1.4, 0.0, 0.0, 0.06, 0.95 * a, r, g, b, a)
         end
     end
 end
@@ -1177,66 +1245,73 @@ local function draw_aim()
     local dy = -math.abs(math.cos(ang))
     local x = S.bx0
     local y = S.by0
-    local step = 3.0
-    local flow = (S.time * 40) % 16
+    local step = 2.0
+    local spacing = 16.0
+    local flow = (S.time * 32) % spacing
     local dist = 0
-    for n = 0, 150 do
+    local max_dist = 92.0
+    for n = 0, 60 do
         x = x + dx * step
         y = y + dy * step
         dist = dist + step
         if x < WALL_L + BALL_R then x = WALL_L + BALL_R + (WALL_L + BALL_R - x) dx = -dx end
         if x > WALL_R - BALL_R then x = WALL_R - BALL_R - (x - (WALL_R - BALL_R)) dx = -dx end
-        if y < WALL_T + BALL_R then y = WALL_T + BALL_R + (WALL_T + BALL_R - y) dy = -dy end
-        if y < TOP - 4 then
-            -- stop once the guide reaches the brick band
-            if n > 4 then break end
-        end
-        if (dist + flow) % 16 < step then
-            local fade = 1.0 - n / 170
+        if dist > max_dist or y < 392 then break end
+        if dist >= BALL_R + 12 and (dist - flow) % spacing < step then
+            local fade = clamp(1.0 - (dist - 18) / (max_dist - 10), 0.15, 1.0)
             draw_set_blend(1)
-            glow_circle(x, y, 5.5, 0.4, 0.85, 1.0, 0.35 * fade)
+            glow_circle(x, y, 5.0, 0.35, 0.85, 1.0, 0.32 * fade)
             draw_set_blend(0)
-            glow_circle(x, y, 2.6, 0.9, 0.97, 1.0, 0.9 * fade)
+            glow_circle(x, y, 2.4, 0.92, 0.98, 1.0, 0.92 * fade)
         end
     end
 end
 
-local function draw_banner_panel(y, h)
-    draw_quad(0, y, W, h, 0.01, 0.01, 0.05, 0.72)
+local function draw_card_panel(cx, y, w, h, alpha)
+    local x = cx - w * 0.5
+    draw_quad(x, y, w, h, 0.015, 0.02, 0.07, alpha)
+    draw_rect_outline(x, y, w, h, 0.35, 0.65, 1.0, 0.38)
     draw_set_blend(1)
-    draw_quad(0, y, W, 2, 0.4, 0.8, 1.0, 0.8)
-    draw_quad(0, y + h - 2, W, 2, 1.0, 0.4, 0.8, 0.8)
+    draw_quad(x + 12, y, w - 24, 2, 0.35, 0.82, 1.0, 0.75)
+    draw_quad(x + 12, y + h - 2, w - 24, 2, 0.95, 0.42, 0.82, 0.65)
     draw_set_blend(0)
 end
 
 local function draw_overlay()
     if S.state == ST_READY then
-        local pulse = 0.65 + 0.35 * math.sin(S.time * 4.0)
+        local pulse = 0.70 + 0.30 * math.sin(S.time * 4.0)
+        local line1 = "SPACE / CLICK TO LAUNCH"
+        local line2 = "MOUSE / ARROWS TO MOVE"
+        local s1, s2 = 0.80, 0.46
+        local card_w = math.max(text_width(line1, s1), text_width(line2, s2)) + 64
+        local card_h = 72
+        local card_y = 304
+        draw_card_panel(W * 0.5, card_y, card_w, card_h, 0.74)
         draw_set_blend(1)
-        text_center("SPACE / CLICK TO LAUNCH", W * 0.5, 440, 0.95, 0.4 * pulse, 0.85 * pulse, 1.0 * pulse, 0.35, 2.0)
+        text_center(line1, W * 0.5, card_y + 13, s1, 0.35 * pulse, 0.82 * pulse, 1.0 * pulse, 0.28, 1.8)
         draw_set_blend(0)
-        text_center("SPACE / CLICK TO LAUNCH", W * 0.5, 440, 0.95, 0.85, 0.95 + 0.05 * pulse, 1.0, 0.75 + 0.25 * pulse, 2.0)
-        text_center("MOUSE / ARROWS MOVE", W * 0.5, 470, 0.5, 0.6, 0.7, 0.9, 0.8, 1.0)
+        text_center(line1, W * 0.5, card_y + 13, s1, 0.88, 0.96 + 0.04 * pulse, 1.0, 0.82 + 0.18 * pulse, 1.8)
+        text_center(line2, W * 0.5, card_y + 45, s2, 0.64, 0.76, 0.94, 0.90, 1.0)
     elseif S.state == ST_CLEAR then
         local t = clamp(S.clear_t * 3.0, 0, 1)
-        draw_banner_panel(200, 140)
-        text_center("STAGE " .. S.stage .. " CLEAR", W * 0.5, 214 - (1 - t) * 20, 2.0, 0.45, 1.0, 0.75, t, 3.0)
-        text_center("BONUS +500", W * 0.5, 282, 0.8, 1.0, 0.9, 0.5, t, 1.5)
-        text_center("GET READY FOR STAGE " .. (S.stage + 1), W * 0.5, 308, 0.6, 0.8, 0.88, 1.0, t, 1.2)
+        draw_card_panel(W * 0.5, 206, 520, 144, 0.84 * t)
+        text_center("STAGE " .. S.stage .. " CLEAR", W * 0.5, 222 - (1 - t) * 14, 1.75, 0.45, 1.0, 0.75, t, 2.5)
+        text_center("BONUS +500", W * 0.5, 286, 0.76, 1.0, 0.90, 0.50, t, 1.5)
+        text_center("GET READY FOR STAGE " .. (S.stage + 1), W * 0.5, 316, 0.54, 0.80, 0.88, 1.0, t, 1.2)
     elseif S.state == ST_OVER or S.state == ST_WIN then
-        draw_quad(0, 0, W, H, 0.0, 0.0, 0.0, 0.55)
-        draw_banner_panel(150, 240)
+        draw_quad(0, 0, W, H, 0.0, 0.0, 0.0, 0.58)
+        draw_card_panel(W * 0.5, 154, 560, 236, 0.88)
         if S.state == ST_WIN then
-            text_center("VICTORY", W * 0.5, 166, 2.4, 1.0, 0.85, 0.35, 1.0, 3.0)
+            text_center("VICTORY", W * 0.5, 174, 2.1, 1.0, 0.85, 0.35, 1.0, 2.8)
         else
-            text_center("GAME OVER", W * 0.5, 166, 2.4, 1.0, 0.35, 0.45, 1.0, 3.0)
+            text_center("GAME OVER", W * 0.5, 174, 2.1, 1.0, 0.35, 0.45, 1.0, 2.8)
         end
-        text_center("FINAL SCORE  " .. S.score, W * 0.5, 252, 0.95, 1.0, 1.0, 1.0, 1.0, 1.8)
+        text_center("FINAL SCORE  " .. S.score, W * 0.5, 256, 0.90, 1.0, 1.0, 1.0, 1.0, 1.6)
         local best = S.best
         if S.score > best then best = S.score end
-        text_center("BEST  " .. best .. "      MAX COMBO  x" .. math.max(S.max_combo, 1), W * 0.5, 288, 0.7, 0.8, 0.88, 1.0, 1.0, 1.4)
+        text_center("BEST  " .. best .. "      MAX COMBO  x" .. math.max(S.max_combo, 1), W * 0.5, 294, 0.64, 0.80, 0.88, 1.0, 1.0, 1.3)
         if math.sin(S.time * 5.0) > -0.3 then
-            text_center("PRESS SPACE / CLICK TO PLAY AGAIN", W * 0.5, 336, 0.75, 0.5, 0.9, 1.0, 1.0, 1.5)
+            text_center("PRESS SPACE / CLICK TO PLAY AGAIN", W * 0.5, 340, 0.68, 0.48, 0.90, 1.0, 1.0, 1.4)
         end
     end
 end
