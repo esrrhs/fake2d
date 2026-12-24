@@ -90,7 +90,7 @@ jobs:
           sel = sys.argv[1]
           rows = [
               {"os": "ubuntu-24.04", "label": "linux", "triplet": "linux-x64"},
-              {"os": "macos-15", "label": "macos", "triplet": "macos-arm64"},
+              {"os": "macos-latest", "label": "macos", "triplet": "macos-arm64"},
               {"os": "windows-2022", "label": "windows", "triplet": "windows-x64"},
           ]
           inc = [r for r in rows if "," + r["label"] + "," in sel]
