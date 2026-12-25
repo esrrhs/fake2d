@@ -39,6 +39,7 @@ struct Engine::Impl {
     SkeletonSystem skeletons;
     TilemapLibrary tilemaps;
     UISystem ui;
+    SafeAreaInsets safe_area{};
     SaveStore saves;
     Settings settings;
     EntityStore entities;
@@ -111,6 +112,13 @@ bool Engine::Init(const EngineConfig &config) {
         impl_->window.SetMinSize(impl_->config.min_width,
                                  impl_->config.min_height);
     }
+    const int design_w = impl_->config.design_width > 0 ? impl_->config.design_width
+                                                        : impl_->config.width;
+    const int design_h = impl_->config.design_height > 0 ? impl_->config.design_height
+                                                         : impl_->config.height;
+    impl_->renderer.SetDesignResolution(static_cast<float>(design_w),
+                                        static_cast<float>(design_h));
+    impl_->renderer.SetViewportScaleMode(impl_->config.viewport_scale_mode);
     if (!impl_->renderer.Init(impl_->window.Width(), impl_->window.Height())) {
         return false;
     }
@@ -118,6 +126,7 @@ bool Engine::Init(const EngineConfig &config) {
                            impl_->window.FramebufferHeight(),
                            impl_->window.Width(), impl_->window.Height(),
                            impl_->window.ContentScale());
+    impl_->input.SetViewportLayout(impl_->renderer.GetViewportLayout());
     impl_->input.Attach(impl_->window.Handle());
     impl_->window.SetImeCompositionHandler(&impl_->input, [](void *user, const char *utf8, int bytes) {
         auto *input = static_cast<Input *>(user);
@@ -277,11 +286,12 @@ bool Engine::StepFrame(int max_frames) {
         impl_->window.PollEvents();
         if (impl_->window.RefreshSize()) {
             // Live window resize / monitor DPI change (e.g. dragged between
-            // Retina and external displays).
+            // Retina and external displays, or mobile screen rotation).
             impl_->renderer.Resize(impl_->window.FramebufferWidth(),
                                    impl_->window.FramebufferHeight(),
                                    impl_->window.Width(), impl_->window.Height(),
                                    impl_->window.ContentScale());
+            impl_->input.SetViewportLayout(impl_->renderer.GetViewportLayout());
         }
         if (impl_->replaying_input) {
             // Device poll skipped: the fixture owns the snapshot for this
@@ -510,6 +520,49 @@ int Engine::WindowWidth() const {
 
 int Engine::WindowHeight() const {
     return impl_ ? impl_->window.Height() : 0;
+}
+
+void Engine::SetViewportScaleMode(ViewportScaleMode mode) {
+    if (!impl_) {
+        return;
+    }
+    impl_->renderer.SetViewportScaleMode(mode);
+    impl_->input.SetViewportLayout(impl_->renderer.GetViewportLayout());
+}
+
+ViewportScaleMode Engine::GetViewportScaleMode() const {
+    return impl_ ? impl_->renderer.GetViewportScaleMode() : ViewportScaleMode::FitLetterbox;
+}
+
+void Engine::SetDesignResolution(int width, int height) {
+    if (!impl_ || width <= 0 || height <= 0) {
+        return;
+    }
+    impl_->renderer.SetDesignResolution(static_cast<float>(width), static_cast<float>(height));
+    impl_->input.SetViewportLayout(impl_->renderer.GetViewportLayout());
+}
+
+const ViewportLayout &Engine::GetViewportLayout() const {
+    static const ViewportLayout kDefault{};
+    return impl_ ? impl_->renderer.GetViewportLayout() : kDefault;
+}
+
+void Engine::SetLetterboxColor(const Color &color) {
+    if (impl_) {
+        impl_->renderer.SetLetterboxColor(color);
+    }
+}
+
+void Engine::SetSafeAreaInsets(const SafeAreaInsets &insets) {
+    if (!impl_) {
+        return;
+    }
+    impl_->safe_area = insets;
+    impl_->ui.SetSafeAreaInsets(insets.left, insets.top, insets.right, insets.bottom);
+}
+
+SafeAreaInsets Engine::GetSafeAreaInsets() const {
+    return impl_ ? impl_->safe_area : SafeAreaInsets{};
 }
 
 void Engine::SetWindowSize(int width, int height) {

@@ -19,6 +19,7 @@
 #include "fake2d/tilemap.h"
 #include "fake2d/ui.h"
 #include "fake2d/version.h"
+#include "fake2d/viewport.h"
 #include "fake2d/world_hash.h"
 
 #include <cstdint>
@@ -48,6 +49,12 @@ struct EngineConfig {
     /// Minimum user-resizable size (0 = no constraint).
     int min_width = 0;
     int min_height = 0;
+    /// Responsive viewport scaling policy (default FitLetterbox keeps games
+    /// undistorted and unclipped across desktop, phone portrait/landscape, and tablets).
+    ViewportScaleMode viewport_scale_mode = ViewportScaleMode::FitLetterbox;
+    /// Reference design resolution for viewport scaling (0 = use width/height).
+    int design_width = 0;
+    int design_height = 0;
     /// Relative path to the FakeLua entry script (e.g. scripts/game.lua).
     std::string script_entry = "scripts/game.lua";
     /// Watch the entry script's mtime and hot-reload it on change.
@@ -156,6 +163,14 @@ public:
     [[nodiscard]] bool IsFullscreen() const;
     [[nodiscard]] int WindowWidth() const;
     [[nodiscard]] int WindowHeight() const;
+    /// Responsive viewport scaling and safe-area controls.
+    void SetViewportScaleMode(ViewportScaleMode mode);
+    [[nodiscard]] ViewportScaleMode GetViewportScaleMode() const;
+    void SetDesignResolution(int width, int height);
+    [[nodiscard]] const ViewportLayout &GetViewportLayout() const;
+    void SetLetterboxColor(const Color &color);
+    void SetSafeAreaInsets(const SafeAreaInsets &insets);
+    [[nodiscard]] SafeAreaInsets GetSafeAreaInsets() const;
     /// Resize the OS window (logical points); the renderer follows on the
     /// next frame through the normal resize path.
     void SetWindowSize(int width, int height);

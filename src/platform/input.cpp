@@ -415,11 +415,17 @@ void Input::NewFrame(void *native_window) {
         }
     }
 
-    double x = 0.0;
-    double y = 0.0;
-    glfwGetCursorPos(window, &x, &y);
-    mouse_delta_ = {static_cast<float>(x) - mouse_pos_.x, static_cast<float>(y) - mouse_pos_.y};
-    mouse_pos_ = {static_cast<float>(x), static_cast<float>(y)};
+    if (!has_primary_touch_ && pending_touches_.empty() && touch_mouse_guard_frames_ == 0) {
+        double x = 0.0;
+        double y = 0.0;
+        glfwGetCursorPos(window, &x, &y);
+        const Vec2 logical = has_viewport_layout_
+                                 ? viewport_layout_.WindowToLogical(static_cast<float>(x),
+                                                                    static_cast<float>(y))
+                                 : Vec2{static_cast<float>(x), static_cast<float>(y)};
+        mouse_delta_ = {logical.x - mouse_pos_.x, logical.y - mouse_pos_.y};
+        mouse_pos_ = logical;
+    }
 
     wheel_ = wheel_pending_;
     wheel_pending_ = 0.0;
@@ -433,6 +439,10 @@ void Input::NewFrame(void *native_window) {
     text_input_.clear();
     text_input_.swap(text_pending_);
     text_pending_.clear();
+
+    // Merge mobile virtual keys and multi-touch (with primary-touch mouse
+    // emulation) before the AI overlay.
+    ProcessTouchesAndVirtualKeys();
 
     // Last, so the AI rides on top of whatever the window reported rather
     // than being mistaken for a physical release.
@@ -617,6 +627,209 @@ void Input::SetComposition(std::string_view utf8) {
 
 void Input::ClearComposition() {
     composition_.clear();
+}
+
+std::string_view TouchPhaseName(TouchPhase phase) {
+    switch (phase) {
+    case TouchPhase::Began:
+        return "began";
+    case TouchPhase::Moved:
+        return "moved";
+    case TouchPhase::Stationary:
+        return "stationary";
+    case TouchPhase::Ended:
+        return "ended";
+    case TouchPhase::Cancelled:
+        return "cancelled";
+    }
+    return "stationary";
+}
+
+void Input::SetViewportLayout(const ViewportLayout &layout) {
+    viewport_layout_ = layout;
+    has_viewport_layout_ = true;
+}
+
+void Input::PushTouchEventLogical(std::int64_t id, float logical_x, float logical_y,
+                                  TouchPhase phase) {
+    pending_touches_.push_back(PendingTouch{id, logical_x, logical_y, phase});
+}
+
+void Input::PushTouchEventNormalized(std::int64_t id, float norm_x, float norm_y,
+                                     TouchPhase phase) {
+    const Vec2 pos = has_viewport_layout_
+                         ? viewport_layout_.NormalizedToLogical(norm_x, norm_y)
+                         : Vec2{norm_x * viewport_layout_.logical_width,
+                                norm_y * viewport_layout_.logical_height};
+    pending_touches_.push_back(PendingTouch{id, pos.x, pos.y, phase});
+}
+
+void Input::SetVirtualKey(std::string_view key, bool down) {
+    const int code = KeyToGlfw(key);
+    if (code >= 0 && code < static_cast<int>(kKeyCount)) {
+        if (down) {
+            had_virtual_key_press_[code] = 1;
+        }
+        virtual_keys_[code] = down ? 1 : 0;
+    }
+}
+
+void Input::ClearVirtualKeys() {
+    std::fill(virtual_keys_, virtual_keys_ + kKeyCount, static_cast<std::uint8_t>(0));
+    std::fill(had_virtual_key_press_, had_virtual_key_press_ + kKeyCount,
+              static_cast<std::uint8_t>(0));
+    std::fill(virtual_key_tap_hold_, virtual_key_tap_hold_ + kKeyCount,
+              static_cast<std::uint8_t>(0));
+}
+
+const TouchPoint *Input::FindTouch(std::int64_t id) const {
+    for (const auto &t : touches_) {
+        if (t.id == id) {
+            return &t;
+        }
+    }
+    return nullptr;
+}
+
+void Input::ProcessTouchesAndVirtualKeys() {
+    // 1. Overlay virtual keys (e.g. mobile on-screen gamepad).
+    for (std::size_t k = 0; k < kKeyCount; ++k) {
+        if (virtual_key_tap_hold_[k]) {
+            virtual_key_tap_hold_[k] = 0;
+            if (virtual_keys_[k]) {
+                keys_[k] = 1;
+            }
+            had_virtual_key_press_[k] = 0;
+        } else if (virtual_keys_[k]) {
+            keys_[k] = 1;
+            had_virtual_key_press_[k] = 0;
+        } else if (had_virtual_key_press_[k]) {
+            keys_[k] = 1;
+            virtual_key_tap_hold_[k] = 1;
+            had_virtual_key_press_[k] = 0;
+        }
+    }
+
+    // 2. Advance active touch contacts.
+    touch_pressed_this_frame_ = false;
+    touch_released_this_frame_ = false;
+    for (auto &t : touches_) {
+        t.dx = 0.0f;
+        t.dy = 0.0f;
+        t.phase = TouchPhase::Stationary;
+    }
+
+    bool primary_began_this_frame = false;
+    bool primary_ended_this_frame = false;
+    Vec2 primary_ended_pos = mouse_pos_;
+
+    auto find_mut = [&](std::int64_t id) -> TouchPoint * {
+        for (auto &t : touches_) {
+            if (t.id == id) {
+                return &t;
+            }
+        }
+        return nullptr;
+    };
+
+    for (const PendingTouch &ev : pending_touches_) {
+        if (ev.phase == TouchPhase::Began) {
+            is_touch_device_ = true;
+            touch_pressed_this_frame_ = true;
+            if (TouchPoint *existing = find_mut(ev.id)) {
+                existing->x = ev.x;
+                existing->y = ev.y;
+                existing->dx = 0.0f;
+                existing->dy = 0.0f;
+                existing->phase = TouchPhase::Began;
+            } else {
+                touches_.push_back(
+                    TouchPoint{ev.id, ev.x, ev.y, 0.0f, 0.0f, TouchPhase::Began});
+            }
+            if (!has_primary_touch_) {
+                has_primary_touch_ = true;
+                primary_touch_id_ = ev.id;
+                primary_began_this_frame = true;
+            }
+        } else if (ev.phase == TouchPhase::Moved) {
+            is_touch_device_ = true;
+            if (TouchPoint *existing = find_mut(ev.id)) {
+                existing->dx += ev.x - existing->x;
+                existing->dy += ev.y - existing->y;
+                existing->x = ev.x;
+                existing->y = ev.y;
+                if (existing->phase != TouchPhase::Began) {
+                    existing->phase = TouchPhase::Moved;
+                }
+            } else {
+                touches_.push_back(
+                    TouchPoint{ev.id, ev.x, ev.y, 0.0f, 0.0f, TouchPhase::Moved});
+                if (!has_primary_touch_) {
+                    has_primary_touch_ = true;
+                    primary_touch_id_ = ev.id;
+                    primary_began_this_frame = true;
+                }
+            }
+        } else if (ev.phase == TouchPhase::Ended || ev.phase == TouchPhase::Cancelled) {
+            touch_released_this_frame_ = true;
+            for (auto it = touches_.begin(); it != touches_.end(); ++it) {
+                if (it->id == ev.id) {
+                    touches_.erase(it);
+                    break;
+                }
+            }
+            if (has_primary_touch_ && primary_touch_id_ == ev.id) {
+                primary_ended_this_frame = true;
+                primary_ended_pos = {ev.x, ev.y};
+                has_primary_touch_ = false;
+            }
+        }
+    }
+    pending_touches_.clear();
+
+    // 3. Drive mouse pointer & left button seamlessly from the primary touch.
+    if (touch_tap_hold_) {
+        touch_tap_hold_ = false;
+        if (!has_primary_touch_) {
+            buttons_[0] = 0;
+        }
+    }
+    if (has_primary_touch_) {
+        if (const TouchPoint *pt = FindTouch(primary_touch_id_)) {
+            if (primary_began_this_frame) {
+                mouse_delta_ = {0.0f, 0.0f};
+            } else {
+                mouse_delta_ = {pt->x - mouse_pos_.x, pt->y - mouse_pos_.y};
+            }
+            mouse_pos_ = {pt->x, pt->y};
+            buttons_[0] = 1;
+            touch_mouse_guard_frames_ = 3;
+        }
+    } else if (primary_ended_this_frame) {
+        mouse_delta_ = {primary_ended_pos.x - mouse_pos_.x,
+                        primary_ended_pos.y - mouse_pos_.y};
+        mouse_pos_ = primary_ended_pos;
+        if (primary_began_this_frame) {
+            // Fast tap (began + ended before next frame): pulse left button for
+            // one full frame so MousePressed(0) is guaranteed to be observed.
+            buttons_[0] = 1;
+            touch_tap_hold_ = true;
+        } else {
+            buttons_[0] = 0;
+        }
+        touch_mouse_guard_frames_ = 3;
+    } else if (touch_mouse_guard_frames_ > 0) {
+        --touch_mouse_guard_frames_;
+        buttons_[0] = 0;
+        mouse_delta_ = {0.0f, 0.0f};
+    }
+}
+
+void Input::AdvanceTouchFrame() {
+    std::copy(keys_, keys_ + kKeyCount, prev_keys_);
+    std::copy(buttons_, buttons_ + kButtonCount, prev_buttons_);
+    std::fill(keys_, keys_ + kKeyCount, static_cast<std::uint8_t>(0));
+    ProcessTouchesAndVirtualKeys();
 }
 
 } // namespace fake2d

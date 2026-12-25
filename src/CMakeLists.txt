@@ -20,6 +20,7 @@ set(FAKE2D_SOURCES
     render/shader.cpp
     render/texture.cpp
     render/camera.cpp
+    render/viewport.cpp
     render/sprite_batch.cpp
     render/lighting.cpp
     render/skeleton.cpp
