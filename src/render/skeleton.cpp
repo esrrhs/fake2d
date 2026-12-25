@@ -1219,12 +1219,36 @@ int SkeletonSystem::LoadAsset(ResourceManager &resources, const std::string &jso
                                 "' targets unknown slot '" + sit.key() + "'");
                 }
                 const json arr = sit.value().value("color", json::array());
-                if (!arr.is_array()) {
-                    continue;
+                if (arr.is_array()) {
+                    for (const json &k : arr) {
+                        add_track(slot, Track::SlotAlpha, JColor(k, "color", Color::White()).a,
+                                  JFloat(k, "time", 0.0f), ParseCurve(k));
+                    }
                 }
-                for (const json &k : arr) {
-                    add_track(slot, Track::SlotAlpha, JColor(k, "color", Color::White()).a,
-                              JFloat(k, "time", 0.0f), ParseCurve(k));
+                const json att_arr = sit.value().value("attachment", json::array());
+                if (att_arr.is_array()) {
+                    const Slot &sl = asset.slots[static_cast<size_t>(slot)];
+                    CurveInfo stepped_curve;
+                    stepped_curve.stepped = true;
+                    for (const json &k : att_arr) {
+                        int local_idx = -1;
+                        if (k.contains("name") && k["name"].is_string()) {
+                            const std::string want = k["name"].get<std::string>();
+                            if (!want.empty()) {
+                                for (int ai = 0; ai < sl.attachment_count; ++ai) {
+                                    const Attachment &a =
+                                        asset.attachments[static_cast<size_t>(sl.first_attachment + ai)];
+                                    if (a.name == want) {
+                                        local_idx = ai;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        add_track(slot, Track::SlotAttachment,
+                                  static_cast<float>(local_idx),
+                                  JFloat(k, "time", 0.0f), stepped_curve);
+                    }
                 }
             }
         }
@@ -1722,6 +1746,19 @@ void SkeletonSystem::ApplyClip(const Asset &asset, Instance &inst, const Clip &c
             slot.color.a = Lerp(base, v, weight);
             continue;
         }
+        if (track.kind == Track::SlotAttachment) {
+            if (weight >= 0.5f && ValidSlot(inst, track.bone)) {
+                Slot &slot = inst.slots[static_cast<size_t>(track.bone)];
+                const int idx = static_cast<int>(std::lround(v));
+                if (idx < 0 || slot.attachment_count <= 0) {
+                    slot.visible = false;
+                } else {
+                    slot.active = std::clamp(idx, 0, slot.attachment_count - 1);
+                    slot.visible = true;
+                }
+            }
+            continue;
+        }
         if (!ValidBone(inst, track.bone)) {
             continue;
         }
@@ -1744,6 +1781,7 @@ void SkeletonSystem::ApplyClip(const Asset &asset, Instance &inst, const Clip &c
                 bone.scale.y = Lerp(bone.scale.y, v, weight);
                 break;
             case Track::SlotAlpha:
+            case Track::SlotAttachment:
                 break;
         }
     }
@@ -2993,6 +3031,13 @@ Vec2 SheetUv(const SkeletonSystem::Attachment &att, float u, float v,
 
 void SkeletonSystem::Draw(Renderer &renderer, int id, const Vec2 &position, float scale,
                           float facing, const Color &tint) {
+    const float sx = facing < 0.0f ? -scale : scale;
+    DrawTransformed(renderer, id, position, 0.0f, sx, scale, tint);
+}
+
+void SkeletonSystem::DrawTransformed(Renderer &renderer, int id, const Vec2 &position,
+                                     float rotation_deg, float scale_x, float scale_y,
+                                     const Color &tint) {
     if (!Has(id)) {
         return;
     }
@@ -3007,7 +3052,7 @@ void SkeletonSystem::Draw(Renderer &renderer, int id, const Vec2 &position, floa
     }
     const float inv_w = 1.0f / static_cast<float>(sheet->Width());
     const float inv_h = 1.0f / static_cast<float>(sheet->Height());
-    const Affine2 root = RootMatrix(position.x, position.y, scale, facing);
+    const Affine2 root = Affine2::FromTRS(position, rotation_deg, {scale_x, scale_y});
 
     SpriteBatch &batch = renderer.GetSpriteBatch();
     if (draw_calls_baseline_ < 0) {

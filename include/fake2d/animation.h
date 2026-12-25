@@ -11,9 +11,18 @@
 namespace fake2d {
 
 /// One frame of a clip: a texture sub-rectangle sampled from the resource pool.
+/// When `duration > 0`, that explicit length in seconds overrides `1 / fps`.
 struct AnimFrame {
     TextureHandle texture = kInvalidTextureHandle;
     Rect src{0.0f, 0.0f, 0.0f, 0.0f};
+    float duration = 0.0f;
+};
+
+/// Playback traversal mode for frame clips (aligned with Godot AnimatedSprite2D).
+enum class PlaybackMode : std::uint8_t {
+    Loop = 0,
+    Once = 1,
+    PingPong = 2,
 };
 
 /// Fixed-pool frame animation system owned by the Engine and advanced once
@@ -30,11 +39,18 @@ public:
     int Create();
     void Destroy(int id);
 
-    void AddFrame(int id, TextureHandle texture, const Rect &src);
+    void AddFrame(int id, TextureHandle texture, const Rect &src,
+                  float duration_seconds = 0.0f);
     void ClearFrames(int id);
     void SetFps(int id, float fps);
     /// Loop forever (true) or freeze on the last frame (false).
     void SetLoop(int id, bool loop);
+    /// Set playback mode (Loop, Once, or PingPong).
+    void SetPlaybackMode(int id, PlaybackMode mode);
+    [[nodiscard]] PlaybackMode GetPlaybackMode(int id) const;
+    /// Playback speed multiplier (default 1.0; <= 0 pauses advancement).
+    void SetSpeed(int id, float speed);
+    [[nodiscard]] float Speed(int id) const;
 
     /// Restart playback at frame 0.
     void Play(int id);
@@ -70,6 +86,13 @@ public:
                      const Rect &dst, bool flip_x, bool flip_y,
                      const Color &tint = Color::White()) const;
 
+    /// Draw with rotation (radians), custom pivot (relative to dst top-left),
+    /// non-uniform dst size (squash & stretch), and optional UV flip.
+    void DrawTransformed(int id, const ResourceManager &resources, SpriteBatch &batch,
+                         const Rect &dst, float rotation_rad, const Vec2 &pivot,
+                         bool flip_x, bool flip_y,
+                         const Color &tint = Color::White()) const;
+
     void Clear();
     [[nodiscard]] std::size_t AnimationCount() const;
 
@@ -78,9 +101,11 @@ private:
         std::array<AnimFrame, kMaxFrames> frames{};
         std::size_t frame_count = 0;
         float fps = 10.0f;
-        bool loop = true;
+        float speed = 1.0f;
+        PlaybackMode mode = PlaybackMode::Loop;
         bool playing = false;
         bool finished = false;
+        bool reverse = false;
         float time = 0.0f;
         bool used = false;
     };

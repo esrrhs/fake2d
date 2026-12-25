@@ -34,7 +34,7 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     bool mario_demo = false;
     bool slope_demo = false;
     bool path_demo = false;
-    bool angry_demo = false;
+    bool slingshot_demo = false;
     bool text_demo = false;
     bool beat_demo = false;
     bool shmup_demo = false;
@@ -59,8 +59,8 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     // sprite sheets and synthesized sound sets that only the host can build.
     // Which script to load is *not* decided here — that stays in the catalogue.
     auto apply_demo_setup = [&](std::string_view flag) {
-        if (flag == "angry-birds" || flag == "limbo") {
-            angry_demo = true;  // limbo reuses the slingshot SFX set
+        if (flag == "slingshot" || flag == "limbo") {
+            slingshot_demo = true;  // limbo reuses the slingshot SFX set
         } else if (flag == "audio" || flag == "spatial") {
             audio_clips = true;
         } else if (flag == "map") {
@@ -342,7 +342,7 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     if (vn_demo) {
         EnsureVnAudio(engine.GetAudio());
     }
-    if (angry_demo) {
+    if (slingshot_demo) {
         // Launch / impact / pop / win / lose clips come from the same
         // synthesized set the breakout sample uses.
         EnsureGameAudio(engine.GetAudio());

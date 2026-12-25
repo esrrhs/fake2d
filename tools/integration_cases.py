@@ -62,7 +62,7 @@ CORE_JOBS = [
 # of those game scripts here at modest length. Attract-mode milestones stay
 # Linux-only.
 EXTENDED_EXTRA = [
-    job("angry-birds", ["--headless", "--frames", "120", "--angry-birds-demo"]),
+    job("slingshot", ["--headless", "--frames", "120", "--slingshot-demo"]),
     job("limbo", ["--headless", "--frames", "120", "--limbo-demo"]),
     job("skeleton", ["--headless", "--frames", "120", "--skeleton-demo"]),
     job("light", ["--headless", "--frames", "120", "--light-demo"]),

@@ -1,0 +1,478 @@
+{
+  "skeleton": {
+    "texture": "slingshot_orb.png",
+    "author": "fake2d",
+    "height": 34
+  },
+  "regions": [
+    {
+      "name": "orb_stone",
+      "x": 0,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "orb_split",
+      "x": 128,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "orb_bomb",
+      "x": 256,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "emblem_stone",
+      "x": 384,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "emblem_split",
+      "x": 0,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "emblem_bomb",
+      "x": 128,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "spark_0",
+      "x": 256,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "spark_1",
+      "x": 384,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    }
+  ],
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "core",
+      "parent": "root",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "emblem",
+      "parent": "core",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "fx",
+      "parent": "core",
+      "x": 4,
+      "y": -17
+    }
+  ],
+  "attachments": [
+    {
+      "name": "orb_stone",
+      "region": "orb_stone",
+      "w": 34,
+      "h": 34,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "orb_split",
+      "region": "orb_split",
+      "w": 32,
+      "h": 32,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "orb_bomb",
+      "region": "orb_bomb",
+      "w": 35,
+      "h": 35,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "emblem_stone",
+      "region": "emblem_stone",
+      "w": 34,
+      "h": 34,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "emblem_split",
+      "region": "emblem_split",
+      "w": 32,
+      "h": 32,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "emblem_bomb",
+      "region": "emblem_bomb",
+      "w": 35,
+      "h": 35,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "spark_0",
+      "region": "spark_0",
+      "w": 18,
+      "h": 18,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "spark_1",
+      "region": "spark_1",
+      "w": 20,
+      "h": 20,
+      "ox": 0,
+      "oy": 0
+    }
+  ],
+  "slots": [
+    {
+      "name": "core_slot",
+      "bone": "core",
+      "attachment": "orb_stone",
+      "attachments": [
+        {
+          "name": "orb_stone"
+        },
+        {
+          "name": "orb_split"
+        },
+        {
+          "name": "orb_bomb"
+        }
+      ]
+    },
+    {
+      "name": "emblem_slot",
+      "bone": "emblem",
+      "attachment": "emblem_stone",
+      "attachments": [
+        {
+          "name": "emblem_stone"
+        },
+        {
+          "name": "emblem_split"
+        },
+        {
+          "name": "emblem_bomb"
+        }
+      ]
+    },
+    {
+      "name": "fx_slot",
+      "bone": "fx",
+      "attachment": "spark_0",
+      "attachments": [
+        {
+          "name": "spark_0"
+        },
+        {
+          "name": "spark_1"
+        }
+      ]
+    }
+  ],
+  "skins": {
+    "stone": {
+      "core_slot": "orb_stone",
+      "emblem_slot": "emblem_stone"
+    },
+    "split": {
+      "core_slot": "orb_split",
+      "emblem_slot": "emblem_split"
+    },
+    "bomb": {
+      "core_slot": "orb_bomb",
+      "emblem_slot": "emblem_bomb"
+    }
+  },
+  "animations": {
+    "idle": {
+      "loop": true,
+      "bones": {
+        "core": {
+          "translate": [
+            {
+              "time": 0.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "time": 0.55,
+              "x": 0.0,
+              "y": 0.0,
+              "curve": [
+                0.22,
+                0.85,
+                0.36,
+                1.0
+              ]
+            },
+            {
+              "time": 0.78,
+              "x": 0.0,
+              "y": -9.0,
+              "curve": [
+                0.64,
+                0.0,
+                0.78,
+                0.15
+              ]
+            },
+            {
+              "time": 1.02,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "time": 1.6,
+              "x": 0.0,
+              "y": 0.0
+            }
+          ],
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.0,
+              "y": 1.0
+            },
+            {
+              "time": 0.52,
+              "x": 1.12,
+              "y": 0.88
+            },
+            {
+              "time": 0.78,
+              "x": 0.92,
+              "y": 1.1
+            },
+            {
+              "time": 1.04,
+              "x": 1.14,
+              "y": 0.86
+            },
+            {
+              "time": 1.24,
+              "x": 1.0,
+              "y": 1.0
+            },
+            {
+              "time": 1.6,
+              "x": 1.0,
+              "y": 1.0
+            }
+          ]
+        },
+        "emblem": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 0.96,
+              "y": 0.96,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 0.8,
+              "x": 1.1,
+              "y": 1.1,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 1.6,
+              "x": 0.96,
+              "y": 0.96
+            }
+          ]
+        }
+      },
+      "slots": {
+        "fx_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "spark_0"
+            },
+            {
+              "time": 0.25,
+              "name": "spark_1"
+            },
+            {
+              "time": 0.5,
+              "name": "spark_0"
+            },
+            {
+              "time": 0.75,
+              "name": "spark_1"
+            },
+            {
+              "time": 1.0,
+              "name": "spark_0"
+            },
+            {
+              "time": 1.25,
+              "name": "spark_1"
+            }
+          ]
+        }
+      }
+    },
+    "aim": {
+      "loop": true,
+      "bones": {
+        "core": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.06,
+              "y": 0.94
+            },
+            {
+              "time": 0.2,
+              "x": 0.96,
+              "y": 1.05
+            },
+            {
+              "time": 0.4,
+              "x": 1.06,
+              "y": 0.94
+            }
+          ]
+        },
+        "emblem": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.0,
+              "y": 1.0
+            },
+            {
+              "time": 0.2,
+              "x": 1.18,
+              "y": 1.18
+            },
+            {
+              "time": 0.4,
+              "x": 1.0,
+              "y": 1.0
+            }
+          ]
+        }
+      },
+      "slots": {
+        "fx_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "spark_0"
+            },
+            {
+              "time": 0.1,
+              "name": "spark_1"
+            },
+            {
+              "time": 0.2,
+              "name": "spark_0"
+            },
+            {
+              "time": 0.3,
+              "name": "spark_1"
+            }
+          ]
+        }
+      }
+    },
+    "fly": {
+      "loop": true,
+      "bones": {
+        "core": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.12,
+              "y": 0.9
+            },
+            {
+              "time": 0.15,
+              "x": 1.06,
+              "y": 0.95
+            },
+            {
+              "time": 0.3,
+              "x": 1.12,
+              "y": 0.9
+            }
+          ]
+        },
+        "emblem": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.06,
+              "y": 1.06
+            },
+            {
+              "time": 0.15,
+              "x": 1.18,
+              "y": 1.18
+            },
+            {
+              "time": 0.3,
+              "x": 1.06,
+              "y": 1.06
+            }
+          ]
+        }
+      },
+      "slots": {
+        "fx_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "spark_1"
+            },
+            {
+              "time": 0.15,
+              "name": "spark_0"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

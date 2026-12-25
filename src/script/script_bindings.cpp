@@ -833,10 +833,43 @@ void RegisterAnimationApi(fakelua::State *state, Engine *engine) {
             }));
 
     fakelua::RegisterNativeFunction(
+        state, "anim_frame_dur", false,
+        std::function<void(fakelua::State *, std::int64_t, std::int64_t,
+                           double, double, double, double, double)>(
+            [engine](fakelua::State *, std::int64_t id, std::int64_t tex,
+                     double sx, double sy, double sw, double sh, double dur) {
+                engine->GetAnimations().AddFrame(
+                    static_cast<int>(id), ResolveTexture(tex),
+                    {static_cast<float>(sx), static_cast<float>(sy),
+                     static_cast<float>(sw), static_cast<float>(sh)},
+                    static_cast<float>(dur));
+            }));
+
+    fakelua::RegisterNativeFunction(
         state, "anim_loop", false,
         std::function<void(fakelua::State *, std::int64_t, bool)>(
             [engine](fakelua::State *, std::int64_t id, bool loop) {
                 engine->GetAnimations().SetLoop(static_cast<int>(id), loop);
+            }));
+
+    fakelua::RegisterNativeFunction(
+        state, "anim_mode", false,
+        std::function<void(fakelua::State *, std::int64_t, std::string)>(
+            [engine](fakelua::State *, std::int64_t id, std::string mode) {
+                auto m = fake2d::PlaybackMode::Loop;
+                if (mode == "once") {
+                    m = fake2d::PlaybackMode::Once;
+                } else if (mode == "pingpong") {
+                    m = fake2d::PlaybackMode::PingPong;
+                }
+                engine->GetAnimations().SetPlaybackMode(static_cast<int>(id), m);
+            }));
+
+    fakelua::RegisterNativeFunction(
+        state, "anim_speed", false,
+        std::function<void(fakelua::State *, std::int64_t, double)>(
+            [engine](fakelua::State *, std::int64_t id, double speed) {
+                engine->GetAnimations().SetSpeed(static_cast<int>(id), static_cast<float>(speed));
             }));
 
     fakelua::RegisterNativeFunction(
@@ -901,6 +934,26 @@ void RegisterAnimationApi(fakelua::State *state, Engine *engine) {
                     engine->GetRenderer().GetSpriteBatch(),
                     {static_cast<float>(x), static_cast<float>(y),
                      static_cast<float>(w), static_cast<float>(h)});
+            }));
+
+    fakelua::RegisterNativeFunction(
+        state, "anim_draw_ex", false,
+        std::function<void(fakelua::State *, double, double, double, double, double,
+                           double, double, double, bool, bool,
+                           double, double, double, double)>(
+            [engine](fakelua::State *, double id, double x, double y, double w, double h,
+                     double rot_rad, double px, double py, bool flip_x, bool flip_y,
+                     double r, double g, double b, double a) {
+                engine->GetAnimations().DrawTransformed(
+                    static_cast<int>(id), engine->GetResources(),
+                    engine->GetRenderer().GetSpriteBatch(),
+                    {static_cast<float>(x), static_cast<float>(y),
+                     static_cast<float>(w), static_cast<float>(h)},
+                    static_cast<float>(rot_rad),
+                    {static_cast<float>(px), static_cast<float>(py)},
+                    flip_x, flip_y,
+                    {static_cast<float>(r), static_cast<float>(g),
+                     static_cast<float>(b), static_cast<float>(a)});
             }));
 
     fakelua::RegisterNativeFunction(
@@ -5463,6 +5516,20 @@ void RegisterSkeletonApi(fakelua::State *state, Engine *engine) {
             [draw](fakelua::State *, double id, double x, double y, double s, double facing,
                    double r, double g, double b, double a) {
                 draw(static_cast<int>(id), x, y, s, facing, r, g, b, a, false);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "skel_draw_ex", false,
+        std::function<void(fakelua::State *, double, double, double, double, double,
+                           double, double, double, double, double)>(
+            [engine](fakelua::State *, double id, double x, double y, double rot_deg,
+                     double sx, double sy, double r, double g, double b, double a) {
+                engine->GetSkeletons().DrawTransformed(
+                    engine->GetRenderer(), static_cast<int>(id),
+                    {static_cast<float>(x), static_cast<float>(y)},
+                    static_cast<float>(rot_deg), static_cast<float>(sx),
+                    static_cast<float>(sy),
+                    {static_cast<float>(r), static_cast<float>(g),
+                     static_cast<float>(b), static_cast<float>(a)});
             }));
     fakelua::RegisterNativeFunction(
         state, "skel_draw_bones", false,

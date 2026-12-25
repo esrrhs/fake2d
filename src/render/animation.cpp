@@ -5,6 +5,38 @@
 
 namespace fake2d {
 
+namespace {
+
+float FrameDuration(const AnimFrame &frame, float fps) {
+    return frame.duration > 0.0f ? frame.duration : (1.0f / fps);
+}
+
+float ClipTotalDuration(const std::array<AnimFrame, AnimationSystem::kMaxFrames> &frames,
+                        std::size_t count, float fps) {
+    float total = 0.0f;
+    for (std::size_t i = 0; i < count; ++i) {
+        total += FrameDuration(frames[i], fps);
+    }
+    return total;
+}
+
+std::size_t ResolveFrameIndex(const std::array<AnimFrame, AnimationSystem::kMaxFrames> &frames,
+                              std::size_t count, float fps, float time) {
+    if (count == 0) {
+        return 0;
+    }
+    float acc = 0.0f;
+    for (std::size_t i = 0; i < count; ++i) {
+        acc += FrameDuration(frames[i], fps);
+        if (time < acc) {
+            return i;
+        }
+    }
+    return count - 1;
+}
+
+}  // namespace
+
 int AnimationSystem::Create() {
     for (std::size_t i = 0; i < animations_.size(); ++i) {
         if (!animations_[i].used) {
@@ -38,12 +70,14 @@ const AnimationSystem::Animation *AnimationSystem::Get(int id) const {
     return &animations_[id - 1];
 }
 
-void AnimationSystem::AddFrame(int id, TextureHandle texture, const Rect &src) {
+void AnimationSystem::AddFrame(int id, TextureHandle texture, const Rect &src,
+                               float duration_seconds) {
     Animation *a = Get(id);
     if (a == nullptr || a->frame_count >= kMaxFrames) {
         return;
     }
-    a->frames[a->frame_count++] = AnimFrame{texture, src};
+    const float dur = duration_seconds > 0.0f ? duration_seconds : 0.0f;
+    a->frames[a->frame_count++] = AnimFrame{texture, src, dur};
 }
 
 void AnimationSystem::ClearFrames(int id) {
@@ -51,6 +85,7 @@ void AnimationSystem::ClearFrames(int id) {
         a->frame_count = 0;
         a->time = 0.0f;
         a->finished = false;
+        a->reverse = false;
     }
 }
 
@@ -61,15 +96,37 @@ void AnimationSystem::SetFps(int id, float fps) {
 }
 
 void AnimationSystem::SetLoop(int id, bool loop) {
+    SetPlaybackMode(id, loop ? PlaybackMode::Loop : PlaybackMode::Once);
+}
+
+void AnimationSystem::SetPlaybackMode(int id, PlaybackMode mode) {
     if (Animation *a = Get(id)) {
-        a->loop = loop;
+        a->mode = mode;
+        a->reverse = false;
     }
+}
+
+PlaybackMode AnimationSystem::GetPlaybackMode(int id) const {
+    const Animation *a = Get(id);
+    return a != nullptr ? a->mode : PlaybackMode::Loop;
+}
+
+void AnimationSystem::SetSpeed(int id, float speed) {
+    if (Animation *a = Get(id)) {
+        a->speed = speed >= 0.0f ? speed : 0.0f;
+    }
+}
+
+float AnimationSystem::Speed(int id) const {
+    const Animation *a = Get(id);
+    return a != nullptr ? a->speed : 0.0f;
 }
 
 void AnimationSystem::Play(int id) {
     if (Animation *a = Get(id)) {
         a->playing = true;
         a->finished = false;
+        a->reverse = false;
         a->time = 0.0f;
     }
 }
@@ -77,6 +134,7 @@ void AnimationSystem::Play(int id) {
 void AnimationSystem::Stop(int id) {
     if (Animation *a = Get(id)) {
         a->playing = false;
+        a->reverse = false;
         a->time = 0.0f;
     }
 }
@@ -113,7 +171,11 @@ void AnimationSystem::SetFrameIndex(int id, int index) {
     }
     const auto clipped = static_cast<std::size_t>(
         std::min(index, static_cast<int>(a->frame_count) - 1));
-    a->time = static_cast<float>(clipped) / a->fps;
+    float acc = 0.0f;
+    for (std::size_t i = 0; i < clipped; ++i) {
+        acc += FrameDuration(a->frames[i], a->fps);
+    }
+    a->time = acc;
 }
 
 int AnimationSystem::FrameIndex(int id) const {
@@ -121,8 +183,8 @@ int AnimationSystem::FrameIndex(int id) const {
     if (a == nullptr || a->frame_count == 0) {
         return -1;
     }
-    return static_cast<int>(std::min(
-        static_cast<std::size_t>(a->time * a->fps), a->frame_count - 1));
+    return static_cast<int>(
+        ResolveFrameIndex(a->frames, a->frame_count, a->fps, a->time));
 }
 
 void AnimationSystem::Update(float dt) {
@@ -130,17 +192,35 @@ void AnimationSystem::Update(float dt) {
         return;
     }
     for (Animation &a : animations_) {
-        if (!a.used || !a.playing || a.frame_count == 0) {
+        if (!a.used || !a.playing || a.frame_count == 0 || a.speed <= 0.0f) {
             continue;
         }
-        a.time += dt;
-        const float frame_time = 1.0f / a.fps;
-        const float total = frame_time * static_cast<float>(a.frame_count);
+        const float step = dt * a.speed;
+        const float total = ClipTotalDuration(a.frames, a.frame_count, a.fps);
+        if (total <= 0.0f) {
+            continue;
+        }
+        if (a.mode == PlaybackMode::PingPong && a.frame_count > 1) {
+            const float last_dur = FrameDuration(a.frames[a.frame_count - 1], a.fps);
+            const float max_t = std::max(0.0f, total - last_dur * 0.5f);
+            a.time += a.reverse ? -step : step;
+            if (a.time >= max_t) {
+                a.time = std::max(0.0f, 2.0f * max_t - a.time);
+                a.reverse = true;
+            } else if (a.time < 0.0f) {
+                a.time = std::min(max_t, -a.time);
+                a.reverse = false;
+            }
+            continue;
+        }
+        a.time += step;
         if (a.time >= total) {
-            if (a.loop) {
+            if (a.mode == PlaybackMode::Loop) {
                 a.time = std::fmod(a.time, total);
             } else {
-                a.time = total - frame_time; // clamp on the last frame
+                const float last_dur =
+                    FrameDuration(a.frames[a.frame_count - 1], a.fps);
+                a.time = std::max(0.0f, total - last_dur);
                 a.playing = false;
                 a.finished = true;
             }
@@ -154,8 +234,8 @@ bool AnimationSystem::CurrentFrame(int id, const ResourceManager &resources,
     if (a == nullptr || a->frame_count == 0) {
         return false;
     }
-    const auto index = std::min(
-        static_cast<std::size_t>(a->time * a->fps), a->frame_count - 1);
+    const std::size_t index =
+        ResolveFrameIndex(a->frames, a->frame_count, a->fps, a->time);
     const AnimFrame &frame = a->frames[index];
     const Texture2D *texture = resources.GetTexture(frame.texture);
     if (texture == nullptr || !texture->IsValid()) {
@@ -183,6 +263,27 @@ void AnimationSystem::DrawFlipped(int id, const ResourceManager &resources,
     if (CurrentFrame(id, resources, texture, src)) {
         batch.DrawSpriteFlipped(*texture, src, dst, flip_x, flip_y, tint);
     }
+}
+
+void AnimationSystem::DrawTransformed(int id, const ResourceManager &resources,
+                                      SpriteBatch &batch, const Rect &dst,
+                                      float rotation_rad, const Vec2 &pivot,
+                                      bool flip_x, bool flip_y,
+                                      const Color &tint) const {
+    const Texture2D *texture = nullptr;
+    Rect src;
+    if (!CurrentFrame(id, resources, texture, src)) {
+        return;
+    }
+    if (flip_x) {
+        src.x += src.width;
+        src.width = -src.width;
+    }
+    if (flip_y) {
+        src.y += src.height;
+        src.height = -src.height;
+    }
+    batch.DrawSpriteRotated(*texture, src, dst, rotation_rad, pivot, tint);
 }
 
 void AnimationSystem::Clear() {

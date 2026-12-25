@@ -2669,6 +2669,43 @@ int RunCombatTest(fake2d::Engine &engine) {
         check(made == AS::kMaxAnimations, "every clip slot can be allocated");
         check(anims.Create() == 0, "the pool reports exhaustion");
         anims.Clear();
+
+        // Variable frame durations, PingPong, Speed, and DrawTransformed.
+        const auto tex = engine.GetResources().LoadTexture("assets/art/slingshot_circle.png");
+        const int clip_id = anims.Create();
+        check(clip_id > 0, "variable-duration clip allocated");
+        anims.AddFrame(clip_id, tex, {0.0f, 0.0f, 32.0f, 32.0f}, 0.10f);
+        anims.AddFrame(clip_id, tex, {32.0f, 0.0f, 32.0f, 32.0f}, 0.30f);
+        anims.AddFrame(clip_id, tex, {0.0f, 32.0f, 32.0f, 32.0f}, 0.10f);
+        anims.SetPlaybackMode(clip_id, fake2d::PlaybackMode::PingPong);
+        check(anims.GetPlaybackMode(clip_id) == fake2d::PlaybackMode::PingPong,
+              "PingPong mode stored");
+        anims.SetSpeed(clip_id, 2.0f);
+        check(std::fabs(anims.Speed(clip_id) - 2.0f) < 1e-4f, "speed stored");
+        anims.Play(clip_id);
+        check(anims.FrameIndex(clip_id) == 0, "starts at frame 0");
+        anims.Update(0.06f); // 0.12s effective -> inside frame 1 (0.10..0.40)
+        check(anims.FrameIndex(clip_id) == 1, "per-frame duration advances to frame 1");
+        anims.Update(0.16f); // 0.44s effective -> enters frame 2 and bounces back
+        check(anims.FrameIndex(clip_id) >= 1, "PingPong reaches upper end");
+        anims.Update(0.25f); // bounces back toward frame 0
+        anims.SetFrameIndex(clip_id, 2);
+        check(anims.FrameIndex(clip_id) == 2, "SetFrameIndex honors variable durations");
+
+        engine.GetRenderer().BeginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+        anims.DrawTransformed(clip_id, engine.GetResources(),
+                              engine.GetRenderer().GetSpriteBatch(),
+                              {50.0f, 50.0f, 40.0f, 32.0f}, 0.35f, {20.0f, 16.0f},
+                              true, true, fake2d::Color::White());
+        engine.GetRenderer().EndFrame();
+
+        anims.SetPlaybackMode(clip_id, fake2d::PlaybackMode::Once);
+        anims.SetSpeed(clip_id, 1.0f);
+        anims.Play(clip_id);
+        anims.Update(1.0f);
+        check(anims.Finished(clip_id) && anims.FrameIndex(clip_id) == 2,
+              "Once mode finishes on last frame");
+        anims.Clear();
     }
 
     std::printf("[combat] %s: %d checks, %d failures\n",
@@ -6690,6 +6727,63 @@ int RunSkeletonTest(fake2d::Engine &engine) {
               "linkedmesh shares MeshGeometry with its parent");
         check(sk.MeshBindKey(id, mesh_a) != 0, "shared bind key is non-zero");
         sk.Destroy(id);
+    }
+
+    // SlotAttachment timeline + DrawTransformed (root rotation & non-uniform scale).
+    {
+        using SS = fake2d::SkeletonSystem;
+        SS::Asset asset;
+        asset.sheet = engine.GetResources().LoadTexture("assets/art/slingshot_circle.png");
+        SS::Bone root;
+        root.name = "root";
+        asset.bones.push_back(root);
+        SS::Attachment a0;
+        a0.name = "open";
+        a0.src = {0.0f, 0.0f, 32.0f, 32.0f};
+        a0.size = {32.0f, 32.0f};
+        SS::Attachment a1;
+        a1.name = "blink";
+        a1.src = {32.0f, 0.0f, 32.0f, 32.0f};
+        a1.size = {32.0f, 32.0f};
+        asset.attachments.push_back(a0);
+        asset.attachments.push_back(a1);
+        SS::Slot sl;
+        sl.name = "face";
+        sl.bone = 0;
+        sl.first_attachment = 0;
+        sl.attachment_count = 2;
+        sl.active = 0;
+        asset.slots.push_back(sl);
+        SS::Clip clip;
+        clip.name = "blink_cycle";
+        clip.duration = 0.6f;
+        clip.loop = true;
+        SS::TrackData att_tr;
+        att_tr.bone = 0;
+        att_tr.kind = SS::Track::SlotAttachment;
+        att_tr.keys.push_back(SS::Key{0.0f, 0.0f, true});
+        att_tr.keys.push_back(SS::Key{0.2f, 1.0f, true});
+        att_tr.keys.push_back(SS::Key{0.4f, -1.0f, true});
+        clip.tracks.push_back(att_tr);
+        asset.clips.push_back(clip);
+
+        const int aid = sk.AddAsset(std::move(asset));
+        const int sid = sk.Create(aid);
+        check(aid > 0 && sid > 0, "SlotAttachment rig created");
+        check(sk.Play(sid, "blink_cycle", 0.0f), "blink_cycle clip plays");
+        sk.SetTime(sid, 0.1f);
+        sk.SetTime(sid, 0.25f);
+        sk.SetTime(sid, 0.45f);
+        engine.GetRenderer().BeginFrame({0.0f, 0.0f, 0.0f, 1.0f});
+        sk.DrawTransformed(engine.GetRenderer(), sid, {100.0f, 100.0f}, 25.0f, 1.25f, 0.8f,
+                           fake2d::Color::White());
+        sk.SetTime(sid, 0.25f);
+        sk.DrawTransformed(engine.GetRenderer(), sid, {120.0f, 100.0f}, -15.0f, -1.0f, 1.1f,
+                           fake2d::Color::White());
+        engine.GetRenderer().EndFrame();
+        check(sk.GetStats().slots_drawn >= 1, "DrawTransformed submits active slot");
+        sk.Destroy(sid);
+        sk.RemoveAsset(aid);
     }
 
     std::printf("[skeleton] %s: %d checks, %d failures\n",
