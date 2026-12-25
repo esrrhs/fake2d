@@ -266,16 +266,50 @@ local function step(pos, dir, n)
     return p % n
 end
 
+
+--- Visible logical size. Expand + square 540 design keeps desktop at 960x540
+--- and turns a portrait phone into a tall canvas that fills the screen.
+local function sync_view()
+    viewport_set_mode("expand")
+    viewport_set_design_size(540, 540)
+    local lw = viewport_logical_w()
+    local lh = viewport_logical_h()
+    if lw == nil or lw < 1 then lw = W end
+    if lh == nil or lh < 1 then lh = H end
+    S.vw = lw
+    S.vh = lh
+    if lh > lw then
+        S.portrait = 1
+    else
+        S.portrait = 0
+    end
+    local sat = safe_area_top()
+    local sab = safe_area_bottom()
+    if sat == nil then sat = 0 end
+    if sab == nil then sab = 0 end
+    S.sat = sat
+    S.sab = sab
+end
+
+local function list_rows()
+    if S.portrait == 1 then
+        local rows = S.p_rows
+        if rows == nil or rows < 1 then rows = 6 end
+        return rows
+    end
+    return LIST_ROWS
+end
+
 --- Keep the scroll offset so the selection stays inside the visible window.
 local function clamp_scroll(n)
     if S.sel < S.top then
         S.top = S.sel
     end
-    if S.sel > S.top + LIST_ROWS - 1 then
-        S.top = S.sel - (LIST_ROWS - 1)
+    if S.sel > S.top + list_rows() - 1 then
+        S.top = S.sel - (list_rows() - 1)
     end
-    if S.top > n - LIST_ROWS then
-        S.top = n - LIST_ROWS
+    if S.top > n - list_rows() then
+        S.top = n - list_rows()
     end
     if S.top < 0 then
         S.top = 0
@@ -413,29 +447,155 @@ local function draw_chips()
     end
 end
 
+
+--- Portrait phone layout geometry, recomputed every frame from the logical size.
+local function portrait_geom()
+    local vw = S.vw
+    local vh = S.vh
+    local top = S.sat
+    local bot = vh - S.sab
+    local g = {}
+    g.pad = 20
+    g.title_y = top + 16
+    g.chip_y = top + 62
+    g.cover_y = g.chip_y + 44
+    g.cover_h = math.min(210, vw * 0.42)
+    g.cover_x = g.pad
+    g.cover_w = vw - g.pad * 2
+    g.name_y = g.cover_y + g.cover_h + 14
+    g.blurb_y = g.name_y + 40
+    g.btn_y = g.blurb_y + 52
+    g.btn_h = 52
+    g.btn_w = 200
+    g.btn_x = (vw - g.btn_w) * 0.5
+    g.list_top = g.btn_y + g.btn_h + 18
+    g.row_h = 46
+    g.list_x = 12
+    g.list_w = vw - 24
+    g.footer_h = 36
+    local avail = bot - g.footer_h - g.list_top
+    g.rows = math.floor(avail / g.row_h)
+    if g.rows < 3 then g.rows = 3 end
+    S.p_rows = g.rows
+    S.g_chip_y = g.chip_y
+    S.g_btn_x = g.btn_x
+    S.g_btn_y = g.btn_y
+    S.g_btn_w = g.btn_w
+    S.g_btn_h = g.btn_h
+    S.g_list_top = g.list_top
+    S.g_row_h = g.row_h
+    S.g_list_x = g.list_x
+    S.g_list_w = g.list_w
+    return g
+end
+
+local function draw_portrait(v, n)
+    local g = portrait_geom()
+    local vw = S.vw
+    local vh = S.vh
+    draw_quad(0, 0, vw, vh, 0.969, 0.969, 0.973, 1.0)
+    draw_quad(0, 0, vw, g.chip_y - 10, 1.0, 1.0, 1.0, 1.0)
+    label("FAKE2D DEMO LAUNCHER", g.pad, g.title_y, 0.78, 0.094, 0.094, 0.106, 1.0)
+    local count = tostring(n) .. " OF " .. tostring(S.total) .. " DEMOS"
+    label(count, g.pad, g.title_y + 28, 0.40, 0.443, 0.443, 0.478, 1.0)
+
+    for i = 1, #CATS do
+        local x, w = chip_box(i)
+        local on = (i - 1) == S.cat
+        if on then
+            draw_quad(x, g.chip_y, w, 30.0, 0.094, 0.094, 0.106, 1.0)
+            label(CATS[i].label, x + 10.0, g.chip_y + 7.0, 0.48, 1.0, 1.0, 1.0, 1.0)
+        else
+            draw_quad(x, g.chip_y, w, 30.0, 0.957, 0.957, 0.961, 1.0)
+            frame(x, g.chip_y, w, 30.0, 0.831, 0.831, 0.847)
+            label(CATS[i].label, x + 10.0, g.chip_y + 7.0, 0.48, 0.322, 0.322, 0.357, 1.0)
+        end
+    end
+
+    local flag = demo_flag(v[S.sel + 1])
+    local info = info_of(flag)
+    local title = string.upper(flag)
+    local blurb = "Engine showcase."
+    local cover = ""
+    if info ~= nil then
+        title = info.title
+        blurb = info.blurb
+        cover = info.cover
+    end
+    card(sprite_load(cover), g.cover_x, g.cover_y, g.cover_w, g.cover_h, 0.957, 0.957, 0.961)
+    label(title, g.pad, g.name_y, 0.86, 0.094, 0.094, 0.106, 1.0)
+    label(blurb, g.pad, g.blurb_y, 0.42, 0.322, 0.322, 0.357, 1.0)
+
+    draw_quad(g.btn_x, g.btn_y, g.btn_w, g.btn_h, 0.094, 0.094, 0.106, 1.0)
+    local lw = text_width("LAUNCH", 0.62)
+    label("LAUNCH", g.btn_x + (g.btn_w - lw) * 0.5, g.btn_y + 15.0, 0.62, 1.0, 1.0, 1.0, 1.0)
+
+    for row = 0, g.rows - 1 do
+        local pos = S.top + row
+        if pos < n then
+            local i = v[pos + 1]
+            local y = g.list_top + row * g.row_h
+            local info2 = info_of(demo_flag(i))
+            local name = string.upper(demo_flag(i))
+            local kind = demo_category(i)
+            if info2 ~= nil then
+                name = info2.title
+                if info2.cat == CATS_GAME then kind = "game" else kind = "engine" end
+            end
+            local on = pos == S.sel
+            if on then
+                draw_quad(g.list_x, y, g.list_w, g.row_h - 4.0, 0.933, 0.941, 0.953, 1.0)
+                draw_quad(g.list_x, y, 4.0, g.row_h - 4.0, 0.094, 0.094, 0.106, 1.0)
+            end
+            local r, gg, b = 0.322, 0.322, 0.357
+            if on then r, gg, b = 0.094, 0.094, 0.106 end
+            label(name, g.list_x + 16.0, y + 12.0, 0.52, r, gg, b, 1.0)
+            local ar, ag, ab = 0.278, 0.333, 0.412
+            if kind == "game" then ar, ag, ab = 0.851, 0.467, 0.024 end
+            draw_quad(g.list_x + g.list_w - 22.0, y + 16.0, 10.0, 10.0, ar, ag, ab, 1.0)
+        end
+    end
+
+    local fy = vh - S.sab - g.footer_h
+    draw_quad(0, fy, vw, g.footer_h + S.sab, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, fy, vw, 1.0, 0.886, 0.894, 0.910, 1.0)
+    label("TAP a demo to select    LAUNCH to start    swipe to scroll",
+          g.pad, fy + 10.0, 0.38, 0.443, 0.443, 0.478, 1.0)
+end
+
 local function draw(v, n)
-    draw_quad(0, 0, W, H, 0.969, 0.969, 0.973, 1.0)
-    draw_quad(0, 0, W, 56.0, 1.0, 1.0, 1.0, 1.0)
-    draw_quad(0, 55.0, W, 1.0, 0.886, 0.894, 0.910, 1.0)
+    if S.portrait == 1 then
+        draw_portrait(v, n)
+        return
+    end
+    draw_quad(0, 0, S.vw, S.vh, 0.969, 0.969, 0.973, 1.0)
+    draw_quad(0, 0, S.vw, 56.0, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, 55.0, S.vw, 1.0, 0.886, 0.894, 0.910, 1.0)
     label("FAKE2D DEMO LAUNCHER", 24.0, 16.0, 0.86, 0.094, 0.094, 0.106, 1.0)
 
     local count = tostring(n) .. " OF " .. tostring(S.total) .. " DEMOS"
     local cw = text_width(count, 0.44)
-    label(count, W - cw - 24.0, 22.0, 0.44, 0.443, 0.443, 0.478, 1.0)
+    label(count, S.vw - cw - 24.0, 22.0, 0.44, 0.443, 0.443, 0.478, 1.0)
 
     draw_chips()
     draw_list(v, n)
     draw_detail(v)
 
-    draw_quad(0, H - 30.0, W, 30.0, 1.0, 1.0, 1.0, 1.0)
-    draw_quad(0, H - 30.0, W, 1.0, 0.886, 0.894, 0.910, 1.0)
+    draw_quad(0, S.vh - 30.0, S.vw, 30.0, 1.0, 1.0, 1.0, 1.0)
+    draw_quad(0, S.vh - 30.0, S.vw, 1.0, 0.886, 0.894, 0.910, 1.0)
     label("UP/DOWN select    ENTER launch    TAB category    ESC quit",
-          24.0, H - 22.0, 0.42, 0.443, 0.443, 0.478, 1.0)
+          24.0, S.vh - 22.0, 0.42, 0.443, 0.443, 0.478, 1.0)
 end
 
 --- Which category chip is under the cursor, -1 for none.
 local function chip_under()
-    if S.my < 70.0 or S.my > 96.0 then
+    local y0 = 70.0
+    local y1 = 96.0
+    if S.portrait == 1 then
+        y0 = S.g_chip_y or 62.0
+        y1 = y0 + 30.0
+    end
+    if S.my < y0 or S.my > y1 then
         return -1
     end
     for i = 1, #CATS do
@@ -449,6 +609,18 @@ end
 
 --- Catalogue index under the cursor in the list column, or -1.
 local function row_under(n)
+    if S.portrait == 1 then
+        local lx = S.g_list_x or 12
+        local lw = S.g_list_w or (S.vw - 24)
+        local lt = S.g_list_top or 400
+        local rh = S.g_row_h or 46
+        local rows = list_rows()
+        if S.mx < lx or S.mx > lx + lw then return -1 end
+        if S.my < lt or S.my > lt + rows * rh then return -1 end
+        local row = math.floor((S.my - lt) / rh)
+        if S.top + row < n then return S.top + row end
+        return -1
+    end
     if S.mx < LIST_X or S.mx > LIST_X + LIST_W then
         return -1
     end
@@ -466,6 +638,10 @@ local function row_under(n)
 end
 
 function update(dt)
+    sync_view()
+    if S.portrait == 1 then
+        portrait_geom()
+    end
     if S.total == nil then
         S.total = demo_count()
         S.sel = 0
@@ -544,10 +720,10 @@ function update(dt)
         S.sel = step(S.sel, 1, n)
     end
     if input_key_pressed("pageup") then
-        S.sel = step(S.sel, -LIST_ROWS, n)
+        S.sel = step(S.sel, -list_rows(), n)
     end
     if input_key_pressed("pagedown") then
-        S.sel = step(S.sel, LIST_ROWS, n)
+        S.sel = step(S.sel, list_rows(), n)
     end
     if input_key_pressed("home") then
         S.sel = 0
@@ -576,13 +752,24 @@ function update(dt)
         or touch_commit or (TEST_CLICK >= 0 and S.frame == TEST_CLICK)
     if clicked then
         local chip = chip_under()
+        local on_launch = false
+        if S.portrait == 1 and S.g_btn_x ~= nil then
+            on_launch = S.mx >= S.g_btn_x and S.mx <= S.g_btn_x + S.g_btn_w
+                and S.my >= S.g_btn_y and S.my <= S.g_btn_y + S.g_btn_h
+        end
         if chip >= 0 then
             S.cat = chip
             log_info("launcher: filter " .. CATS[chip + 1].id)
             refilter()
-        elseif row >= 0 then
-            S.sel = row
+        elseif on_launch then
             commit = true
+        elseif row >= 0 then
+            if S.portrait == 1 and S.sel ~= row then
+                S.sel = row
+            else
+                S.sel = row
+                commit = true
+            end
         end
     end
 

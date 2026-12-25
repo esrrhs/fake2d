@@ -1147,8 +1147,11 @@ self.onmessage = async (ev) => {
 
     function updateTouchPadVisibility(flag) {
       if (!touchPadEl) return;
-      const inLauncher = (flag === 'launcher' || flag === '');
-      const show = isTouchCapable && (gamepadUserOverride !== null ? gamepadUserOverride : !inLauncher);
+      const keyboardDemos = {
+        mario: 1, contra: 1, platformer: 1, shmup: 1, 'beat-em-up': 1, limbo: 1
+      };
+      const wantsPad = !!keyboardDemos[flag];
+      const show = isTouchCapable && (gamepadUserOverride !== null ? gamepadUserOverride : wantsPad);
       touchPadEl.classList.toggle('visible', show);
       if (gamepadBtn) {
         gamepadBtn.classList.toggle('active', show);
