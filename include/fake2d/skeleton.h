@@ -114,7 +114,8 @@ public:
         TranslateY,
         ScaleX,
         ScaleY,
-        SlotAlpha
+        SlotAlpha,
+        SlotAttachment
     };
     enum class Stat : std::uint8_t {
         Assets = 1,
@@ -505,6 +506,12 @@ public:
     /// slot's own colour. Safe to call from inside a bound render target.
     void Draw(Renderer &renderer, int id, const Vec2 &position, float scale,
               float facing, const Color &tint);
+    /// Draw one instance with full root TRS: world position, root rotation
+    /// (degrees), and independent X/Y root scale (negative X flips horizontally;
+    /// non-uniform scale supports physics-driven squash and stretch).
+    void DrawTransformed(Renderer &renderer, int id, const Vec2 &position,
+                         float rotation_deg, float scale_x, float scale_y,
+                         const Color &tint);
     /// Draw the bone hierarchy over it — the x-ray view that makes a rig
     /// legible, and what the demo's overlay toggle shows.
     void DrawBones(Renderer &renderer, int id, const Vec2 &position, float scale,

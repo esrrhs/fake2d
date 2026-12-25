@@ -1,10 +1,10 @@
 [
   {
-    "name": "birds",
+    "name": "slingshot",
     "args": [
       "--headless",
       "--fixed-sim-dt",
-      "--angry-birds-demo",
+      "--slingshot-demo",
       "--frames",
       "240"
     ],
@@ -14,7 +14,7 @@
     "contains": [],
     "forbidden_literals": [],
     "expected_exit": "zero",
-    "publish_log": "birds.log"
+    "publish_log": "slingshot.log"
   },
   {
     "name": "limbo",

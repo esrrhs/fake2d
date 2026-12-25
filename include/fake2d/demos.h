@@ -21,7 +21,7 @@ struct DemoInfo {
 inline constexpr DemoInfo kDemos[] = {
     // --- playable demos --------------------------------------------------
     {"breakout", "scripts/game.lua", "game"},
-    {"angry-birds", "scripts/angry_birds_demo.lua", "game"},
+    {"slingshot", "scripts/slingshot_demo.lua", "game"},
     {"limbo", "scripts/limbo_demo.lua", "game"},
     {"platformer", "scripts/platformer_demo.lua", "game"},
     {"mario", "scripts/mario.lua", "game"},

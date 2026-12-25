@@ -1,0 +1,553 @@
+{
+  "skeleton": {
+    "texture": "slingshot_slime.png",
+    "author": "fake2d",
+    "height": 48
+  },
+  "regions": [
+    {
+      "name": "body_green",
+      "x": 0,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "body_gold",
+      "x": 128,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "helmet_iron",
+      "x": 256,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "shadow_base",
+      "x": 384,
+      "y": 0,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "face_happy",
+      "x": 0,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "face_blink",
+      "x": 128,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "face_panic",
+      "x": 256,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    },
+    {
+      "name": "face_hurt",
+      "x": 384,
+      "y": 128,
+      "w": 128,
+      "h": 128
+    }
+  ],
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "body",
+      "parent": "root",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "name": "face",
+      "parent": "body",
+      "x": 0,
+      "y": -18
+    },
+    {
+      "name": "helmet",
+      "parent": "body",
+      "x": 0,
+      "y": -28
+    }
+  ],
+  "attachments": [
+    {
+      "name": "shadow_base",
+      "region": "shadow_base",
+      "w": 42,
+      "h": 24,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "body_green",
+      "region": "body_green",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": -19
+    },
+    {
+      "name": "body_gold",
+      "region": "body_gold",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": -19
+    },
+    {
+      "name": "face_happy",
+      "region": "face_happy",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "face_blink",
+      "region": "face_blink",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "face_panic",
+      "region": "face_panic",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "face_hurt",
+      "region": "face_hurt",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": 0
+    },
+    {
+      "name": "helmet_iron",
+      "region": "helmet_iron",
+      "w": 44,
+      "h": 44,
+      "ox": 0,
+      "oy": 0
+    }
+  ],
+  "slots": [
+    {
+      "name": "shadow_slot",
+      "bone": "root",
+      "attachment": "shadow_base"
+    },
+    {
+      "name": "body_slot",
+      "bone": "body",
+      "attachment": "body_green",
+      "attachments": [
+        {
+          "name": "body_green"
+        },
+        {
+          "name": "body_gold"
+        }
+      ]
+    },
+    {
+      "name": "face_slot",
+      "bone": "face",
+      "attachment": "face_happy",
+      "attachments": [
+        {
+          "name": "face_happy"
+        },
+        {
+          "name": "face_blink"
+        },
+        {
+          "name": "face_panic"
+        },
+        {
+          "name": "face_hurt"
+        }
+      ]
+    },
+    {
+      "name": "helmet_slot",
+      "bone": "helmet",
+      "attachment": "helmet_iron",
+      "attachments": [
+        {
+          "name": "helmet_iron"
+        }
+      ]
+    }
+  ],
+  "skins": {
+    "green": {
+      "body_slot": "body_green"
+    },
+    "captain": {
+      "body_slot": "body_gold"
+    }
+  },
+  "animations": {
+    "idle": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.0,
+              "y": 1.0,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 0.55,
+              "x": 1.08,
+              "y": 0.92,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 1.1,
+              "x": 0.95,
+              "y": 1.06,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 1.65,
+              "x": 1.05,
+              "y": 0.95,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 2.2,
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "translate": [
+            {
+              "time": 0.0,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "time": 0.92,
+              "x": 0.0,
+              "y": 0.0,
+              "curve": [
+                0.22,
+                0.85,
+                0.36,
+                1.0
+              ]
+            },
+            {
+              "time": 1.12,
+              "x": 0.0,
+              "y": -5.5,
+              "curve": [
+                0.64,
+                0.0,
+                0.78,
+                0.15
+              ]
+            },
+            {
+              "time": 1.32,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "time": 2.2,
+              "x": 0.0,
+              "y": 0.0
+            }
+          ]
+        },
+        "helmet": {
+          "rotate": [
+            {
+              "time": 0.0,
+              "angle": 0.0,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 0.65,
+              "angle": -4.0,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 1.25,
+              "angle": 5.0,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 2.2,
+              "angle": 0.0
+            }
+          ],
+          "translate": [
+            {
+              "time": 0.0,
+              "x": 0.0,
+              "y": -28.0
+            },
+            {
+              "time": 1.18,
+              "x": 0.0,
+              "y": -31.5
+            },
+            {
+              "time": 1.42,
+              "x": 0.0,
+              "y": -27.0
+            },
+            {
+              "time": 2.2,
+              "x": 0.0,
+              "y": -28.0
+            }
+          ]
+        }
+      },
+      "slots": {
+        "face_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "face_happy"
+            },
+            {
+              "time": 1.55,
+              "name": "face_blink"
+            },
+            {
+              "time": 1.72,
+              "name": "face_happy"
+            }
+          ]
+        }
+      }
+    },
+    "panic": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "translate": [
+            {
+              "time": 0.0,
+              "x": -2.5,
+              "y": 0.0
+            },
+            {
+              "time": 0.09,
+              "x": 2.5,
+              "y": -2.0
+            },
+            {
+              "time": 0.18,
+              "x": -2.5,
+              "y": 0.0
+            },
+            {
+              "time": 0.27,
+              "x": 2.5,
+              "y": -2.0
+            },
+            {
+              "time": 0.36,
+              "x": -2.5,
+              "y": 0.0
+            }
+          ],
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 0.93,
+              "y": 1.09
+            },
+            {
+              "time": 0.18,
+              "x": 1.1,
+              "y": 0.9
+            },
+            {
+              "time": 0.36,
+              "x": 0.93,
+              "y": 1.09
+            }
+          ]
+        },
+        "helmet": {
+          "rotate": [
+            {
+              "time": 0.0,
+              "angle": -11.0
+            },
+            {
+              "time": 0.18,
+              "angle": 11.0
+            },
+            {
+              "time": 0.36,
+              "angle": -11.0
+            }
+          ],
+          "translate": [
+            {
+              "time": 0.0,
+              "x": 0.0,
+              "y": -32.0
+            },
+            {
+              "time": 0.18,
+              "x": 0.0,
+              "y": -27.0
+            },
+            {
+              "time": 0.36,
+              "x": 0.0,
+              "y": -32.0
+            }
+          ]
+        }
+      },
+      "slots": {
+        "face_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "face_panic"
+            }
+          ]
+        }
+      }
+    },
+    "hurt": {
+      "loop": true,
+      "bones": {
+        "body": {
+          "scale": [
+            {
+              "time": 0.0,
+              "x": 1.24,
+              "y": 0.78,
+              "curve": [
+                0.22,
+                0.85,
+                0.36,
+                1.0
+              ]
+            },
+            {
+              "time": 0.22,
+              "x": 0.92,
+              "y": 1.1,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 0.45,
+              "x": 1.04,
+              "y": 0.96,
+              "curve": [
+                0.42,
+                0.0,
+                0.58,
+                1.0
+              ]
+            },
+            {
+              "time": 0.65,
+              "x": 1.0,
+              "y": 1.0
+            }
+          ],
+          "rotate": [
+            {
+              "time": 0.0,
+              "angle": -9.0
+            },
+            {
+              "time": 0.3,
+              "angle": 8.0
+            },
+            {
+              "time": 0.65,
+              "angle": -9.0
+            }
+          ]
+        }
+      },
+      "slots": {
+        "face_slot": {
+          "attachment": [
+            {
+              "time": 0.0,
+              "name": "face_hurt"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

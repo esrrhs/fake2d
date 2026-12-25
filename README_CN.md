@@ -101,7 +101,7 @@ Fake2D 仓库自带 37 个可直接运行的高质量 Demo，并提供一个引�
 | `--launcher` | **Demo 启动器（默认入口）** | 37 个 Demo 的封面图选择界面：分类过滤、鼠标与键盘操作、并显示每项对应的命令行；选中后以子进程启动该 Demo，关掉游戏就回到这里继续挑 |
 | `--breakout-demo` | **经典打砖块 (Breakout)** | 物理反弹、砖块碰撞消除、粒子碎屑飞溅、HUD 文本与音效合成 |
 | `--mario-demo` | **超级马里奥兄弟 1-1** | 完整复刻 SMB 1-1；大/小双形态、板栗仔巡逻与踩扁、顶砖块碎裂粒子、问号箱、旗杆结算流程、Attract 自动巡航 |
-| `--angry-birds-demo` | **愤怒的小鸟沙盒** | 弹弓冲量发射、休眠塔堆、接触事件爆猪与计分、相机跟随与合成音效 |
+| `--slingshot-demo` | **弹弓攻城** | 原创奇幻弹弓攻城：石弹/分裂弹/炸弹、三关木石玻璃堡垒、史莱姆靶标、多端相机与触控适配 |
 | `--limbo-demo` | **LIMBO 多关节沙盒** | 6 段铰链布娃娃、9 节绳索与铰链吊桥、浮力水体、死亡断肢后仍互相牵引 |
 | `--platformer-demo` | **平台跳跃与手柄控制器** | 瓦片跳跃控制：土狼时间（Coyote Time）、跳跃预输入缓冲、单向板平台穿越、金币收集、平滑跟随相机 |
 | `--beat-em-up-demo` | **2.5D 清版动作（Dino Brawl）** | CC0 像素角色（Chasersgaming 的 Renegade/Soldier）与 CC0 夜景城市视差背景（FisherG），最近邻采样与调色板换色；地面平面 x/纵深/高度移动与 y 排序角色；三段连击、踢击、旋转、命中停顿、无敌帧、击倒/起身、锁镜头刷怪波次、敌人 AI 与 Boss，无头模式自带吸引式 AI |
@@ -211,7 +211,7 @@ target_link_libraries(my_game PRIVATE fake2d::fake2d)   # GLFW/OpenGL/FakeLua �
 ./build/bin/fake2d_hello --mario-demo
 
 # 愤怒的小鸟沙盒（拖拽发射，相机跟随 + 音效，R 重开）
-./build/bin/fake2d_hello --angry-birds-demo
+./build/bin/fake2d_hello --slingshot-demo
 
 # LIMBO 多关节沙盒（A/D 移动、SPACE 跳、E 抓绳、K 断肢、R 重置）
 ./build/bin/fake2d_hello --limbo-demo
@@ -471,7 +471,7 @@ fake2d/
 ├── examples/hello/scripts/  # hello 示例 Lua 源码（构建时拷到运行时 scripts/）
 │   ├── game.lua             # 经典打砖块游戏
 │   ├── mario.lua            # 超级马里奥兄弟 1-1 关卡
-│   ├── angry_birds_demo.lua # 弹弓刚体沙盒
+│   ├── slingshot_demo.lua # 原创弹弓攻城物理演示
 │   ├── limbo_demo.lua       # 布娃娃 / 绳索 / 吊桥 / 浮力沙盒
 │   ├── platformer_demo.lua  # 平台跳跃关卡
 │   ├── slope_demo.lua       # 斜坡地面测试

@@ -101,7 +101,7 @@ Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for p
 | `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 37 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
 | `--breakout-demo` | **Breakout** | Ball physics reflections, brick destruction, particle debris, HUD text, and procedural audio chirps |
 | `--mario-demo` | **Super Mario Bros 1-1** | Faithful SMB 1-1 recreation; small/big Mario forms, Goomba patrols & squashing, ? blocks, brick shatter particles, flag pole sequence, attract AI |
-| `--angry-birds-demo` | **Angry Birds Sandbox** | Slingshot impulse launch, stacked towers that sleep and wake, contact-driven pig pops, camera follow, synthesized SFX |
+| `--slingshot-demo` | **Slingshot Siege** | Original slingshot siege: stone/split/bomb orbs, multi-material fortresses, slime targets, responsive mobile camera & touch controls |
 | `--limbo-demo` | **LIMBO Jointed Sandbox** | 6-part revolute ragdoll, 9-node rope chain and revolute bridge, buoyancy water, and sever-on-death pieces that stay tethered |
 | `--platformer-demo` | **Platformer Controller** | Kinematic tile platforming; coyote time, jump buffering, one-way ledges, coin pickups, smooth follow camera |
 | `--beat-em-up-demo` | **2.5D Brawler (Dino Brawl)** | CC0 pixel-art fighters (Chasersgaming Renegade/Soldier) and a CC0 night-city parallax backdrop (FisherG), nearest-filtered and palette-swapped; ground-plane x/depth/height movement with y-sorted actors; 3-hit combos, kicks, spins, hit-stop, i-frames, knockdown/getup, wave spawning with a locked camera, enemy AI and a boss, plus an attract AI for headless runs |
@@ -233,8 +233,8 @@ that round trip about a second instead of five; `--jit` compiles natively anyway
 # Super Mario Bros 1-1 (A/D to move, Shift to run, Space to jump, Gamepad supported)
 ./build/bin/fake2d_hello --mario-demo
 
-# Angry Birds sandbox (drag, release; camera follows the shot, SFX; R restarts)
-./build/bin/fake2d_hello --angry-birds-demo
+# Slingshot Siege (drag, release; tap/SPACE for orb ability; R restarts)
+./build/bin/fake2d_hello --slingshot-demo
 
 # LIMBO-style jointed sandbox (A/D, SPACE, E rope, K sever, R reset)
 ./build/bin/fake2d_hello --limbo-demo
@@ -497,7 +497,7 @@ fake2d/
 ├── examples/hello/scripts/  # Hello demo Lua sources (copied to runtime scripts/)
 │   ├── game.lua             # Classic Breakout game
 │   ├── mario.lua            # Super Mario Bros 1-1 level
-│   ├── angry_birds_demo.lua # Slingshot rigid-body sandbox
+│   ├── slingshot_demo.lua # Original slingshot siege physics demo
 │   ├── limbo_demo.lua       # Ragdoll, rope, bridge & buoyancy sandbox
 │   ├── platformer_demo.lua  # Kinematic platformer demo
 │   ├── slope_demo.lua       # Terrain slope traversal
