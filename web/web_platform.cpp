@@ -39,6 +39,26 @@ namespace {
 std::string g_requested_demo;
 bool g_storage_ready = false;
 Engine *g_session_engine = nullptr;
+bool g_is_touch_device = false;
+float g_safe_top_css = 0.0f;
+float g_safe_right_css = 0.0f;
+float g_safe_bottom_css = 0.0f;
+float g_safe_left_css = 0.0f;
+float g_safe_css_w = 0.0f;
+float g_safe_css_h = 0.0f;
+
+void ApplyCachedMobileState(Engine *engine) {
+    if (!engine) return;
+    if (g_is_touch_device) {
+        engine->GetInput().SetTouchDevice(true);
+    }
+    if (g_safe_css_w > 0.0f && g_safe_css_h > 0.0f) {
+        const SafeAreaInsets insets = engine->GetViewportLayout().CssSafeAreaToLogical(
+            g_safe_top_css, g_safe_right_css, g_safe_bottom_css, g_safe_left_css,
+            g_safe_css_w, g_safe_css_h);
+        engine->SetSafeAreaInsets(insets);
+    }
+}
 int g_session_max_frames = 0;
 int g_session_result = 0;
 
@@ -78,6 +98,40 @@ static bool ScriptCompilePending() {
 
 EMSCRIPTEN_KEEPALIVE void fake2d_web_sync_fs() {
     fake2d::web::SyncPersistentFiles();
+}
+
+EMSCRIPTEN_KEEPALIVE void fake2d_web_touch_event(int id, float norm_x, float norm_y, int phase) {
+    fake2d::web::g_is_touch_device = true;
+    if (fake2d::web::g_session_engine != nullptr && phase >= 0 && phase <= 4) {
+        fake2d::web::g_session_engine->GetInput().PushTouchEventNormalized(
+            static_cast<std::int64_t>(id), norm_x, norm_y,
+            static_cast<fake2d::TouchPhase>(phase));
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void fake2d_web_set_safe_area(float top_css, float right_css,
+                                                   float bottom_css, float left_css,
+                                                   float css_w, float css_h) {
+    fake2d::web::g_safe_top_css = top_css;
+    fake2d::web::g_safe_right_css = right_css;
+    fake2d::web::g_safe_bottom_css = bottom_css;
+    fake2d::web::g_safe_left_css = left_css;
+    fake2d::web::g_safe_css_w = css_w;
+    fake2d::web::g_safe_css_h = css_h;
+    fake2d::web::ApplyCachedMobileState(fake2d::web::g_session_engine);
+}
+
+EMSCRIPTEN_KEEPALIVE void fake2d_web_virtual_key(const char *key, int down) {
+    if (fake2d::web::g_session_engine != nullptr && key != nullptr) {
+        fake2d::web::g_session_engine->GetInput().SetVirtualKey(key, down != 0);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void fake2d_web_set_touch_device(int is_touch) {
+    fake2d::web::g_is_touch_device = (is_touch != 0);
+    if (fake2d::web::g_session_engine != nullptr) {
+        fake2d::web::g_session_engine->GetInput().SetTouchDevice(fake2d::web::g_is_touch_device);
+    }
 }
 
 }  // extern "C"
@@ -146,6 +200,7 @@ bool StartSession(Host *host, const std::string &flag) {
     host->flag = flag;
     host->active = true;
     g_session_engine = host->hooks.engine;
+    ApplyCachedMobileState(g_session_engine);
     NotifyPage(flag.empty() ? "launcher" : flag.c_str());
     std::fprintf(stderr, "fake2d web: session started: %s\n", flag.empty() ? "launcher" : flag.c_str());
     return true;

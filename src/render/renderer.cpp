@@ -34,6 +34,15 @@ Renderer::~Renderer() {
 bool Renderer::Init(int logical_width, int logical_height) {
     width_ = logical_width;
     height_ = logical_height;
+    window_width_ = logical_width;
+    window_height_ = logical_height;
+    raw_content_scale_ = 1.0f;
+    if (design_width_ <= 0.0f) {
+        design_width_ = static_cast<float>(logical_width);
+    }
+    if (design_height_ <= 0.0f) {
+        design_height_ = static_cast<float>(logical_height);
+    }
 
     // Resolve GL 1.2+ entry points (Windows only; no-op elsewhere). The GLFW
     // window/context is already current when Renderer::Init runs.
@@ -65,18 +74,48 @@ bool Renderer::Init(int logical_width, int logical_height) {
     lights_.Init(this);
 
     ready_ = true;
+    ApplyViewportLayout();
     return true;
+}
+
+void Renderer::ApplyViewportLayout() {
+    viewport_layout_ = ComputeViewportLayout(
+        viewport_scale_mode_,
+        design_width_ > 0.0f ? design_width_ : static_cast<float>(window_width_),
+        design_height_ > 0.0f ? design_height_ : static_cast<float>(window_height_),
+        width_, height_,
+        static_cast<float>(window_width_ > 0 ? window_width_ : width_),
+        static_cast<float>(window_height_ > 0 ? window_height_ : height_),
+        raw_content_scale_);
+    camera_.SetViewport(viewport_layout_.logical_width, viewport_layout_.logical_height);
+    camera_.SetContentScale(viewport_layout_.pixel_scale);
+    if (ready_ && active_target_ == 0) {
+        glViewport(viewport_layout_.viewport_x, viewport_layout_.GlViewportY(),
+                   viewport_layout_.viewport_w, viewport_layout_.viewport_h);
+    }
+}
+
+void Renderer::SetViewportScaleMode(ViewportScaleMode mode) {
+    viewport_scale_mode_ = mode;
+    ApplyViewportLayout();
+}
+
+void Renderer::SetDesignResolution(float width, float height) {
+    if (width > 0.0f && height > 0.0f) {
+        design_width_ = width;
+        design_height_ = height;
+        ApplyViewportLayout();
+    }
 }
 
 void Renderer::Resize(int fb_width, int fb_height, int logical_width, int logical_height,
                       float content_scale) {
     width_ = fb_width;
     height_ = fb_height;
-    camera_.SetViewport(static_cast<float>(logical_width), static_cast<float>(logical_height));
-    camera_.SetContentScale(content_scale);
-    if (ready_) {
-        glViewport(0, 0, fb_width, fb_height);
-    }
+    window_width_ = logical_width;
+    window_height_ = logical_height;
+    raw_content_scale_ = content_scale;
+    ApplyViewportLayout();
 }
 
 void Renderer::BeginFrame(float r, float g, float b, float a) {
@@ -86,13 +125,32 @@ void Renderer::BeginFrame(float r, float g, float b, float a) {
         EndRenderTarget();
     }
 
-    glClearColor(r, g, b, a);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (viewport_layout_.HasLetterbox()) {
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, width_, height_);
+        glClearColor(letterbox_color_.r, letterbox_color_.g, letterbox_color_.b,
+                     letterbox_color_.a);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        const int gl_y = viewport_layout_.GlViewportY();
+        glViewport(viewport_layout_.viewport_x, gl_y, viewport_layout_.viewport_w,
+                   viewport_layout_.viewport_h);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(viewport_layout_.viewport_x, gl_y, viewport_layout_.viewport_w,
+                  viewport_layout_.viewport_h);
+        glClearColor(r, g, b, a);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    } else {
+        glViewport(0, 0, width_, height_);
+        glClearColor(r, g, b, a);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
 
     active_shader_ = nullptr;
     batch_.ResetStats();
     batch_.ClearClipRect();
-    StampAutoUniforms(width_, height_);
+    StampAutoUniforms(viewport_layout_.viewport_w, viewport_layout_.viewport_h);
     batch_.Begin(ActiveViewProjection());
 }
 
@@ -168,11 +226,12 @@ void Renderer::EndRenderTarget() {
     batch_.ClearClipRect();
 
     RenderTarget::Unbind(window_fbo_);
-    glViewport(0, 0, width_, height_);
+    glViewport(viewport_layout_.viewport_x, viewport_layout_.GlViewportY(),
+               viewport_layout_.viewport_w, viewport_layout_.viewport_h);
     // Same ordering rule as Begin: leave the target first, then Begin, so the
     // batch restarts with the window's view-projection.
     active_target_ = 0;
-    StampAutoUniforms(width_, height_);
+    StampAutoUniforms(viewport_layout_.viewport_w, viewport_layout_.viewport_h);
     batch_.Begin(ActiveViewProjection(), active_shader_);
 }
 
@@ -633,12 +692,14 @@ void Renderer::SetClipRect(const Rect &points_rect, float radius_points, const R
         return;
     }
     const RenderTarget *target = active_target_ ? targets_.Get(active_target_) : nullptr;
-    const float cs = target ? 1.0f : camera_.ContentScale();
-    const float surface_height = target ? static_cast<float>(target->Height())
-                                        : static_cast<float>(height_);
     auto to_phys = [&](const Rect &pr) -> Rect {
-        return {pr.x * cs, surface_height - (pr.y + pr.height) * cs, pr.width * cs, pr.height * cs};
+        if (target) {
+            const float sh = static_cast<float>(target->Height());
+            return {pr.x, sh - (pr.y + pr.height), pr.width, pr.height};
+        }
+        return viewport_layout_.LogicalRectToPhysicalGl(pr);
     };
+    const float cs = target ? 1.0f : viewport_layout_.pixel_scale;
     const Rect phys = to_phys(points_rect);
     const Rect rrect_phys = rrect_points ? to_phys(*rrect_points) : phys;
     const float rad_px = radius_points > 0.0f ? radius_points * cs : 0.0f;

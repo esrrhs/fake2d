@@ -8,6 +8,7 @@
 #include "fake2d/shader.h"
 #include "fake2d/sprite_batch.h"
 #include "fake2d/texture.h"
+#include "fake2d/viewport.h"
 
 #include <array>
 #include <cstdint>
@@ -64,6 +65,14 @@ public:
     /// and HiDPI content scale (1.0 on standard displays).
     void Resize(int fb_width, int fb_height, int logical_width, int logical_height,
                 float content_scale = 1.0f);
+
+    /// Responsive viewport scaling configuration (see viewport.h).
+    void SetViewportScaleMode(ViewportScaleMode mode);
+    [[nodiscard]] ViewportScaleMode GetViewportScaleMode() const { return viewport_scale_mode_; }
+    void SetDesignResolution(float width, float height);
+    void SetLetterboxColor(const Color &color) { letterbox_color_ = color; }
+    [[nodiscard]] const Color &LetterboxColor() const { return letterbox_color_; }
+    [[nodiscard]] const ViewportLayout &GetViewportLayout() const { return viewport_layout_; }
 
     /// Begin frame with clear color.
     void BeginFrame(float r, float g, float b, float a = 1.0f);
@@ -323,9 +332,18 @@ private:
 
     /// Physical pixels per logical unit on the surface being drawn into.
     [[nodiscard]] float TextDeviceScale() const;
+    void ApplyViewportLayout();
 
     int width_ = 0;
     int height_ = 0;
+    int window_width_ = 0;
+    int window_height_ = 0;
+    float raw_content_scale_ = 1.0f;
+    ViewportScaleMode viewport_scale_mode_ = ViewportScaleMode::Disabled;
+    float design_width_ = 0.0f;
+    float design_height_ = 0.0f;
+    ViewportLayout viewport_layout_{};
+    Color letterbox_color_{0.043f, 0.055f, 0.078f, 1.0f};
     float time_ = 0.0f;
     bool ready_ = false;
 

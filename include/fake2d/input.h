@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fake2d/math.h"
+#include "fake2d/viewport.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,27 @@ struct InputFrameSnapshot;
 
 /// Per-frame input snapshot polled from the platform window.
 /// Game code reads it; the Engine refreshes it once per frame after event polling.
+/// Lifecycle phase of an active touch contact.
+enum class TouchPhase : std::uint8_t {
+    Began = 0,
+    Moved = 1,
+    Stationary = 2,
+    Ended = 3,
+    Cancelled = 4,
+};
+
+[[nodiscard]] std::string_view TouchPhaseName(TouchPhase phase);
+
+/// One touch contact in logical viewport coordinates.
+struct TouchPoint {
+    std::int64_t id = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float dx = 0.0f;
+    float dy = 0.0f;
+    TouchPhase phase = TouchPhase::Began;
+};
+
 class Input {
 public:
     /// Install window-level callbacks (scroll). Call once after window creation.
@@ -148,12 +170,46 @@ public:
     /// Clear the composition preview (commit / cancel / focus loss).
     void ClearComposition();
 
+    // --- viewport coordinate transform & touch input -------------------------
+    /// Sync the active ViewportLayout so window/canvas pointer and touch
+    /// coordinates map cleanly into logical viewport space.
+    void SetViewportLayout(const ViewportLayout &layout);
+    [[nodiscard]] const ViewportLayout &GetViewportLayout() const { return viewport_layout_; }
+
+    /// Queue a touch event already in logical viewport coordinates.
+    void PushTouchEventLogical(std::int64_t id, float logical_x, float logical_y, TouchPhase phase);
+    /// Queue a touch event in normalized canvas coordinates ([0,1] x [0,1], top-left origin).
+    void PushTouchEventNormalized(std::int64_t id, float norm_x, float norm_y, TouchPhase phase);
+    /// Advance touch + virtual-key state for one frame without polling a native window
+    /// (used by headless/unit tests).
+    void AdvanceTouchFrame();
+
+    /// Virtual key overlay (used by mobile on-screen gamepad controls and tests).
+    void SetVirtualKey(std::string_view key, bool down);
+    void ClearVirtualKeys();
+
+    void SetTouchDevice(bool is_touch) { is_touch_device_ = is_touch; }
+    [[nodiscard]] bool IsTouchDevice() const { return is_touch_device_; }
+    [[nodiscard]] int TouchCount() const { return static_cast<int>(touches_.size()); }
+    [[nodiscard]] const std::vector<TouchPoint> &Touches() const { return touches_; }
+    [[nodiscard]] const TouchPoint *FindTouch(std::int64_t id) const;
+    [[nodiscard]] bool TouchPressed() const { return touch_pressed_this_frame_; }
+    [[nodiscard]] bool TouchReleased() const { return touch_released_this_frame_; }
+
 private:
     /// OR the AI overlay into the snapshot. `advance_edges` is set on the
     /// headless path, where there is no poll step to move the current state
     /// into the previous one -- without it a held key would read as *pressed*
     /// on every frame.
     void ApplyAiOverlay(bool advance_edges);
+    void ProcessTouchesAndVirtualKeys();
+
+    struct PendingTouch {
+        std::int64_t id = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+        TouchPhase phase = TouchPhase::Began;
+    };
 
     static constexpr std::size_t kKeyCount = kSnapshotKeyCount;
     static constexpr std::size_t kButtonCount = kSnapshotButtonCount;
@@ -199,6 +255,20 @@ private:
     std::vector<unsigned int> text_pending_;
     std::string composition_;
     std::unordered_map<std::string, std::vector<std::string>> actions_;
+    ViewportLayout viewport_layout_{};
+    bool has_viewport_layout_ = false;
+    bool is_touch_device_ = false;
+    bool touch_pressed_this_frame_ = false;
+    bool touch_released_this_frame_ = false;
+    bool has_primary_touch_ = false;
+    std::int64_t primary_touch_id_ = 0;
+    bool touch_tap_hold_ = false;
+    int touch_mouse_guard_frames_ = 0;
+    std::vector<TouchPoint> touches_;
+    std::vector<PendingTouch> pending_touches_;
+    std::uint8_t virtual_keys_[kKeyCount] = {};
+    std::uint8_t had_virtual_key_press_[kKeyCount] = {};
+    std::uint8_t virtual_key_tap_hold_[kKeyCount] = {};
 };
 
 } // namespace fake2d

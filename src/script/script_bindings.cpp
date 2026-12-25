@@ -3617,6 +3617,78 @@ void RegisterInputApi(fakelua::State *state, Engine *engine) {
         std::function<double(fakelua::State *)>(
             [input](fakelua::State *) { return input->MouseWheel(); }));
 
+    // Touch input (multi-touch contacts in logical viewport coordinates).
+    fakelua::RegisterNativeFunction(
+        state, "input_is_touch_device", false,
+        std::function<bool(fakelua::State *)>(
+            [input](fakelua::State *) { return input->IsTouchDevice(); }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_count", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [input](fakelua::State *) -> std::int64_t { return input->TouchCount(); }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_pressed", false,
+        std::function<bool(fakelua::State *)>(
+            [input](fakelua::State *) { return input->TouchPressed(); }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_released", false,
+        std::function<bool(fakelua::State *)>(
+            [input](fakelua::State *) { return input->TouchReleased(); }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_id", false,
+        std::function<std::int64_t(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> std::int64_t {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? ts[static_cast<std::size_t>(idx - 1)].id
+                           : -1;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_x", false,
+        std::function<double(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> double {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? static_cast<double>(ts[static_cast<std::size_t>(idx - 1)].x)
+                           : 0.0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_y", false,
+        std::function<double(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> double {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? static_cast<double>(ts[static_cast<std::size_t>(idx - 1)].y)
+                           : 0.0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_dx", false,
+        std::function<double(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> double {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? static_cast<double>(ts[static_cast<std::size_t>(idx - 1)].dx)
+                           : 0.0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_dy", false,
+        std::function<double(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> double {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? static_cast<double>(ts[static_cast<std::size_t>(idx - 1)].dy)
+                           : 0.0;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "input_touch_phase", false,
+        std::function<std::string(fakelua::State *, std::int64_t)>(
+            [input](fakelua::State *, std::int64_t idx) -> std::string {
+                const auto &ts = input->Touches();
+                return (idx >= 1 && static_cast<std::size_t>(idx) <= ts.size())
+                           ? std::string(TouchPhaseName(ts[static_cast<std::size_t>(idx - 1)].phase))
+                           : std::string();
+            }));
+
     fakelua::RegisterNativeFunction(
         state, "input_pad_connected", false,
         std::function<bool(fakelua::State *, std::int64_t)>(
@@ -5520,6 +5592,117 @@ void RegisterWindowApi(fakelua::State *state, Engine *engine) {
         std::function<std::int64_t(fakelua::State *)>(
             [engine](fakelua::State *) -> std::int64_t {
                 return engine->WindowHeight();
+            }));
+
+    // Responsive viewport scaling & safe-area insets.
+    fakelua::RegisterNativeFunction(
+        state, "viewport_set_mode", false,
+        std::function<bool(fakelua::State *, std::string)>(
+            [engine](fakelua::State *, std::string mode_str) {
+                ViewportScaleMode m = ViewportScaleMode::FitLetterbox;
+                if (!ParseViewportScaleMode(mode_str, m)) {
+                    return false;
+                }
+                engine->SetViewportScaleMode(m);
+                return true;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_mode", false,
+        std::function<std::string(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return std::string(ViewportScaleModeName(engine->GetViewportScaleMode()));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_set_design_size", false,
+        std::function<void(fakelua::State *, double, double)>(
+            [engine](fakelua::State *, double w, double h) {
+                engine->SetDesignResolution(static_cast<int>(std::llround(w)),
+                                            static_cast<int>(std::llround(h)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_design_w", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetViewportLayout().design_width);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_design_h", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetViewportLayout().design_height);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_logical_w", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetViewportLayout().logical_width);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_logical_h", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetViewportLayout().logical_height);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_scale", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetViewportLayout().pixel_scale);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_x", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [engine](fakelua::State *) -> std::int64_t {
+                return engine->GetViewportLayout().viewport_x;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_y", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [engine](fakelua::State *) -> std::int64_t {
+                return engine->GetViewportLayout().viewport_y;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_w", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [engine](fakelua::State *) -> std::int64_t {
+                return engine->GetViewportLayout().viewport_w;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_h", false,
+        std::function<std::int64_t(fakelua::State *)>(
+            [engine](fakelua::State *) -> std::int64_t {
+                return engine->GetViewportLayout().viewport_h;
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "viewport_set_letterbox_color", false,
+        std::function<void(fakelua::State *, double, double, double, double)>(
+            [engine](fakelua::State *, double r, double g, double b, double a) {
+                engine->SetLetterboxColor(Color{static_cast<float>(r), static_cast<float>(g),
+                                                static_cast<float>(b), static_cast<float>(a)});
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "safe_area_top", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetSafeAreaInsets().top);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "safe_area_right", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetSafeAreaInsets().right);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "safe_area_bottom", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetSafeAreaInsets().bottom);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "safe_area_left", false,
+        std::function<double(fakelua::State *)>(
+            [engine](fakelua::State *) {
+                return static_cast<double>(engine->GetSafeAreaInsets().left);
             }));
     fakelua::RegisterNativeFunction(
         state, "window_set_size", false,

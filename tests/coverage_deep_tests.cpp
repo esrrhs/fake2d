@@ -1325,7 +1325,214 @@ TEST(DeepCore, ProvinceMap) { province_map_contracts(*deep_files->files); }
 TEST(DeepCore, I18nViews) { i18n_view_contracts(*deep_files->files); }
 TEST(DeepCore, LogAndCrash) { log_crash_contracts(*deep_files->files); }
 TEST(DeepCore, PhysicsEdges) { physics_edge_tests(); }
+
+static void viewport_and_touch_contracts() {
+    using namespace fake2d;
+    auto check = [](bool ok, const char *msg) { EXPECT_TRUE(ok) << msg; ++checks; };
+    // Mode name & parsing
+    check(ViewportScaleModeName(ViewportScaleMode::Disabled) == "disabled", "vp mode disabled name");
+    check(ViewportScaleModeName(ViewportScaleMode::FitLetterbox) == "fit", "vp mode fit name");
+    check(ViewportScaleModeName(ViewportScaleMode::Expand) == "expand", "vp mode expand name");
+    check(ViewportScaleModeName(ViewportScaleMode::Fill) == "fill", "vp mode fill name");
+    ViewportScaleMode parsed = ViewportScaleMode::Disabled;
+    check(ParseViewportScaleMode("DISABLED", parsed) && parsed == ViewportScaleMode::Disabled, "parse disabled");
+    check(ParseViewportScaleMode("none", parsed) && parsed == ViewportScaleMode::Disabled, "parse none");
+    check(ParseViewportScaleMode("fit", parsed) && parsed == ViewportScaleMode::FitLetterbox, "parse fit");
+    check(ParseViewportScaleMode("Letterbox", parsed) && parsed == ViewportScaleMode::FitLetterbox, "parse letterbox");
+    check(ParseViewportScaleMode("expand", parsed) && parsed == ViewportScaleMode::Expand, "parse expand");
+    check(ParseViewportScaleMode("fill", parsed) && parsed == ViewportScaleMode::Fill, "parse fill");
+    check(ParseViewportScaleMode("cover", parsed) && parsed == ViewportScaleMode::Fill, "parse cover");
+    check(!ParseViewportScaleMode("bogus_mode", parsed), "parse invalid rejected");
+
+    // 1. FitLetterbox on phone portrait (390x844 @ DPR=3 -> fb 1170x2532, design 960x540)
+    const ViewportLayout portrait = ComputeViewportLayout(
+        ViewportScaleMode::FitLetterbox, 960.0f, 540.0f, 1170, 2532, 390.0f, 844.0f, 3.0f);
+    check(portrait.HasLetterbox(), "portrait 16:9 has letterbox");
+    check(portrait.viewport_x == 0 && portrait.viewport_w == 1170, "portrait spans full width");
+    check(portrait.viewport_y > 0 && portrait.viewport_h == 658, "portrait height matches 16:9");
+    check(portrait.GlViewportY() == 2532 - (portrait.viewport_y + portrait.viewport_h), "GL Y matches");
+    check(std::abs(portrait.logical_width - 960.0f) < 1e-3f &&
+              std::abs(portrait.logical_height - 540.0f) < 1e-3f,
+          "portrait keeps design logical size");
+    const Vec2 center_norm = portrait.NormalizedToLogical(0.5f, 0.5f);
+    check(std::abs(center_norm.x - 480.0f) < 1.0f && std::abs(center_norm.y - 270.0f) < 1.0f,
+          "normalized center maps to logical center");
+    const Vec2 back_win = portrait.LogicalToWindow(480.0f, 270.0f);
+    const Vec2 round_trip = portrait.WindowToLogical(back_win.x, back_win.y);
+    check(std::abs(round_trip.x - 480.0f) < 1e-2f && std::abs(round_trip.y - 270.0f) < 1e-2f,
+          "WindowToLogical/LogicalToWindow round trip");
+    const Rect gl_clip = portrait.LogicalRectToPhysicalGl({0.0f, 0.0f, 960.0f, 540.0f});
+    check(std::abs(gl_clip.x - static_cast<float>(portrait.viewport_x)) < 1e-2f &&
+              std::abs(gl_clip.y - static_cast<float>(portrait.GlViewportY())) < 1e-2f &&
+              std::abs(gl_clip.width - static_cast<float>(portrait.viewport_w)) < 1e-2f &&
+              std::abs(gl_clip.height - static_cast<float>(portrait.viewport_h)) < 1e-2f,
+          "LogicalRectToPhysicalGl covers viewport");
+
+    // Safe area absorbed by letterbox bars -> 0 logical inset
+    const SafeAreaInsets absorbed =
+        portrait.CssSafeAreaToLogical(47.0f, 0.0f, 34.0f, 0.0f, 390.0f, 844.0f);
+    check(absorbed.top == 0.0f && absorbed.bottom == 0.0f && absorbed.left == 0.0f &&
+              absorbed.right == 0.0f,
+          "letterbox absorbs notch/home indicator");
+
+    // 2. FitLetterbox on ultrawide (2560x1080, design 1280x720) -> pillarbox
+    const ViewportLayout wide = ComputeViewportLayout(
+        ViewportScaleMode::FitLetterbox, 1280.0f, 720.0f, 2560, 1080, 2560.0f, 1080.0f, 1.0f);
+    check(wide.HasLetterbox() && wide.viewport_x > 0 && wide.viewport_y == 0 &&
+              wide.viewport_h == 1080,
+          "ultrawide pillarbox");
+
+    // 3. Expand mode fills entire framebuffer with expanded logical dimensions
+    const ViewportLayout expanded = ComputeViewportLayout(
+        ViewportScaleMode::Expand, 1280.0f, 720.0f, 2560, 1080, 2560.0f, 1080.0f, 1.0f);
+    check(!expanded.HasLetterbox() && expanded.logical_width > 1280.0f &&
+              std::abs(expanded.logical_height - 720.0f) < 1e-2f,
+          "expand widens logical width without letterbox");
+    const SafeAreaInsets exp_safe =
+        expanded.CssSafeAreaToLogical(30.0f, 44.0f, 21.0f, 44.0f, 2560.0f, 1080.0f);
+    check(exp_safe.top > 0.0f && exp_safe.left > 0.0f && exp_safe.right > 0.0f &&
+              exp_safe.bottom > 0.0f,
+          "expand reports non-zero safe area insets");
+
+    // 4. Fill mode overflows symmetrically
+    const ViewportLayout filled = ComputeViewportLayout(
+        ViewportScaleMode::Fill, 960.0f, 540.0f, 390, 844, 390.0f, 844.0f, 1.0f);
+    check(filled.viewport_x < 0 && filled.viewport_h == 844, "fill crops width symmetrically");
+
+    // 5. Disabled mode & degenerate inputs
+    const ViewportLayout disabled = ComputeViewportLayout(
+        ViewportScaleMode::Disabled, 960.0f, 540.0f, 800, 600, 800.0f, 600.0f, 1.0f);
+    check(!disabled.HasLetterbox() && disabled.logical_width == 800.0f &&
+              disabled.logical_height == 600.0f,
+          "disabled uses window size directly");
+    ViewportLayout zero_vp{};
+    zero_vp.window_width = 0.0f;
+    zero_vp.fb_width = 0;
+    zero_vp.viewport_w = 0;
+    const Vec2 fallback_w2l = zero_vp.WindowToLogical(10.0f, 20.0f);
+    const Vec2 fallback_l2w = zero_vp.LogicalToWindow(10.0f, 20.0f);
+    const Vec2 fallback_n2l = zero_vp.NormalizedToLogical(0.5f, 0.5f);
+    const Rect fallback_clip = zero_vp.LogicalRectToPhysicalGl({1, 2, 3, 4});
+    const SafeAreaInsets fallback_sa = zero_vp.CssSafeAreaToLogical(10, 10, 10, 10, 0, 0);
+    check(fallback_w2l.x == 10.0f && fallback_l2w.y == 20.0f && fallback_clip.width == 3.0f &&
+              fallback_sa.top == 0.0f && fallback_n2l.x >= 0.0f,
+          "degenerate viewport layout helpers are safe");
+
+    // 6. TouchPhaseName & Input multi-touch + primary mouse emulation + virtual keys
+    check(TouchPhaseName(TouchPhase::Began) == "began", "touch phase began");
+    check(TouchPhaseName(TouchPhase::Moved) == "moved", "touch phase moved");
+    check(TouchPhaseName(TouchPhase::Stationary) == "stationary", "touch phase stationary");
+    check(TouchPhaseName(TouchPhase::Ended) == "ended", "touch phase ended");
+    check(TouchPhaseName(TouchPhase::Cancelled) == "cancelled", "touch phase cancelled");
+
+    Input input;
+    input.SetViewportLayout(portrait);
+    check(!input.IsTouchDevice() && input.TouchCount() == 0, "touch starts empty");
+    input.PushTouchEventNormalized(1, 0.5f, 0.5f, TouchPhase::Began);
+    input.AdvanceTouchFrame();
+    check(input.IsTouchDevice() && input.TouchCount() == 1 && input.TouchPressed() &&
+              !input.TouchReleased(),
+          "first touch began");
+    check(input.MouseDown(0) && input.MousePressed(0) &&
+              std::abs(input.MousePosition().x - 480.0f) < 1.0f,
+          "primary touch drives mouse position & press");
+    const TouchPoint *t1 = input.FindTouch(1);
+    check(t1 != nullptr && t1->phase == TouchPhase::Began && input.FindTouch(99) == nullptr,
+          "FindTouch finds active contact");
+
+    // Second finger + drag primary
+    input.PushTouchEventLogical(1, 510.0f, 280.0f, TouchPhase::Moved);
+    input.PushTouchEventLogical(2, 100.0f, 100.0f, TouchPhase::Began);
+    input.AdvanceTouchFrame();
+    check(input.TouchCount() == 2 && input.TouchPressed(), "multi-touch 2 fingers");
+    t1 = input.FindTouch(1);
+    check(t1 != nullptr && t1->phase == TouchPhase::Moved && std::abs(t1->dx - 30.0f) < 1.5f,
+          "primary touch move delta");
+    check(input.MouseDown(0) && !input.MousePressed(0) &&
+              std::abs(input.MousePosition().x - 510.0f) < 1e-2f,
+          "primary drag updates mouse");
+
+    // Stationary frame then release both
+    input.AdvanceTouchFrame();
+    t1 = input.FindTouch(1);
+    check(t1 != nullptr && t1->phase == TouchPhase::Stationary && t1->dx == 0.0f,
+          "stationary touch resets delta");
+    input.PushTouchEventLogical(2, 100.0f, 100.0f, TouchPhase::Cancelled);
+    input.PushTouchEventLogical(1, 520.0f, 285.0f, TouchPhase::Ended);
+    input.AdvanceTouchFrame();
+    check(input.TouchCount() == 0 && input.TouchReleased() && !input.MouseDown(0) &&
+              input.MouseReleased(0),
+          "touch release releases mouse button");
+
+    // Quick tap (Began + Ended in same frame -> 1-frame mouse pulse)
+    input.PushTouchEventLogical(5, 200.0f, 150.0f, TouchPhase::Began);
+    input.PushTouchEventLogical(5, 200.0f, 150.0f, TouchPhase::Ended);
+    input.AdvanceTouchFrame();
+    check(input.MouseDown(0) && input.MousePressed(0) && input.TouchPressed() &&
+              input.TouchReleased(),
+          "quick tap pulses mouse left button");
+    input.AdvanceTouchFrame();
+    check(!input.MouseDown(0) && input.MouseReleased(0), "quick tap releases next frame");
+
+    // Missed-Began Moved adopts primary
+    input.PushTouchEventLogical(7, 300.0f, 200.0f, TouchPhase::Moved);
+    input.AdvanceTouchFrame();
+    check(input.TouchCount() == 1 && input.MouseDown(0), "missed-began moved still tracks");
+    input.PushTouchEventLogical(7, 300.0f, 200.0f, TouchPhase::Ended);
+    input.AdvanceTouchFrame();
+    // Guard frames tick down cleanly
+    input.AdvanceTouchFrame();
+    input.AdvanceTouchFrame();
+    input.AdvanceTouchFrame();
+
+    // Virtual keys (hold + quick tap + clear)
+    input.SetVirtualKey("left", true);
+    input.AdvanceTouchFrame();
+    check(input.KeyDown("left") && input.KeyPressed("left"), "virtual key press");
+    input.SetVirtualKey("left", false);
+    input.AdvanceTouchFrame();
+    check(!input.KeyDown("left") && input.KeyReleased("left"), "virtual key release");
+    input.SetVirtualKey("space", true);
+    input.SetVirtualKey("space", false);
+    input.AdvanceTouchFrame();
+    check(input.KeyDown("space") && input.KeyPressed("space"), "virtual key quick tap pulses");
+    input.AdvanceTouchFrame();
+    check(!input.KeyDown("space"), "virtual key quick tap releases next frame");
+    input.SetVirtualKey("right", true);
+    input.ClearVirtualKeys();
+    input.AdvanceTouchFrame();
+    check(!input.KeyDown("right"), "ClearVirtualKeys clears held state");
+}
+
+static void viewport_letterbox_render_contracts(fake2d::Renderer &r) {
+    using namespace fake2d;
+    auto check = [](bool ok, const char *msg) { EXPECT_TRUE(ok) << msg; ++checks; };
+    const auto prev_mode = r.GetViewportScaleMode();
+    r.SetDesignResolution(160.0f, 90.0f);
+    r.SetViewportScaleMode(ViewportScaleMode::FitLetterbox);
+    r.SetLetterboxColor(Color{0.1f, 0.2f, 0.3f, 1.0f});
+    check(r.GetViewportScaleMode() == ViewportScaleMode::FitLetterbox &&
+              r.GetViewportLayout().HasLetterbox() &&
+              std::abs(r.LetterboxColor().b - 0.3f) < 1e-3f,
+          "renderer letterbox mode active on 128x128 for 16:9 design");
+    r.BeginFrame(0.5f, 0.5f, 0.5f, 1.0f);
+    r.SetClipRect({10.0f, 10.0f, 80.0f, 40.0f}, 4.0f);
+    r.DrawQuad(0.0f, 0.0f, 160.0f, 90.0f, Color{1.0f, 1.0f, 1.0f, 1.0f});
+    r.ClearClipRect();
+    const int rt = r.GetRenderTargets().Create(32, 32);
+    if (rt > 0 && r.BeginRenderTarget(rt)) {
+        r.DrawQuad(0.0f, 0.0f, 16.0f, 16.0f, Color{1.0f, 0.0f, 0.0f, 1.0f});
+        r.EndRenderTarget();
+        r.GetRenderTargets().Destroy(rt);
+    }
+    r.EndFrame();
+    // Restore original mode for subsequent tests in the shared suite.
+    r.SetViewportScaleMode(prev_mode);
+    r.Resize(128, 128, 128, 128, 1.0f);
+}
+
 TEST(DeepCore, SkeletonPublicAssets) { skeleton_public_asset_tests(); }
+TEST(DeepCore, ViewportAndTouch) { viewport_and_touch_contracts(); }
 class DeepGraphics : public testing::Test {
 protected:
     struct Context { platform::Window window; Renderer renderer; };
@@ -1360,6 +1567,7 @@ TEST_F(DeepGraphics, UI) { ui_tests(context->renderer); }
 TEST_F(DeepGraphics, UIInputAndRichText) { ui_input_rich_edges(context->renderer); }
 TEST_F(DeepGraphics, Skeleton) { skeleton_deep(*deep_files->files,context->renderer); }
 TEST_F(DeepGraphics, Font) { font_deep(*deep_files->files,context->renderer); }
+TEST_F(DeepGraphics, ViewportLetterboxRender) { viewport_letterbox_render_contracts(context->renderer); }
 #ifdef FAKE2D_WITH_FAKELUA
 // This Engine owns its own context, after the shared graphics suite is destroyed.
 TEST(DeepBindings, EngineAndLua) { binding_tests(*deep_files->files); }

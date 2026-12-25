@@ -507,6 +507,36 @@ function update(dt)
         S.top = S.top + 3
     end
 
+    -- Touch vertical drag-to-scroll on mobile/tablet (tap launches on release).
+    local touch_commit = false
+    if input_is_touch_device() then
+        if input_touch_pressed() then
+            S.touch_drag_dist = 0
+            S.touch_scroll_acc = 0
+            S.touch_dragged = 0
+        end
+        if input_touch_count() >= 1 then
+            local dy = input_touch_dy(1)
+            local dx = input_touch_dx(1)
+            S.touch_drag_dist = (S.touch_drag_dist or 0) + math.abs(dx) + math.abs(dy)
+            if S.touch_drag_dist > 14 then
+                S.touch_dragged = 1
+            end
+            S.touch_scroll_acc = (S.touch_scroll_acc or 0) - dy
+            while S.touch_scroll_acc >= 32 do
+                S.top = S.top + 1
+                S.touch_scroll_acc = S.touch_scroll_acc - 32
+            end
+            while S.touch_scroll_acc <= -32 do
+                S.top = S.top - 1
+                S.touch_scroll_acc = S.touch_scroll_acc + 32
+            end
+        end
+        if input_touch_released() and (S.touch_dragged or 0) == 0 then
+            touch_commit = true
+        end
+    end
+
     if input_key_pressed("up") then
         S.sel = step(S.sel, -1, n)
     end
@@ -542,7 +572,8 @@ function update(dt)
     end
 
     local commit = input_key_pressed("return") or input_key_pressed("space")
-    local clicked = input_mouse_pressed(0) or (TEST_CLICK >= 0 and S.frame == TEST_CLICK)
+    local clicked = (not input_is_touch_device() and input_mouse_pressed(0))
+        or touch_commit or (TEST_CLICK >= 0 and S.frame == TEST_CLICK)
     if clicked then
         local chip = chip_under()
         if chip >= 0 then

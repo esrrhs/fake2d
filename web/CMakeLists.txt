@@ -110,7 +110,7 @@ if (TARGET fake2d_hello)
     target_link_options(fake2d_hello_web PRIVATE
         ${FAKE2D_WEB_COMMON_LINK_OPTIONS}
         "-sALLOW_TABLE_GROWTH=1"
-        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_fake2d_web_launch,_fake2d_web_sync_fs,${FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS_ARG}"
+        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_fake2d_web_launch,_fake2d_web_sync_fs,_fake2d_web_touch_event,_fake2d_web_set_safe_area,_fake2d_web_virtual_key,_fake2d_web_set_touch_device,${FAKE2D_WEB_JIT_EXPORTED_FUNCTIONS_ARG}"
         "--preload-file=${FAKE2D_WEB_ASSET_DIR}@/assets"
         "--preload-file=${_web_scripts}@/scripts"
         # Browser has no system fonts: ship DejaVu Sans as the default face and a
