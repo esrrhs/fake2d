@@ -2513,6 +2513,9 @@ void UISystem::ArrangeAutoNode(int idx, const Rect &final_rect, const Rect &pare
     if (!node.visible) {
         node.rect = {final_rect.x, final_rect.y, 0.0f, 0.0f};
         node.content_rect = node.rect;
+        node.self_clip_rect = parent_clip;
+        node.self_clip_rrect = parent_clip_rrect;
+        node.self_clip_radius = parent_clip_radius;
         node.clip_rect = parent_clip;
         node.clip_rrect = parent_clip_rrect;
         node.clip_radius = parent_clip_radius;
@@ -2539,6 +2542,9 @@ void UISystem::ArrangeAutoNode(int idx, const Rect &final_rect, const Rect &pare
     const Rect base_clip = node.has_clip_override ? node.clip_override : parent_clip;
     const Rect base_rrect = node.has_clip_override ? node.clip_override : parent_clip_rrect;
     const float base_rad = node.has_clip_override ? 0.0f : parent_clip_radius;
+    node.self_clip_rect = base_clip;
+    node.self_clip_rrect = base_rrect;
+    node.self_clip_radius = base_rad;
     node.clip_rect = node.clip_children ? IntersectClip(base_clip, node.rect) : base_clip;
     if (node.clip_children && node.radius > 0.5f) {
         node.clip_rrect = node.rect;
@@ -3385,7 +3391,7 @@ void UISystem::CommitAutoNode(int idx, const Rect &parent_bounds, bool overlay_p
         }
     };
 
-    ApplyClipRectDirect(clip, node.clip_radius, &node.clip_rrect);
+    ApplyClipRectDirect(node.self_clip_rect, node.self_clip_radius, &node.self_clip_rrect);
     DrawNodeBackdrop(r, node);
 
     const float eff_alpha = node.alpha_mul * (node.kind == AutoNode::Kind::DragSource && drag_active_ &&
@@ -3464,6 +3470,8 @@ void UISystem::CommitAutoNode(int idx, const Rect &parent_bounds, bool overlay_p
         }
     }
 
+    ApplyClipRectDirect(clip, node.clip_radius, &node.clip_rrect);
+
     switch (node.kind) {
     case AutoNode::Kind::Root:
     case AutoNode::Kind::AnchorRoot:
@@ -3483,7 +3491,7 @@ void UISystem::CommitAutoNode(int idx, const Rect &parent_bounds, bool overlay_p
         for (const int cid : node.children) {
             CommitAutoNode(cid, node.content_rect, false, overlay_queue);
         }
-        ApplyClipRectDirect(clip, node.clip_radius, &node.clip_rrect);
+        ApplyClipRectDirect(node.self_clip_rect, node.self_clip_radius, &node.self_clip_rrect);
         DrawNodeChromeOverlay(r, node);
         break;
     }
@@ -3491,7 +3499,7 @@ void UISystem::CommitAutoNode(int idx, const Rect &parent_bounds, bool overlay_p
         for (const int cid : node.children) {
             CommitAutoNode(cid, node.content_rect, false, overlay_queue);
         }
-        ApplyClipRectDirect(clip, node.clip_radius, &node.clip_rrect);
+        ApplyClipRectDirect(node.self_clip_rect, node.self_clip_radius, &node.self_clip_rrect);
         DrawNodeChromeOverlay(r, node);
         if (!node.cached_hit) {
             CaptureSubtreeCache(idx);
