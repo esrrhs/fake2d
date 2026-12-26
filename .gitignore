@@ -80,8 +80,6 @@ assets/*
 !assets/arcade/**
 !assets/art/
 !assets/art/**
-!assets/limbo/
-!assets/limbo/**
 !assets/brawler/
 !assets/brawler/**
 !assets/city/

@@ -2783,7 +2783,7 @@ int RunArtTest(fake2d::Engine &engine) {
     static const char *const kFolders[] = {
         "assets/arcade",   "assets/art",          "assets/brawler",
         "assets/brawler/bg", "assets/city",       "assets/contra",
-        "assets/limbo",    "assets/rts",          "assets/rts/units",
+        "assets/rts",          "assets/rts/units",
         "assets/rts/buildings", "assets/shmup",   "assets/shmup/bg",
         "assets/snooker",  "assets/vn/bg",        "assets/vn/portraits",
     };

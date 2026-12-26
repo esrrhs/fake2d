@@ -59,8 +59,8 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     // sprite sheets and synthesized sound sets that only the host can build.
     // Which script to load is *not* decided here — that stays in the catalogue.
     auto apply_demo_setup = [&](std::string_view flag) {
-        if (flag == "slingshot" || flag == "limbo") {
-            slingshot_demo = true;  // limbo reuses the slingshot SFX set
+        if (flag == "slingshot" || flag == "duskward") {
+            slingshot_demo = true;  // duskward reuses the slingshot SFX set
         } else if (flag == "audio" || flag == "spatial") {
             audio_clips = true;
         } else if (flag == "map") {
