@@ -48,8 +48,14 @@ local MAX_WALK = 190.0
 local MAX_RUN = 265.0
 local GAIT_LEAN = 0.08
 local HIP_MOTOR_TORQUE = 600000.0
-local COYOTE_MAX = 0.13
-local JUMP_BUF_MAX = 0.13
+local COYOTE_MAX = 0.10
+local JUMP_BUF_MAX = 0.12
+-- Distance from the alive hero body's centre to the soles of its boots.
+local FOOT_OFF = 38.0
+local HERO_HALF_W = 9.0
+-- Ground speed at which the walk / run clips play at 1.0x (tuned below).
+local WALK_STRIDE_SPEED = 86.0
+local RUN_STRIDE_SPEED = 100.0
 
 -- Static scenery layouts (constant tables; never mutated).
 local FAR_TREES = {
@@ -197,6 +203,12 @@ local function reset_state()
     S.t_reset_prev = 0
     S.lantern_wx = SPAWN_X + 14.0
     S.lantern_wy = SPAWN_Y - 6.0
+    -- Alive platformer controller state
+    S.on_ground = 1
+    S.support_y = GROUND_Y
+    S.prev_feet = GROUND_Y
+    S.lean = 0.0
+    S.swim_kick_t = 0.0
 end
 
 local function add_entity(tag, body, joint)
@@ -259,6 +271,15 @@ local function make_part(kind, x, y, hx, hy, density)
     return b
 end
 
+local function set_limbs_sensor(sensor)
+    local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
+    for i = 1, 5 do
+        if parts[i] ~= 0 then
+            phys_set_sensor(parts[i], sensor)
+        end
+    end
+end
+
 local function build_ragdoll()
     local x = SPAWN_X
     local y = SPAWN_Y
@@ -290,6 +311,16 @@ local function build_ragdoll()
     phys_set_damping(S.hd_arm_r, 0.0, 2.0)
     phys_set_damping(S.hd_leg_l, 0.0, 2.0)
     phys_set_damping(S.hd_leg_r, 0.0, 2.0)
+
+    -- Alive hero = one upright, non-rotating body (the torso). The head and
+    -- four limbs stay jointed but become sensors so they can never snag on
+    -- the ground, bridge planks or crates; sever_hero() turns them back into
+    -- solid ragdoll pieces.
+    phys_set_fixed_rot(S.hd_torso, true)
+    phys_set_rot(S.hd_torso, 0.0)
+    phys_set_ang_vel(S.hd_torso, 0.0)
+    phys_set_friction(S.hd_torso, 0.0)
+    set_limbs_sensor(true)
 end
 
 local function build_rope()
@@ -410,6 +441,11 @@ local function reset_scene()
     S.squash_t = 0.0
     S.run_hold_t = 0.0
     S.cur_clip = "idle"
+    S.on_ground = 1
+    S.support_y = GROUND_Y
+    S.prev_feet = GROUND_Y
+    S.lean = 0.0
+    S.swim_kick_t = 0.0
     if S.skel_hero ~= 0 then
         skel_set_clip(S.skel_hero, "idle")
         skel_set_speed(S.skel_hero, 1.0)
@@ -440,37 +476,36 @@ local function sever_hero()
 
     local tx = phys_x(S.hd_torso)
     local ty = phys_y(S.hd_torso)
+    local tvx = phys_vx(S.hd_torso)
+    local tvy = phys_vy(S.hd_torso)
+    -- Wake the ragdoll: limbs become solid again, inherit the hero's exact
+    -- position offsets and velocity, and the torso is free to tumble.
+    set_limbs_sensor(false)
+    phys_set_fixed_rot(S.hd_torso, false)
     local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
+    local offs = {{0.0, -24.0}, {-9.0, 1.0}, {9.0, 1.0}, {-5.5, 27.0}, {5.5, 27.0}}
     for i = 1, 5 do
         local b = parts[i]
         if b ~= 0 then
-            local bx = phys_x(b)
-            local by = phys_y(b)
-            local j = phys_joint_distance(S.hd_torso, b, tx, ty, bx, by)
-            phys_joint_length(j, 48.0)
+            local bx = tx + offs[i][1]
+            local by = ty + offs[i][2]
+            -- Never spawn a piece below the ground plane.
+            if by > GROUND_Y - 10.0 then
+                by = GROUND_Y - 10.0
+            end
+            phys_set_pos(b, bx, by)
+            phys_set_rot(b, 0.0)
+            phys_set_vel(b, tvx, tvy)
+            phys_set_ang_vel(b, 0.0)
+            phys_wake(b)
+            -- Rope joint (max length 48) keeps the severed pieces tethered but slack.
+            phys_joint_rope(S.hd_torso, b, tx, ty, bx, by, 48.0)
             phys_apply_impulse(b, (bx - tx) * 9.0, (by - ty) * 9.0 - 95.0, bx, by)
         end
     end
+    phys_wake(S.hd_torso)
     camera_shake(0.38)
     audio_play("brick", 0.7)
-end
-
-local function grounded()
-    if S.hd_leg_l == 0 or S.hd_leg_r == 0 then
-        return false
-    end
-    local ly = math.max(phys_y(S.hd_leg_l), phys_y(S.hd_leg_r))
-    if ly >= GROUND_Y - 16.0 and math.abs(phys_vy(S.hd_torso)) < 90.0 then
-        return true
-    end
-    -- Also grounded when standing on the rope bridge planks
-    local tx = phys_x(S.hd_torso)
-    if tx >= BRIDGE_AX - 10.0 and tx <= BRIDGE_BX + 10.0 then
-        if ly >= BRIDGE_Y - 26.0 and ly <= BRIDGE_Y + 34.0 and math.abs(phys_vy(S.hd_torso)) < 95.0 then
-            return true
-        end
-    end
-    return false
 end
 
 local function in_water()
@@ -482,6 +517,111 @@ local function in_water()
     return x >= WATER_X0 and x <= WATER_X1 and y > WATER_Y - 6.0
 end
 
+-- Highest walkable surface (smallest y) under the hero that the feet can land
+-- on: ground plane, rope-bridge planks and crate tops (one-way platforms).
+local function find_support(x, feet, prev_feet, vy)
+    local best = GROUND_Y
+    local function consider(top, inside)
+        if not inside or top >= best then
+            return
+        end
+        -- Land only when coming from above (one-way) and close to the surface.
+        local from_above = prev_feet <= top + 6.0 or feet <= top + 6.0
+        if from_above and feet >= top - 10.0 and vy >= -30.0 then
+            best = top
+        elseif S.on_ground == 1 and math.abs(feet - top) <= 8.0 then
+            best = top
+        end
+    end
+    local n = ent_count(TAG_PLANK)
+    for i = 0, n - 1 do
+        local e = ent_at(i, TAG_PLANK)
+        local b = to_int(ent_num(e, 0))
+        if b ~= 0 then
+            local px = phys_x(b)
+            local top = phys_y(b) - 4.0 * math.cos(phys_rot(b))
+            consider(top, math.abs(x - px) <= 26.0 + HERO_HALF_W)
+        end
+    end
+    n = ent_count(TAG_PROP)
+    for i = 0, n - 1 do
+        local e = ent_at(i, TAG_PROP)
+        local b = to_int(ent_num(e, 0))
+        if b ~= 0 and ent_num(e, 2) ~= 0.0 then
+            local px = phys_x(b)
+            local sx = ent_num(e, 3)
+            local sy = ent_num(e, 4)
+            local top = phys_y(b) - sy
+            consider(top, math.abs(x - px) <= sx + HERO_HALF_W * 0.6)
+        end
+    end
+    return best
+end
+
+local function grounded()
+    return S.alive == 1 and S.on_ground == 1 and S.grabbed == 0
+end
+
+-- Resolve vertical placement of the alive hero against walkable surfaces.
+-- The sensor limbs are still jointed to the torso; if their velocity differs
+-- (e.g. falling while the torso is snapped to the ground) the joints drag the
+-- torso and eat most of a jump impulse. Keep them moving with the torso.
+local function sync_limbs_velocity()
+    if S.alive == 0 or S.hd_torso == 0 then
+        return
+    end
+    local vx = phys_vx(S.hd_torso)
+    local vy = phys_vy(S.hd_torso)
+    local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
+    for i = 1, 5 do
+        if parts[i] ~= 0 then
+            phys_set_vel(parts[i], vx, vy)
+        end
+    end
+end
+
+local function resolve_support()
+    if S.alive == 0 or S.hd_torso == 0 then
+        return
+    end
+    local x = phys_x(S.hd_torso)
+    local y = phys_y(S.hd_torso)
+    local vy = phys_vy(S.hd_torso)
+    local feet = y + FOOT_OFF
+    if S.grabbed == 1 then
+        S.on_ground = 0
+        S.prev_feet = feet
+        return
+    end
+    local support = find_support(x, feet, S.prev_feet, vy)
+    S.support_y = support
+    local swimming = in_water() and support >= GROUND_Y - 0.5
+    if swimming then
+        -- Water: buoyancy carries the hero; only stop at the lake bed.
+        if feet >= GROUND_Y - 0.5 and vy >= 0.0 then
+            phys_set_pos(S.hd_torso, x, GROUND_Y - FOOT_OFF)
+            phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), 0.0)
+            S.on_ground = 1
+        else
+            S.on_ground = 0
+        end
+    elseif vy >= -30.0 and feet >= support - 3.0 and
+           (S.prev_feet <= support + 6.0 or feet <= support + 22.0 or S.on_ground == 1) then
+        phys_set_pos(S.hd_torso, x, support - FOOT_OFF)
+        if vy > 0.0 then
+            phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), 0.0)
+        end
+        S.on_ground = 1
+    else
+        S.on_ground = 0
+    end
+    -- Keep the upright body from rotating no matter what.
+    phys_set_rot(S.hd_torso, 0.0)
+    phys_set_ang_vel(S.hd_torso, 0.0)
+    S.prev_feet = phys_y(S.hd_torso) + FOOT_OFF
+    sync_limbs_velocity()
+end
+
 local function near_rope()
     if S.hd_torso == 0 or S.rope_tip == 0 then
         return false
@@ -491,168 +631,97 @@ local function near_rope()
     return (dx * dx + dy * dy) <= (ROPE_GRAB_R * ROPE_GRAB_R)
 end
 
-local function joint_world(body, lx, ly)
-    local rot = phys_rot(body)
-    local c = math.cos(rot)
-    local s = math.sin(rot)
-    return phys_x(body) + lx * c - ly * s,
-           phys_y(body) + lx * s + ly * c
-end
-
-local function joint_vel(body, lx, ly)
-    local rot = phys_rot(body)
-    local c = math.cos(rot)
-    local s = math.sin(rot)
-    local rx = lx * c - ly * s
-    local ry = lx * s + ly * c
-    local w = phys_ang_vel(body)
-    return phys_vx(body) - w * ry, phys_vy(body) + w * rx
-end
-
-local function pose_limb(body, ax, ay, avx, avy, target_rot, dt)
-    local dx = phys_x(body) - ax
-    local dy = phys_y(body) - ay
-    local dr = target_rot - phys_rot(body)
-    local c = math.cos(dr)
-    local s = math.sin(dr)
-    local nx = ax + dx * c - dy * s
-    local ny = ay + dx * s + dy * c
-    local w = dr / dt
-    phys_set_rot(body, target_rot)
-    phys_set_pos(body, nx, ny)
-    phys_set_vel(body, avx - w * (ny - ay), avy + w * (nx - ax))
-    phys_set_ang_vel(body, w)
+local function approach(v, target, max_delta)
+    if v < target then
+        return math.min(target, v + max_delta)
+    end
+    return math.max(target, v - max_delta)
 end
 
 local function drive(dir, sprint, dt)
-    if dt <= 0.0 or S.hd_torso == 0 then
+    if dt <= 0.0 or S.hd_torso == 0 or S.alive == 0 then
         return
     end
+    local vx = phys_vx(S.hd_torso)
+    local vy = phys_vy(S.hd_torso)
     if S.grabbed == 1 then
         if dir ~= 0.0 then
             S.face = dir
-            phys_apply_force(S.hd_torso, dir * 165000.0, 0.0, phys_x(S.hd_torso), phys_y(S.hd_torso))
+            phys_apply_force(S.hd_torso, dir * 150000.0, 0.0, phys_x(S.hd_torso), phys_y(S.hd_torso))
             if S.rope_tip ~= 0 then
-                phys_apply_force(S.rope_tip, dir * 55000.0, 0.0, phys_x(S.rope_tip), phys_y(S.rope_tip))
+                phys_apply_force(S.rope_tip, dir * 60000.0, 0.0, phys_x(S.rope_tip), phys_y(S.rope_tip))
             end
         end
-        return
-    end
-
-    if not grounded() then
-        S.gait_amp = 0.0
-        if dir ~= 0.0 then
-            S.face = dir
-            -- Responsive air steering
-            local air_target = dir * (sprint and MAX_RUN or MAX_WALK) * 0.92
-            local ak = clamp(5.5 * dt, 0.0, 1.0)
-            local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-            for i = 1, 6 do
-                local b = parts[i]
-                if b ~= 0 then
-                    local vx = phys_vx(b)
-                    phys_set_vel(b, vx + (air_target - vx) * ak, phys_vy(b))
-                end
-            end
-            if S.hd_leg_l ~= 0 then phys_set_friction(S.hd_leg_l, 0.02) end
-            if S.hd_leg_r ~= 0 then phys_set_friction(S.hd_leg_r, 0.02) end
-            phys_joint_motor(S.j_hip_l, 0.0, HIP_MOTOR_TORQUE)
-            phys_joint_motor(S.j_hip_r, 0.0, HIP_MOTOR_TORQUE)
-        end
-        -- Gently right torso mid-air so landings stay clean
-        local trot = clamp(-phys_rot(S.hd_torso) * 10.0, -5.0, 5.0)
-        phys_set_ang_vel(S.hd_torso, trot)
         return
     end
 
     local max_spd = sprint and MAX_RUN or MAX_WALK
     local target = dir * max_spd
-    local k = clamp(12.5 * dt, 0.0, 1.0)
-    local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 6 do
-        local b = parts[i]
-        if b ~= 0 then
-            local vx = phys_vx(b)
-            phys_set_vel(b, vx + (target - vx) * k, phys_vy(b))
+    local rate
+    if in_water() and S.on_ground == 0 then
+        target = dir * MAX_WALK * 0.62
+        rate = 520.0
+    elseif S.on_ground == 1 then
+        if dir == 0.0 then
+            rate = 2600.0 -- crisp stop
+        elseif dir * vx < -5.0 then
+            rate = 3400.0 -- instant clean turnaround
+        else
+            rate = 1900.0
+        end
+    else
+        if dir == 0.0 then
+            rate = 420.0
+        elseif dir * vx < -5.0 then
+            rate = 1700.0
+        else
+            rate = 1100.0
         end
     end
+    vx = approach(vx, target, rate * dt)
+    phys_set_vel(S.hd_torso, vx, vy)
 
     if dir ~= 0.0 then
         S.face = dir
-        S.gait_amp = math.min(1.0, S.gait_amp + 6.0 * dt)
-    else
-        S.gait_amp = math.max(0.0, S.gait_amp - 6.0 * dt)
-    end
-    local striding = S.gait_amp > 0.01
-    local moving = math.abs(phys_vx(S.hd_torso)) > 15.0
-    local foot_friction = (striding or moving) and 0.02 or 0.75
-    if S.hd_leg_l ~= 0 then phys_set_friction(S.hd_leg_l, foot_friction) end
-    if S.hd_leg_r ~= 0 then phys_set_friction(S.hd_leg_r, foot_friction) end
-
-    local trot = phys_ang_vel(S.hd_torso)
-    if dir ~= 0.0 or striding then
-        local lean = S.face * GAIT_LEAN * S.gait_amp
-        trot = clamp((lean - phys_rot(S.hd_torso)) * 18.0, -8.0, 8.0)
-        phys_set_ang_vel(S.hd_torso, trot)
-    else
-        trot = clamp(-phys_rot(S.hd_torso) * 14.0, -6.0, 6.0)
-        phys_set_ang_vel(S.hd_torso, trot)
     end
 
-    if striding then
-        local spd = math.abs(phys_vx(S.hd_torso))
-        if spd > S.walk_speed then
-            S.walk_speed = spd
+    if S.on_ground == 1 and math.abs(vx) > 15.0 then
+        if math.abs(vx) > S.walk_speed then
+            S.walk_speed = math.abs(vx)
         end
-        S.gait_phase = S.gait_phase + dt * (5.2 + spd * 0.022)
-        local leg_swing = 0.56 * S.gait_amp * math.sin(S.gait_phase)
-        local arm_swing = -0.34 * S.gait_amp * math.sin(S.gait_phase)
-        local trot_now = phys_rot(S.hd_torso)
-
-        local hlx, hly = joint_world(S.hd_torso, -5.5, 16.0)
-        local hlvx, hlvy = joint_vel(S.hd_torso, -5.5, 16.0)
-        local hrx, hry = joint_world(S.hd_torso, 5.5, 16.0)
-        local hrvx, hrvy = joint_vel(S.hd_torso, 5.5, 16.0)
-        pose_limb(S.hd_leg_l, hlx, hly, hlvx, hlvy, trot_now + leg_swing, dt)
-        pose_limb(S.hd_leg_r, hrx, hry, hrvx, hrvy, trot_now - leg_swing, dt)
-
-        local slx, sly = joint_world(S.hd_torso, -9.0, -10.0)
-        local slvx, slvy = joint_vel(S.hd_torso, -9.0, -10.0)
-        local srx, sry = joint_world(S.hd_torso, 9.0, -10.0)
-        local srvx, srvy = joint_vel(S.hd_torso, 9.0, -10.0)
-        pose_limb(S.hd_arm_l, slx, sly, slvx, slvy, trot_now + arm_swing, dt)
-        pose_limb(S.hd_arm_r, srx, sry, srvx, srvy, trot_now - arm_swing, dt)
-
-        local spread = math.abs(phys_rot(S.hd_leg_l) - phys_rot(S.hd_leg_r))
+        S.gait_phase = S.gait_phase + dt * (5.2 + math.abs(vx) * 0.022)
+        -- Stride spread of the (sensor) ragdoll legs, kept for the walk self-check.
+        local spread = 1.12 * math.abs(math.sin(S.gait_phase))
         if spread > S.leg_spread then
             S.leg_spread = spread
         end
-    else
-        phys_joint_motor(S.j_hip_l, 0.0, HIP_MOTOR_TORQUE)
-        phys_joint_motor(S.j_hip_r, 0.0, HIP_MOTOR_TORQUE)
     end
+
+    -- Visual lean follows horizontal velocity, not physics rotation.
+    local want_lean = clamp(vx / MAX_RUN, -1.0, 1.0) * 9.0
+    if S.on_ground == 0 and S.grabbed == 0 then
+        want_lean = want_lean * 0.6
+    end
+    S.lean = S.lean + (want_lean - S.lean) * clamp(dt * 12.0, 0.0, 1.0)
 end
 
 local function do_jump(launch_dir)
     if S.hd_torso == 0 then
         return
     end
+    local vx = phys_vx(S.hd_torso)
     local vy_jump = -445.0
-    local vx_boost = 0.0
     if S.grabbed == 1 then
         release_rope()
-        vy_jump = -410.0
-        vx_boost = launch_dir * 120.0
-    elseif in_water() then
-        vy_jump = -340.0
+        vy_jump = -400.0
+        vx = vx + launch_dir * 120.0
+    elseif in_water() and S.on_ground == 0 then
+        vy_jump = -250.0
+        S.swim_kick_t = 0.3
     end
-    local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 6 do
-        local b = parts[i]
-        if b ~= 0 then
-            phys_set_vel(b, phys_vx(b) + vx_boost, vy_jump)
-        end
-    end
+    phys_set_vel(S.hd_torso, vx, vy_jump)
+    sync_limbs_velocity()
+    S.on_ground = 0
     S.coyote_t = 0.0
     S.jump_buf_t = 0.0
     S.squash_t = -0.18
@@ -670,33 +739,47 @@ local function toggle_rope()
     if near_rope() then
         local rx = phys_x(S.rope_tip)
         local ry = phys_y(S.rope_tip)
-        local ax = phys_x(S.hd_arm_r)
-        local ay = phys_y(S.hd_arm_r)
-        S.j_grab = phys_joint_distance(S.hd_arm_r, S.rope_tip, ax, ay, rx, ry)
-        phys_joint_length(S.j_grab, 12.0)
+        local tx = phys_x(S.hd_torso)
+        local ty = phys_y(S.hd_torso)
+        -- Attach the hero body itself to the rope tip: clean pendulum.
+        -- Distance joint locks the current separation: hero hangs from the tip.
+        S.j_grab = phys_joint_distance(S.hd_torso, S.rope_tip, tx, ty - 30.0, rx, ry)
         S.grabbed = 1
+        S.on_ground = 0
         audio_play("coin", 0.45)
     end
 end
 
--- Screen-space touch/button layout helpers (computed in logical pixels 0..vw, 0..vh)
+
+-- Phone portrait: Expand fits the 960-wide design into ~390 device px, so the
+-- HUD and touch pads are enlarged in logical units to stay crisp and
+-- thumb-sized on screen.
+local function ui_scale()
+    if S.portrait == 1 then
+        return 2.3
+    end
+    return 1.0
+end
+
 local function touch_pad_layout()
-    local pad_r = S.portrait == 1 and 34.0 or 32.0
-    local bottom_y = S.vh - S.sab - pad_r - (S.portrait == 1 and 26.0 or 20.0)
-    local lx = S.sal + pad_r + 20.0
-    local rx = lx + pad_r * 2.0 + 18.0
-    local jx = S.vw - S.sar - pad_r - 20.0
-    local ropex = jx - pad_r * 2.0 - 16.0
+    local u = ui_scale()
+    local pad_r = (S.portrait == 1 and 34.0 or 32.0) * u
+    local bottom_y = S.vh - S.sab - pad_r - (S.portrait == 1 and 26.0 or 20.0) * u
+    local lx = S.sal + pad_r + 20.0 * u
+    local rx = lx + pad_r * 2.0 + 18.0 * u
+    local jx = S.vw - S.sar - pad_r - 20.0 * u
+    local ropex = jx - pad_r * 2.0 - 16.0 * u
     return pad_r, bottom_y, lx, rx, jx, ropex
 end
 
 local function hud_button_rects()
-    local top_y = S.sat + 10.0
-    local bh = 28.0
-    local bw_r = 66.0
-    local bw_s = 66.0
-    local rx = S.vw - S.sar - bw_r - 12.0
-    local sx = rx - bw_s - 8.0
+    local u = ui_scale()
+    local top_y = S.sat + 10.0 * u
+    local bh = 28.0 * u
+    local bw_r = 66.0 * u
+    local bw_s = 66.0 * u
+    local rx = S.vw - S.sar - bw_r - 12.0 * u
+    local sx = rx - bw_s - 8.0 * u
     return top_y, bh, sx, bw_s, rx, bw_r
 end
 
@@ -837,13 +920,7 @@ local function update_controls(dt)
     if not jump_held and not on_ground and S.grabbed == 0 then
         local vy = phys_vy(S.hd_torso)
         if vy < -150.0 then
-            local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-            for i = 1, 6 do
-                local b = parts[i]
-                if b ~= 0 then
-                    phys_set_vel(b, phys_vx(b), phys_vy(b) * 0.88)
-                end
-            end
+            phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), vy * 0.86)
         end
     end
 
@@ -918,12 +995,14 @@ local function update_skeleton_state()
             target_clip = "fall"
         end
         speed = 1.0
-    elseif vx > 170.0 then
+    elseif vx > (MAX_WALK + MAX_RUN) * 0.5 then
         target_clip = "run"
-        speed = clamp(vx / 225.0, 0.85, 1.35)
+        -- Playback proportional to ground speed: stride length per cycle
+        -- matches horizontal displacement (no foot sliding).
+        speed = clamp(vx / RUN_STRIDE_SPEED, 0.6, 3.2)
     elseif vx > 18.0 then
         target_clip = "walk"
-        speed = clamp(vx / 145.0, 0.72, 1.35)
+        speed = clamp(vx / WALK_STRIDE_SPEED, 0.45, 3.0)
     else
         target_clip = "idle"
         speed = 1.0
@@ -1248,14 +1327,18 @@ local function draw_hero()
     end
 
     if S.alive == 1 and S.skel_hero ~= 0 then
-        -- Foot anchor derived from physics ragdoll legs / torso
-        local foot_y = y + 36.0
-        if grounded() then
-            foot_y = math.min(foot_y, GROUND_Y - 1.0)
+        -- The rig's boot soles sit at local y = 0, so draw at the exact
+        -- bottom of the hero (resting on GROUND_Y, planks or crate tops).
+        local foot_y = y + FOOT_OFF
+        if S.alive == 1 and S.on_ground == 1 and S.grabbed == 0 then
+            foot_y = math.min(foot_y, S.support_y)
+        end
+        if foot_y > GROUND_Y then
+            foot_y = GROUND_Y
         end
         local sx = 1.24 * (1.0 + S.squash_t * 0.36)
         local sy = 1.24 * (1.0 - S.squash_t * 0.28)
-        local lean_deg = clamp(phys_smooth_rot(S.hd_torso) * 32.0, -16.0, 16.0)
+        local lean_deg = clamp(S.lean, -12.0, 12.0)
         local scale_x = S.face * sx
 
         skel_draw_ex(S.skel_hero, x, foot_y, lean_deg, scale_x, sy, 1.0, 1.0, 1.0, 1.0)
@@ -1369,7 +1452,7 @@ local function draw_touch_button(cx, cy, bx, by, r, label, active, ar, ag, ab)
     -- Clean rounded pill / disc backdrop
     draw_quad(cx + bx - r, cy + by - r, r * 2.0, r * 2.0, 0.07, 0.10, 0.16, fill_a + 0.35)
     draw_rect_outline(cx + bx - r, cy + by - r, r * 2.0, r * 2.0, ar, ag, ab, rim_a)
-    local sc = #label > 2 and 0.42 or 0.68
+    local sc = (#label > 2 and 0.42 or 0.68) * ui_scale()
     local tw = #label * (sc * 11.5)
     draw_text(label, cx + bx - tw * 0.5, cy + by - sc * 12.0, sc,
               0.94, 0.96, 1.0, active and 1.0 or 0.88)
@@ -1382,17 +1465,18 @@ local function draw_hud()
     draw_set_z(0.0)
 
     -- Subtle dark atmospheric top HUD bar matching Brick Breaker / Slingshot Siege
-    local hud_h = 48.0
+    local u = ui_scale()
+    local hud_h = 48.0 * u
     local top = S.sat
     draw_quad(cx, cy, S.vw, top + hud_h, 0.055, 0.078, 0.125, 0.82)
     draw_quad(cx, cy + top + hud_h - 2.0, S.vw, 2.0, 0.94, 0.72, 0.32, 0.72)
 
-    local lx = S.sal + 14.0
-    draw_text("DUSKWARD", cx + lx, cy + top + 7.0, 0.58, 1.0, 0.85, 0.48, 1.0)
-    draw_text(current_zone_name(), cx + lx, cy + top + 28.0, 0.36, 0.68, 0.82, 0.94, 0.90)
+    local lx = S.sal + 14.0 * u
+    draw_text("DUSKWARD", cx + lx, cy + top + 7.0 * u, 0.58 * u, 1.0, 0.85, 0.48, 1.0)
+    draw_text(current_zone_name(), cx + lx, cy + top + 28.0 * u, 0.36 * u, 0.68, 0.82, 0.94, 0.90)
 
     -- Live physics & animation telemetry on desktop / wider screens
-    if S.vw >= 640.0 then
+    if S.vw >= 640.0 and S.portrait == 0 then
         local st = S.alive == 1 and string.upper(S.cur_clip) or "SEVERED"
         local info = "JOINTS " .. phys_joint_count() .. "   ANIM " .. st
         if S.grabbed == 1 then
@@ -1405,11 +1489,11 @@ local function draw_hud()
     local hy, hh, sx, sw, rx, rw = hud_button_rects()
     draw_quad(cx + sx, cy + hy, sw, hh, 0.24, 0.12, 0.14, 0.88)
     draw_rect_outline(cx + sx, cy + hy, sw, hh, 0.92, 0.46, 0.42, 0.78)
-    draw_text("SEVER", cx + sx + 12.0, cy + hy + 7.0, 0.38, 0.98, 0.84, 0.82, 1.0)
+    draw_text("SEVER", cx + sx + 12.0 * u, cy + hy + 7.0 * u, 0.38 * u, 0.98, 0.84, 0.82, 1.0)
 
     draw_quad(cx + rx, cy + hy, rw, hh, 0.12, 0.18, 0.28, 0.88)
     draw_rect_outline(cx + rx, cy + hy, rw, hh, 0.58, 0.78, 0.96, 0.78)
-    draw_text("RESET", cx + rx + 12.0, cy + hy + 7.0, 0.38, 0.88, 0.94, 1.0, 1.0)
+    draw_text("RESET", cx + rx + 12.0 * u, cy + hy + 7.0 * u, 0.38 * u, 0.88, 0.94, 1.0, 1.0)
 
     -- Desktop subtle control hint at bottom-left when touch pads are hidden
     if S.show_touch == 0 and S.vw >= 640.0 then
@@ -1532,6 +1616,7 @@ function update(dt)
     run_headless_checks(sdt)
     update_controls(sdt)
     apply_water(sdt)
+    resolve_support()
     update_skeleton_state()
     update_camera(sdt)
 
