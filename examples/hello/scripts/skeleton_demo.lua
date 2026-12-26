@@ -112,7 +112,7 @@ local function build()
 
     -- Loaded once: `sprite_load` takes a reference each time it is called, so
     -- calling it every frame leaks one per frame.
-    S.tex_back = sprite_load("assets/art/limbo_bg.png")
+    S.tex_back = sprite_load("assets/art/duskward_bg.png")
     S.tex_floor = sprite_load("assets/art/stone_tex.png")
     S.hero = skel_create(S.rig)
     skel_set_mix(S.hero, S.mix)
