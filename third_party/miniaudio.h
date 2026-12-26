@@ -42267,7 +42267,19 @@ static ma_result ma_device_start__webaudio(ma_device* pDevice)
 
     EM_ASM({
         var device = window.miniaudio.get_device_by_index($0);
-        device.webaudio.resume();
+        /* resume() returns a promise. Mobile autoplay policy leaves it pending
+           until a user gesture. If this demo session ends first, device uninit
+           closes the AudioContext and the pending promise rejects
+           (Firefox: "Closed before resume completed"; Chrome: "AudioContext is closed.").
+           The promise returned here is otherwise unobserved, so that rejection
+           becomes an unhandledrejection and the page error banner. */
+        var resumed = device.webaudio.resume();
+        if (resumed && typeof resumed.catch === 'function') {
+            resumed.catch(function (error) {
+                if (error && error.name === 'InvalidStateError') return;
+                console.error('Failed to resume audiocontext', error);
+            });
+        }
         device.state = window.miniaudio.device_state.started;
     }, pDevice->webaudio.deviceIndex);
 
