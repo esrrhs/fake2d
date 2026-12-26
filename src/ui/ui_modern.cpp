@@ -493,7 +493,7 @@ void UISystem::DrawNodeBackdrop(const Rect &r, const AutoNode &node) {
         return;
     }
     if (node.backdrop_blur > 0.0f) {
-        const Rect &pc = node.clip_rect;
+        const Rect &pc = node.self_clip_rect;
         const float cx0 = std::max(pc.x, r.x), cy0 = std::max(pc.y, r.y);
         const float cx1 = std::min(pc.x + pc.width, r.x + r.width);
         const float cy1 = std::min(pc.y + pc.height, r.y + r.height);
@@ -502,7 +502,7 @@ void UISystem::DrawNodeBackdrop(const Rect &r, const AutoNode &node) {
         Color tint = node.has_bg ? node.bg_col : Color{0.16f, 0.20f, 0.28f, 0.28f};
         tint.a *= node.alpha_mul;
         renderer_->DrawBlurredBackdrop(MapRect(r), node.backdrop_blur * scale_, tint);
-        ApplyClipRectDirect(node.clip_rect, node.clip_radius);
+        ApplyClipRectDirect(node.self_clip_rect, node.self_clip_radius, &node.self_clip_rrect);
     }
     if (node.has_grad) {
         Color gs = node.grad_start;
@@ -528,7 +528,8 @@ void UISystem::DrawNodeBorderAccents(const Rect &r, const AutoNode &node) {
         Color bv = node.bevel_col;
         bv.a *= node.alpha_mul;
         const float in = std::min(std::max(1.0f, node.radius * 0.55f), r.width * 0.2f);
-        renderer_->DrawQuad(MapRect({r.x + in, r.y + 1.0f, std::max(0.0f, r.width - 2.0f * in), 1.0f}), bv);
+        const float by = node.has_border ? std::max(1.0f, node.border_w) : 1.0f;
+        renderer_->DrawQuad(MapRect({r.x + in, r.y + by, std::max(0.0f, r.width - 2.0f * in), 1.0f}), bv);
     }
     if (node.has_border && node.border_w > 0.0f) {
         Color br = node.custom_border_col;

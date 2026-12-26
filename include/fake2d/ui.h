@@ -886,6 +886,9 @@ class UISystem {
         Rect content_rect{};
         Rect clip_rect{0.0f, 0.0f, 1e9f, 1e9f};
         Rect clip_rrect{0.0f, 0.0f, 1e9f, 1e9f};
+        Rect self_clip_rect{0.0f, 0.0f, 1e9f, 1e9f};
+        Rect self_clip_rrect{0.0f, 0.0f, 1e9f, 1e9f};
+        float self_clip_radius = 0.0f;
         float est_avail_w = 0;
     };
 

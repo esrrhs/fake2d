@@ -2352,13 +2352,14 @@ std::vector<UISystem::LayoutIssue> UISystem::AuditLayout() const {
 
             // Horizontal peer strip (side-by-side neighbors) -> top / bottom / center_y alignment
             const bool same_root = (a.root_box_id == b.root_box_id);
+            const bool same_hbox = (a.box_id == b.box_id && a.box_depth == b.box_depth);
             const bool cross_scroll = (!same_root && (a.in_scroll || b.in_scroll));
             const float gap_x = std::max(va.vis.x - (vb.vis.x + vb.vis.width),
                                          vb.vis.x - (va.vis.x + va.vis.width));
             const float ov_y = std::min(va.vis.y + va.vis.height, vb.vis.y + vb.vis.height) -
                                std::max(va.vis.y, vb.vis.y);
-            const float max_gap_x = same_root ? 80.0f : 12.0f;
-            if (!cross_scroll && gap_x >= -1.0f && gap_x <= max_gap_x &&
+            const float max_gap_x = same_hbox ? 80.0f : 12.0f;
+            if (!cross_scroll && (same_hbox || !same_root) && gap_x >= -1.0f && gap_x <= max_gap_x &&
                 ov_y >= 0.5f * std::min(va.vis.height, vb.vis.height)) {
                 const float dt = std::abs(a.rect.y - b.rect.y);
                 const float db = std::abs((a.rect.y + a.rect.height) - (b.rect.y + b.rect.height));
