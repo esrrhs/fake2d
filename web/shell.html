@@ -432,7 +432,7 @@ self.onmessage = async (ev) => {
     const stage = document.getElementById('stage');
     const canvas = document.getElementById('canvas');
 
-    const DEMOS = ["launcher","breakout","slingshot","limbo","platformer","mario","beat-em-up","shmup",
+    const DEMOS = ["launcher","breakout","slingshot","duskward","platformer","mario","beat-em-up","shmup",
       "snooker","contra","city","rts","vn","skeleton","skeleton-mesh","skeleton-light","light","stack",
       "scene","slope","path","map","tile","rt","ui","ui2","ui-layout","ui-features","ui-variable",
       "ui-stress","ui3","fog","post","fx","audio","spatial","text","live2d"];
@@ -465,7 +465,8 @@ self.onmessage = async (ev) => {
     // Command-line arguments from the URL: ?demo=mario, ?args=--interp
     const params = new URLSearchParams(location.search);
     const urlArgs = [];
-    const demoParam = params.get('demo');
+    const rawDemo = params.get('demo');
+    const demoParam = rawDemo === 'limbo' ? 'duskward' : rawDemo;
     if (demoParam && demoParam !== 'launcher') urlArgs.push('--' + demoParam + '-demo');
     if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
 
@@ -1148,7 +1149,7 @@ self.onmessage = async (ev) => {
     function updateTouchPadVisibility(flag) {
       if (!touchPadEl) return;
       const keyboardDemos = {
-        mario: 1, contra: 1, platformer: 1, shmup: 1, 'beat-em-up': 1, limbo: 1
+        mario: 1, contra: 1, platformer: 1, shmup: 1, 'beat-em-up': 1
       };
       const wantsPad = !!keyboardDemos[flag];
       const show = isTouchCapable && (gamepadUserOverride !== null ? gamepadUserOverride : wantsPad);

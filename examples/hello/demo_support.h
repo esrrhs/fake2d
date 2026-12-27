@@ -4484,6 +4484,8 @@ DemoArg ParseDemoArg(std::string_view arg, const fake2d::DemoInfo **out) {
     std::string_view flag = arg.substr(2, arg.size() - 7);
     if (flag == "angry-birds") {
         flag = "slingshot";  // backwards-compatible CLI alias
+    } else if (flag == "limbo") {
+        flag = "duskward";  // backwards-compatible CLI alias
     }
     const fake2d::DemoInfo *info = fake2d::FindDemo(flag);
     if (info == nullptr) {

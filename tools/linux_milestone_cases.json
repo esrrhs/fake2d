@@ -17,11 +17,11 @@
     "publish_log": "slingshot.log"
   },
   {
-    "name": "limbo",
+    "name": "duskward",
     "args": [
       "--headless",
       "--fixed-sim-dt",
-      "--limbo-demo",
+      "--duskward-demo",
       "--frames",
       "240"
     ],
@@ -31,34 +31,34 @@
     "contains": [],
     "forbidden_literals": [],
     "expected_exit": "zero",
-    "publish_log": "limbo.log"
+    "publish_log": "duskward.log"
   },
   {
-    "name": "limbo_walk",
+    "name": "duskward_walk",
     "args": [
       "--headless",
       "--fixed-sim-dt",
-      "--limbo-demo",
+      "--duskward-demo",
       "--frames",
       "300",
       "--screenshot",
-      "limbo_walk.png",
+      "duskward_walk.png",
       "--shot-frame",
       "180",
       "--shot-min-colors",
       "12"
     ],
     "env": {
-      "LIMBO_TEST": "2"
+      "DUSKWARD_TEST": "2"
     },
     "benchmark": false,
-    "screenshot": "limbo_walk.png",
+    "screenshot": "duskward_walk.png",
     "contains": [
-      "limbo: walk PASS"
+      "duskward: walk PASS"
     ],
     "forbidden_literals": [],
     "expected_exit": "zero",
-    "publish_log": "limbo_walk.log"
+    "publish_log": "duskward_walk.log"
   },
   {
     "name": "light_bench",

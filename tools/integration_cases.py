@@ -63,7 +63,7 @@ CORE_JOBS = [
 # Linux-only.
 EXTENDED_EXTRA = [
     job("slingshot", ["--headless", "--frames", "120", "--slingshot-demo"]),
-    job("limbo", ["--headless", "--frames", "120", "--limbo-demo"]),
+    job("duskward", ["--headless", "--frames", "120", "--duskward-demo"]),
     job("skeleton", ["--headless", "--frames", "120", "--skeleton-demo"]),
     job("light", ["--headless", "--frames", "120", "--light-demo"]),
     job("light-bench", ["--benchmark_filter=LightingTrace"], contains=["[light-bench] PASS"], benchmark=True),

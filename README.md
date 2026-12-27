@@ -54,7 +54,7 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 ### 5. Developer Experience & Automated Testing
 - **JIT Script Hot-Reload**: GCC JIT backend with automatic interpreter fallback; edit Lua scripts live and see changes reflected instantly without restarting;
 - **Headless & CI-Ready**: First-class `--headless`, `--frames N`, `--screenshot`, `--ai`, and `--record`/`--replay` CLI flags allow visual regression tests and automated smoke validation in headless Linux/macOS/Windows environments;
-- **31 Built-in Self-Test Suites**: 5763 assertions covering rigid-body dynamics, joints, sleeping, anti-tunneling, physics queries, filters, timesteps, tilemap objects, A\* pathfinding, render targets, UI widgets, post-FX, fog of war, 2D lighting and shadow containment, bone hierarchy and clip playback with cross-fade, IK and timeline events, audio mixing, animated tiles, UTF-8/CJK text with fallback faces, the platform layer, segmented CJK i18n fallback and printf format-string validation, deterministic RNG, particle & audio mixer state, easing, entity snapshots, input actions, window controls, gameplay time scale / hit-stop, 16-slot entity actors, the 128-clip animation pool, the shmup sprite/background asset pipeline, the city-builder tileset/building atlas/base map, the RTS terrain/unit/building/map pipeline and the visual-novel background/portrait art (with mutation-tested legacy coverage and geometry/pixel UI regressions);
+- **31 Built-in Self-Test Suites**: 5760 assertions covering rigid-body dynamics, joints, sleeping, anti-tunneling, physics queries, filters, timesteps, tilemap objects, A\* pathfinding, render targets, UI widgets, post-FX, fog of war, 2D lighting and shadow containment, bone hierarchy and clip playback with cross-fade, IK and timeline events, audio mixing, animated tiles, UTF-8/CJK text with fallback faces, the platform layer, segmented CJK i18n fallback and printf format-string validation, deterministic RNG, particle & audio mixer state, easing, entity snapshots, input actions, window controls, gameplay time scale / hit-stop, 16-slot entity actors, the 128-clip animation pool, the shmup sprite/background asset pipeline, the city-builder tileset/building atlas/base map, the RTS terrain/unit/building/map pipeline and the visual-novel background/portrait art (with mutation-tested legacy coverage and geometry/pixel UI regressions);
 - **Standalone Packaging**: Bundling scripts under `tools/` generate self-contained archives on Linux, macOS, and Windows with all dependencies, shaders, and assets included.
 
 ---
@@ -102,7 +102,7 @@ Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for p
 | `--breakout-demo` | **Breakout** | Ball physics reflections, brick destruction, particle debris, HUD text, and procedural audio chirps |
 | `--mario-demo` | **Super Mario Bros 1-1** | Faithful SMB 1-1 recreation; small/big Mario forms, Goomba patrols & squashing, ? blocks, brick shatter particles, flag pole sequence, attract AI |
 | `--slingshot-demo` | **Slingshot Siege** | Original slingshot siege: stone/split/bomb orbs, multi-material fortresses, slime targets, responsive mobile camera & touch controls |
-| `--limbo-demo` | **LIMBO Jointed Sandbox** | 6-part revolute ragdoll, 9-node rope chain and revolute bridge, buoyancy water, and sever-on-death pieces that stay tethered |
+| `--duskward-demo` | **DUSKWARD** | Twilight lantern physics sandbox: multi-bone skeletal character with smooth clip blending, 9-node rope swing, revolute bridge, buoyant water, and tethered sever ragdoll |
 | `--platformer-demo` | **Platformer Controller** | Kinematic tile platforming; coyote time, jump buffering, one-way ledges, coin pickups, smooth follow camera |
 | `--beat-em-up-demo` | **2.5D Brawler (Dino Brawl)** | CC0 pixel-art fighters (Chasersgaming Renegade/Soldier) and a CC0 night-city parallax backdrop (FisherG), nearest-filtered and palette-swapped; ground-plane x/depth/height movement with y-sorted actors; 3-hit combos, kicks, spins, hit-stop, i-frames, knockdown/getup, wave spawning with a locked camera, enemy AI and a boss, plus an attract AI for headless runs |
 | `--shmup-demo` | **Vertical Shooter (Raiden-style)** | CC0 pixel art by ansimuz: scrolling desert + clouds, player ship with 8-way movement and auto-fire, three upgradeable weapons (Vulcan / Laser / Missiles), bullet-clearing bombs, fighter waves with aimed/spread fire, a multi-pattern boss with a health bar, lives/score/stage loops, and an attract AI for headless runs |
@@ -236,8 +236,8 @@ that round trip about a second instead of five; `--jit` compiles natively anyway
 # Slingshot Siege (drag, release; tap/SPACE for orb ability; R restarts)
 ./build/bin/fake2d_hello --slingshot-demo
 
-# LIMBO-style jointed sandbox (A/D, SPACE, E rope, K sever, R reset)
-./build/bin/fake2d_hello --limbo-demo
+# DUSKWARD twilight physics sandbox (A/D, SHIFT, SPACE, E rope, K sever, R reset)
+./build/bin/fake2d_hello --duskward-demo
 
 # Scrolling Platformer Demo (Smooth camera, coyote time, one-way platforms)
 ./build/bin/fake2d_hello --platformer-demo
@@ -498,7 +498,7 @@ fake2d/
 │   ├── game.lua             # Classic Breakout game
 │   ├── mario.lua            # Super Mario Bros 1-1 level
 │   ├── slingshot_demo.lua # Original slingshot siege physics demo
-│   ├── limbo_demo.lua       # Ragdoll, rope, bridge & buoyancy sandbox
+│   ├── duskward_demo.lua    # Skeletal twilight physics, rope, bridge & buoyancy sandbox
 │   ├── platformer_demo.lua  # Kinematic platformer demo
 │   ├── slope_demo.lua       # Terrain slope traversal
 │   ├── path_demo.lua        # Maze chase & A* tracking

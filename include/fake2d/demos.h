@@ -22,7 +22,7 @@ inline constexpr DemoInfo kDemos[] = {
     // --- playable demos --------------------------------------------------
     {"breakout", "scripts/game.lua", "game"},
     {"slingshot", "scripts/slingshot_demo.lua", "game"},
-    {"limbo", "scripts/limbo_demo.lua", "game"},
+    {"duskward", "scripts/duskward_demo.lua", "game"},
     {"platformer", "scripts/platformer_demo.lua", "game"},
     {"mario", "scripts/mario.lua", "game"},
     {"beat-em-up", "scripts/beat_em_up_demo.lua", "game"},
