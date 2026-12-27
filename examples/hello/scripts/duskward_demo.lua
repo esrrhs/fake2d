@@ -1505,7 +1505,8 @@ local function draw_hud()
     -- Contextual rope prompt in world space above hero
     if S.alive == 1 and S.grabbed == 0 and near_rope() then
         local hx = phys_smooth_x(S.hd_torso)
-        local hy_w = phys_smooth_y(S.hd_torso) - 66.0
+        -- Keep the prompt above the hood even while jumping beside the rope.
+        local hy_w = phys_smooth_y(S.hd_torso) - 98.0
         draw_quad(hx - 54.0, hy_w - 4.0, 108.0, 22.0, 0.06, 0.09, 0.15, 0.82)
         draw_rect_outline(hx - 54.0, hy_w - 4.0, 108.0, 22.0, 0.98, 0.78, 0.38, 0.85)
         draw_text("E / ROPE", hx - 34.0, hy_w, 0.40, 1.0, 0.88, 0.52, 1.0)

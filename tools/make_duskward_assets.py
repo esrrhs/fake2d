@@ -54,6 +54,45 @@ LANTERN_CORE = (255, 206, 108, 255)
 LANTERN_HOT = (255, 246, 210, 255)
 BOOT_DARK = (14, 18, 28, 255)
 
+# Cohesive twilight silhouette palette. Every connected body part shares the
+# same base tone so the traveler reads as one shape instead of outlined pieces.
+SIL_BASE = (33, 43, 66, 255)
+SIL_SHADE = (25, 33, 52, 255)
+SIL_DEEP = (20, 27, 43, 255)
+SCARF = (44, 57, 86, 255)
+SCARF_SHADE = (34, 45, 70, 255)
+CLOAK_BASE = (29, 39, 61, 255)
+CLOAK_SHADE = (23, 31, 49, 255)
+BOOT_BASE = (22, 28, 43, 255)
+RIM_SOFT = (112, 150, 190, 165)
+
+# Attachment placement of each character part (must match the rig below).
+# Cell pixel <-> bone-local mapping: a bone-local point (x, y) lands at
+#   ss = SC/2 + (x - ox) / w * SC   (supersampled cell pixels).
+PART_PLACE = {
+    "torso": (46.0, 50.0, 0.0, 1.0),
+    "head": (40.0, 40.0, 0.0, -6.0),
+    "cloak_upper": (38.0, 32.0, 8.0, 0.0),
+    "cloak_lower": (42.0, 34.0, 10.0, 0.0),
+    "arm_upper": (26.0, 26.0, 6.5, 0.0),
+    "arm_lower": (28.0, 28.0, 6.0, 0.0),
+    "leg_upper": (30.0, 30.0, 7.0, 0.0),
+    "leg_lower": (34.0, 34.0, 8.0, -1.0),
+}
+
+# Joint radii in bone-local units. A parent segment's distal radius equals the
+# child segment's proximal radius, and both caps are centred on the shared
+# joint, so every bend stays a seamless round joint.
+ARM_SHOULDER_R = 3.7
+ARM_ELBOW_R = 3.0
+ARM_WRIST_R = 2.5
+LEG_HIP_R = 5.0
+LEG_KNEE_R = 3.9
+LEG_ANKLE_R = 3.2
+CLOAK_ROOT_R = 6.0
+CLOAK_MID_R = 6.6
+BOOT_SOLE_X = 19.0  # bone-local x of the flat boot sole (tuned so soles sit at y = 0)
+
 
 def make_cell(draw_fn) -> Image.Image:
     im = Image.new("RGBA", (SC, SC), (0, 0, 0, 0))
@@ -62,155 +101,212 @@ def make_cell(draw_fn) -> Image.Image:
     return im.resize((CELL, CELL), Image.Resampling.LANCZOS)
 
 
+class PartSpace:
+    """Maps bone-local units of one attachment to supersampled cell pixels."""
+
+    def __init__(self, name: str):
+        self.w, self.h, self.ox, self.oy = PART_PLACE[name]
+
+    def p(self, x: float, y: float):
+        return (SC / 2 + (x - self.ox) / self.w * SC, SC / 2 + (y - self.oy) / self.h * SC)
+
+    def r(self, radius: float) -> float:
+        # Attachments are square (w == h) so circles stay circular.
+        return radius / self.w * SC
+
+    def poly(self, pts):
+        return [self.p(x, y) for x, y in pts]
+
+    def box(self, x0: float, y0: float, x1: float, y1: float):
+        ax, ay = self.p(x0, y0)
+        bx, by = self.p(x1, y1)
+        return (ax, ay, bx, by)
+
+
+def disc(d, c, r, fill):
+    d.ellipse((c[0] - r, c[1] - r, c[0] + r, c[1] + r), fill=fill)
+
+
+def capsule(d, p0, r0, p1, r1, fill):
+    """Tapered capsule: cap of radius r0 centred on p0, cap r1 centred on p1."""
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    dist = math.hypot(dx, dy)
+    ux, uy = dx / dist, dy / dist
+    beta = math.acos(max(-1.0, min(1.0, (r0 - r1) / dist)))
+    pts = []
+    steps = 28
+    # Distal cap: from +beta around the far side (+u) to -beta.
+    for i in range(steps + 1):
+        a = beta - (2.0 * beta) * i / steps
+        ca, sa = math.cos(a), math.sin(a)
+        nx, ny = ux * ca - uy * sa, ux * sa + uy * ca
+        pts.append((p1[0] + r1 * nx, p1[1] + r1 * ny))
+    # Proximal cap: same-side normals (+/-beta from u), swept around the back (-u).
+    for i in range(steps + 1):
+        a = -beta - (2.0 * math.pi - 2.0 * beta) * i / steps
+        ca, sa = math.cos(a), math.sin(a)
+        nx, ny = ux * ca - uy * sa, ux * sa + uy * ca
+        pts.append((p0[0] + r0 * nx, p0[1] + r0 * ny))
+    d.polygon(pts, fill=fill)
+    disc(d, p0, r0, fill)
+    disc(d, p1, r1, fill)
+
+
 def draw_torso(im, d):
-    cx, cy = SC // 2, SC // 2
-    # Traveler coat silhouette (upright)
-    poly = [
-        (cx - 34, cy - 66),
-        (cx + 32, cy - 66),
-        (cx + 42, cy - 16),
-        (cx + 48, cy + 56),
-        (cx - 46, cy + 58),
-        (cx - 38, cy - 12),
+    s = PartSpace("torso")
+    # Traveler coat: shoulders tucked under the scarf, hem flaring down past
+    # the pelvis so the thighs emerge from underneath the coat.
+    coat = [
+        (-7.6, -15.2),
+        (7.4, -15.2),
+        (9.6, -10.0),
+        (9.8, -2.0),
+        (10.8, 8.0),
+        (12.2, 19.6),
+        (6.0, 20.4),
+        (0.0, 19.8),
+        (-6.0, 20.4),
+        (-12.0, 19.6),
+        (-10.6, 8.0),
+        (-9.6, -2.0),
+        (-9.4, -10.0),
     ]
-    d.polygon(poly, fill=BODY_MID)
-    # Inner shading
-    inner = [
-        (cx - 24, cy - 58),
-        (cx + 22, cy - 58),
-        (cx + 30, cy + 48),
-        (cx - 34, cy + 48),
-    ]
-    d.polygon(inner, fill=BODY_DARK)
-    # Collar / scarf wrap
-    d.rounded_rectangle((cx - 38, cy - 76, cx + 36, cy - 48), radius=14, fill=CLOAK_MID)
-    # Cool moonlit rim on back (left) edge
-    d.line([(cx - 34, cy - 66), (cx - 38, cy - 12), (cx - 46, cy + 56)], fill=RIM_COOL, width=7)
-    d.line([(cx - 36, cy - 72), (cx + 32, cy - 72)], fill=RIM_COOL, width=5)
-    # Warm lantern catchlight on front (right) edge
-    d.line([(cx + 32, cy - 58), (cx + 42, cy - 14), (cx + 46, cy + 48)], fill=RIM_WARM, width=5)
+    d.polygon(s.poly(coat), fill=SIL_BASE)
+    # Rounded shoulders
+    disc(d, s.p(-5.0, -10.0), s.r(4.6), SIL_BASE)
+    disc(d, s.p(5.0, -10.0), s.r(4.6), SIL_BASE)
+    # Soft inner shading on the back half of the coat (no outline)
+    shade = [(-8.6, -9.0), (-3.0, -9.0), (-3.6, 18.6), (-10.8, 18.8), (-9.4, 6.0)]
+    d.polygon(s.poly(shade), fill=SIL_SHADE)
+    # Solid hip / pelvis mass under the hem, bridging both hip joints
+    d.ellipse(s.box(-8.6, 11.0, 8.6, 20.2), fill=SIL_BASE)
+    # Scarf / collar wrapped around the neck base; the head's neck sinks into it
+    d.rounded_rectangle(s.box(-9.2, -16.4, 9.0, -8.6), radius=s.r(3.6), fill=SCARF)
+    d.polygon(s.poly([(-8.6, -10.4), (-3.0, -9.6), (-6.4, -3.0), (-9.4, -4.2)]), fill=SCARF_SHADE)
+    d.polygon(s.poly([(2.6, -9.6), (6.4, -9.8), (7.6, -2.6), (4.4, -2.2)]), fill=SCARF)
     # Belt + brass buckle
-    d.rounded_rectangle((cx - 40, cy + 12, cx + 42, cy + 28), radius=5, fill=(18, 22, 32, 255))
-    d.rounded_rectangle((cx + 6, cy + 10, cx + 24, cy + 30), radius=4, fill=BRASS)
+    d.polygon(s.poly([(-10.0, 6.6), (10.2, 6.6), (10.5, 9.4), (-10.3, 9.4)]), fill=SIL_DEEP)
+    d.rounded_rectangle(s.box(1.2, 6.0, 4.8, 10.0), radius=s.r(0.8), fill=BRASS)
 
 
 def draw_head(im, d):
-    cx, cy = SC // 2, SC // 2 + 8
-    # Tousled twilight hair tufts on back/top
+    s = PartSpace("head")
+    # Neck + chin column reaching well below the head pivot (0, 0) so it stays
+    # buried inside the scarf even when the head tilts.
+    d.polygon(s.poly([(-3.4, -6.0), (3.6, -6.0), (3.8, 6.2), (-3.6, 6.2)]), fill=SIL_BASE)
+    d.ellipse(s.box(-3.6, 4.0, 3.8, 7.0), fill=SIL_BASE)
+    # Tousled hair tufts swept back
     tufts = [
-        [(cx - 58, cy - 18), (cx - 82, cy - 36), (cx - 42, cy - 44)],
-        [(cx - 44, cy - 46), (cx - 64, cy - 76), (cx - 18, cy - 64)],
-        [(cx - 18, cy - 62), (cx - 14, cy - 88), (cx + 16, cy - 62)],
-        [(cx + 12, cy - 60), (cx + 34, cy - 76), (cx + 42, cy - 44)],
-        [(cx - 62, cy + 6), (cx - 78, cy + 18), (cx - 48, cy + 26)],
+        [(-6.0, -12.0), (-12.6, -14.6), (-6.4, -16.6)],
+        [(-5.0, -15.0), (-8.4, -20.4), (-1.6, -18.4)],
+        [(-1.0, -17.4), (0.6, -22.0), (4.2, -17.6)],
+        [(3.4, -16.8), (7.6, -19.4), (7.6, -14.6)],
     ]
     for t in tufts:
-        d.polygon(t, fill=BODY_DARK)
-    # Skull
-    d.ellipse((cx - 58, cy - 62, cx + 56, cy + 50), fill=BODY_DARK)
-    # Slight hood/cheek volume
-    d.ellipse((cx - 48, cy - 52, cx + 48, cy + 42), fill=BODY_MID)
-    # Cool rim arc along top-back
-    d.arc((cx - 60, cy - 64, cx + 56, cy + 50), start=155, end=310, fill=RIM_COOL, width=7)
-    # Warm subtle chin/brow catchlight on right
-    d.arc((cx - 54, cy - 58, cx + 56, cy + 48), start=-35, end=40, fill=RIM_WARM, width=4)
+        d.polygon(s.poly(t), fill=SIL_BASE)
+    # Rounded hood / hair mass, fuller than the face
+    d.ellipse(s.box(-9.8, -18.6, 8.6, -0.6), fill=SIL_BASE)
+    # Face slightly forward, jaw rounding into the neck
+    d.ellipse(s.box(-7.6, -16.4, 9.4, -1.2), fill=SIL_BASE)
+    d.polygon(s.poly([(4.0, -8.0), (9.2, -7.2), (8.4, -3.6), (4.0, -2.4)]), fill=SIL_BASE)
+    # Back of the hood a touch deeper for volume
+    d.ellipse(s.box(-9.2, -17.4, -2.0, -3.0), fill=SIL_SHADE)
+    # Subtle cool rim only along the outer top-back contour of the hood
+    d.arc(s.box(-9.8, -18.6, 8.6, -0.6), start=170, end=285, fill=RIM_SOFT, width=4)
 
 
 def draw_eyes_open(im, d):
-    cx, cy = SC // 2 + 18, SC // 2 + 4
-    # Soft glow layer
+    s = PartSpace("head")
+    ex, ey = s.p(4.6, -9.6)
     glow = Image.new("RGBA", (SC, SC), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow, "RGBA")
-    gd.ellipse((cx - 26, cy - 16, cx + 2, cy + 14), fill=EYE_HALO)
-    gd.ellipse((cx + 8, cy - 15, cx + 34, cy + 13), fill=EYE_HALO)
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=7))
+    rr = s.r(3.4)
+    gd.ellipse((ex - rr * 1.6, ey - rr, ex + rr * 1.6, ey + rr), fill=EYE_HALO)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
     im.alpha_composite(glow)
-    # Crisp bright eye cores
-    d.ellipse((cx - 20, cy - 10, cx - 4, cy + 8), fill=EYE_GLOW)
-    d.ellipse((cx + 14, cy - 9, cx + 28, cy + 7), fill=EYE_GLOW)
+    d = ImageDraw.Draw(im, "RGBA")
+    # Back eye (smaller) and front eye
+    bx, by = s.p(1.9, -9.6)
+    d.ellipse((bx - s.r(1.05), by - s.r(1.45), bx + s.r(1.05), by + s.r(1.45)), fill=EYE_GLOW)
+    fx, fy = s.p(6.2, -9.5)
+    d.ellipse((fx - s.r(1.25), fy - s.r(1.6), fx + s.r(1.25), fy + s.r(1.6)), fill=EYE_GLOW)
 
 
 def draw_eyes_blink(im, d):
-    cx, cy = SC // 2 + 18, SC // 2 + 6
-    d.arc((cx - 22, cy - 6, cx - 2, cy + 10), start=10, end=170, fill=EYE_GLOW, width=5)
-    d.arc((cx + 12, cy - 5, cx + 30, cy + 9), start=10, end=170, fill=EYE_GLOW, width=5)
+    s = PartSpace("head")
+    bx, by = s.p(1.9, -9.4)
+    fx, fy = s.p(6.2, -9.3)
+    d.arc((bx - s.r(1.3), by - s.r(1.0), bx + s.r(1.3), by + s.r(1.2)), start=15, end=165, fill=EYE_GLOW, width=4)
+    d.arc((fx - s.r(1.5), fy - s.r(1.0), fx + s.r(1.5), fy + s.r(1.2)), start=15, end=165, fill=EYE_GLOW, width=4)
 
 
 def draw_cloak_upper(im, d):
-    # Horizontal along +x (pivot at left x=28, cy=SC//2)
-    cy = SC // 2
-    poly = [
-        (24, cy - 28),
-        (SC - 20, cy - 42),
-        (SC - 12, cy + 38),
-        (24, cy + 26),
-    ]
-    d.polygon(poly, fill=CLOAK_MID)
-    d.polygon([(36, cy - 16), (SC - 26, cy - 26), (SC - 20, cy + 24), (36, cy + 16)], fill=CLOAK_DARK)
-    d.line([(26, cy - 28), (SC - 20, cy - 42)], fill=RIM_COOL, width=6)
+    s = PartSpace("cloak_upper")
+    # Proximal cap centred on the cloak root, buried in the scarf / upper back.
+    p0 = s.p(0.0, 0.0)
+    p1 = s.p(16.0, 0.0)
+    capsule(d, p0, s.r(CLOAK_ROOT_R), p1, s.r(CLOAK_MID_R), CLOAK_BASE)
+    d.polygon(s.poly([(2.0, 1.6), (16.0, 2.2), (16.0, 6.2), (1.0, 5.4)]), fill=CLOAK_SHADE)
+    # Soft rim on the outer flowing top edge only
+    a = s.p(3.0, -5.4)
+    b = s.p(15.0, -6.2)
+    d.line([a, b], fill=RIM_SOFT, width=4)
 
 
 def draw_cloak_lower(im, d):
-    # Horizontal tapered flowing tail along +x
-    cy = SC // 2
-    poly = [
-        (20, cy - 38),
-        (SC - 30, cy - 22),
-        (SC - 10, cy - 6),
-        (SC - 42, cy + 6),
-        (SC - 16, cy + 22),
-        (SC - 46, cy + 36),
-        (20, cy + 36),
+    s = PartSpace("cloak_lower")
+    p0 = s.p(0.0, 0.0)
+    p1 = s.p(15.0, 0.0)
+    capsule(d, p0, s.r(CLOAK_MID_R), p1, s.r(5.4), CLOAK_BASE)
+    # Ragged flowing tail continuing past the lower cloak bone
+    tail = [
+        (13.0, -5.2),
+        (21.0, -4.4),
+        (19.0, -1.6),
+        (22.6, 0.6),
+        (18.6, 2.4),
+        (21.4, 5.0),
+        (13.0, 5.2),
     ]
-    d.polygon(poly, fill=CLOAK_MID)
-    d.polygon([(30, cy - 22), (SC - 46, cy - 10), (SC - 54, cy + 20), (30, cy + 22)], fill=CLOAK_DARK)
-    d.line([(22, cy - 38), (SC - 30, cy - 22), (SC - 10, cy - 6)], fill=RIM_COOL, width=6)
+    d.polygon(s.poly(tail), fill=CLOAK_BASE)
+    d.polygon(s.poly([(2.0, 2.0), (18.0, 2.4), (17.0, 5.0), (1.0, 5.6)]), fill=CLOAK_SHADE)
+    a = s.p(2.0, -6.2)
+    b = s.p(14.0, -5.2)
+    d.line([a, b], fill=RIM_SOFT, width=4)
 
 
 def draw_arm_upper(im, d):
-    # Horizontal along +x: pivot at x=36, distal at x=SC-32
-    cy = SC // 2
-    d.rounded_rectangle((28, cy - 24, SC - 26, cy + 24), radius=22, fill=BODY_MID)
-    d.rounded_rectangle((36, cy - 16, SC - 34, cy + 16), radius=14, fill=BODY_DARK)
-    d.line([(42, cy - 23), (SC - 38, cy - 23)], fill=RIM_COOL, width=5)
+    s = PartSpace("arm_upper")
+    capsule(d, s.p(0.0, 0.0), s.r(ARM_SHOULDER_R), s.p(13.0, 0.0), s.r(ARM_ELBOW_R), SIL_BASE)
 
 
 def draw_arm_lower(im, d):
-    # Horizontal forearm + cuff + hand along +x
-    cy = SC // 2
-    d.rounded_rectangle((26, cy - 20, SC - 48, cy + 20), radius=18, fill=BODY_MID)
-    # Cuff
-    d.rounded_rectangle((SC - 68, cy - 22, SC - 46, cy + 22), radius=6, fill=CLOAK_MID)
-    # Gloved hand
-    d.ellipse((SC - 54, cy - 18, SC - 18, cy + 18), fill=BODY_DARK)
-    d.line([(36, cy - 19), (SC - 56, cy - 19)], fill=RIM_COOL, width=5)
-    d.arc((SC - 54, cy - 18, SC - 18, cy + 18), start=-60, end=60, fill=RIM_WARM, width=5)
+    s = PartSpace("arm_lower")
+    capsule(d, s.p(0.0, 0.0), s.r(ARM_ELBOW_R), s.p(12.0, 0.0), s.r(ARM_WRIST_R), SIL_BASE)
+    # Cuff and mitten hand, overlapping the wrist so no seam shows
+    d.polygon(s.poly([(10.4, -3.0), (12.4, -3.0), (12.4, 3.0), (10.4, 3.0)]), fill=SCARF_SHADE)
+    d.ellipse(s.box(11.6, -3.1, 16.6, 3.1), fill=SIL_BASE)
 
 
 def draw_leg_upper(im, d):
-    # Horizontal thigh along +x
-    cy = SC // 2
-    d.rounded_rectangle((24, cy - 28, SC - 24, cy + 28), radius=24, fill=BODY_MID)
-    d.rounded_rectangle((34, cy - 18, SC - 34, cy + 18), radius=16, fill=BODY_DARK)
-    d.line([(40, cy - 26), (SC - 36, cy - 26)], fill=RIM_COOL, width=5)
+    s = PartSpace("leg_upper")
+    capsule(d, s.p(0.0, 0.0), s.r(LEG_HIP_R), s.p(14.0, 0.0), s.r(LEG_KNEE_R), SIL_BASE)
 
 
 def draw_leg_lower(im, d):
-    # Horizontal shin along +x, boot at right end pointing -y (so when bone rot=90 pointing down, boot toe points +x!)
-    cy = SC // 2
-    d.rounded_rectangle((24, cy - 20, SC - 48, cy + 20), radius=16, fill=BODY_MID)
-    # Boot ankle & toe (toe points toward -y in local bone space => +x when hanging down at rot=90)
+    s = PartSpace("leg_lower")
+    capsule(d, s.p(0.0, 0.0), s.r(LEG_KNEE_R), s.p(14.5, 0.0), s.r(LEG_ANKLE_R), SIL_BASE)
+    # Boot: ankle cuff overlapping the shin, flat sole at BOOT_SOLE_X, toe toward -y
     boot = [
-        (SC - 66, cy - 22),
-        (SC - 22, cy - 22),
-        (SC - 18, cy - 48),  # toe tip pointing toward -y
-        (SC - 44, cy - 44),
-        (SC - 54, cy - 22),
+        (13.2, -3.6),
+        (BOOT_SOLE_X, -3.8),
+        (BOOT_SOLE_X, -8.4),
+        (BOOT_SOLE_X - 2.2, -8.8),
+        (BOOT_SOLE_X - 3.6, -5.0),
+        (13.2, -4.2),
     ]
-    d.rounded_rectangle((SC - 68, cy - 24, SC - 20, cy + 24), radius=12, fill=BOOT_DARK)
-    d.polygon(boot, fill=BOOT_DARK)
-    d.line([(36, cy - 19), (SC - 58, cy - 19)], fill=RIM_COOL, width=5)
-    d.line([(SC - 22, cy - 22), (SC - 18, cy - 48)], fill=RIM_COOL, width=4)
+    d.polygon(s.poly(boot), fill=BOOT_BASE)
+    d.rounded_rectangle(s.box(13.0, -4.0, BOOT_SOLE_X, 3.8), radius=s.r(1.4), fill=BOOT_BASE)
 
 
 def draw_lantern(im, d):
@@ -281,9 +377,9 @@ def build_skeleton_sheet() -> None:
         {"name": "root"},
         {"name": "pelvis", "parent": "root", "x": 0, "y": -34},
         {"name": "torso", "parent": "pelvis", "x": 0, "y": -14, "length": 22},
-        {"name": "cloak_upper", "parent": "torso", "x": -6, "y": -11, "rot": 122, "length": 18},
+        {"name": "cloak_upper", "parent": "torso", "x": -3, "y": -11, "rot": 122, "length": 18},
         {"name": "cloak_lower", "parent": "cloak_upper", "x": 16, "y": 0, "rot": -10, "length": 20},
-        {"name": "head", "parent": "torso", "x": 1, "y": -20, "length": 16},
+        {"name": "head", "parent": "torso", "x": 1, "y": -13, "length": 16},
         {"name": "arm_back_upper", "parent": "torso", "x": -5, "y": -10, "rot": 102, "length": 14},
         {"name": "arm_back_lower", "parent": "arm_back_upper", "x": 13, "y": 0, "rot": -14, "length": 13},
         {"name": "arm_front_upper", "parent": "torso", "x": 5, "y": -10, "rot": 66, "length": 14},
@@ -297,16 +393,16 @@ def build_skeleton_sheet() -> None:
 
     attachments = [
         {"name": "shadow_base", "region": "shadow_base", "w": 54, "h": 18, "ox": 0, "oy": -2},
-        {"name": "cloak_upper", "region": "cloak_upper", "w": 30, "h": 26, "ox": 10, "oy": 0},
-        {"name": "cloak_lower", "region": "cloak_lower", "w": 32, "h": 26, "ox": 11, "oy": 0},
-        {"name": "arm_upper", "region": "arm_upper", "w": 22, "h": 22, "ox": 7, "oy": 0},
-        {"name": "arm_lower", "region": "arm_lower", "w": 22, "h": 22, "ox": 7, "oy": 0},
-        {"name": "leg_upper", "region": "leg_upper", "w": 24, "h": 24, "ox": 8, "oy": 0},
-        {"name": "leg_lower", "region": "leg_lower", "w": 25, "h": 25, "ox": 8, "oy": -1},
-        {"name": "torso", "region": "torso", "w": 40, "h": 42, "ox": 0, "oy": 0},
-        {"name": "head", "region": "head", "w": 34, "h": 34, "ox": 0, "oy": -5},
-        {"name": "eyes_open", "region": "eyes_open", "w": 34, "h": 34, "ox": 0, "oy": -5},
-        {"name": "eyes_blink", "region": "eyes_blink", "w": 34, "h": 34, "ox": 0, "oy": -5},
+        {"name": "cloak_upper", "region": "cloak_upper", "w": 38, "h": 32, "ox": 8, "oy": 0},
+        {"name": "cloak_lower", "region": "cloak_lower", "w": 42, "h": 34, "ox": 10, "oy": 0},
+        {"name": "arm_upper", "region": "arm_upper", "w": 26, "h": 26, "ox": 6.5, "oy": 0},
+        {"name": "arm_lower", "region": "arm_lower", "w": 28, "h": 28, "ox": 6, "oy": 0},
+        {"name": "leg_upper", "region": "leg_upper", "w": 30, "h": 30, "ox": 7, "oy": 0},
+        {"name": "leg_lower", "region": "leg_lower", "w": 34, "h": 34, "ox": 8, "oy": -1},
+        {"name": "torso", "region": "torso", "w": 46, "h": 50, "ox": 0, "oy": 1},
+        {"name": "head", "region": "head", "w": 40, "h": 40, "ox": 0, "oy": -6},
+        {"name": "eyes_open", "region": "eyes_open", "w": 40, "h": 40, "ox": 0, "oy": -6},
+        {"name": "eyes_blink", "region": "eyes_blink", "w": 40, "h": 40, "ox": 0, "oy": -6},
         {"name": "lantern", "region": "lantern", "w": 32, "h": 32, "ox": 10, "oy": 0},
     ]
 
@@ -315,10 +411,10 @@ def build_skeleton_sheet() -> None:
         {"name": "shadow_slot", "bone": "root", "attachment": "shadow_base"},
         {"name": "cloak_lower_slot", "bone": "cloak_lower", "attachment": "cloak_lower"},
         {"name": "cloak_upper_slot", "bone": "cloak_upper", "attachment": "cloak_upper"},
-        {"name": "arm_back_upper_slot", "bone": "arm_back_upper", "attachment": "arm_upper"},
-        {"name": "arm_back_lower_slot", "bone": "arm_back_lower", "attachment": "arm_lower"},
-        {"name": "leg_back_upper_slot", "bone": "leg_back_upper", "attachment": "leg_upper"},
-        {"name": "leg_back_lower_slot", "bone": "leg_back_lower", "attachment": "leg_lower"},
+        {"name": "arm_back_upper_slot", "bone": "arm_back_upper", "attachment": "arm_upper", "color": "b4bed2ff"},
+        {"name": "arm_back_lower_slot", "bone": "arm_back_lower", "attachment": "arm_lower", "color": "b4bed2ff"},
+        {"name": "leg_back_upper_slot", "bone": "leg_back_upper", "attachment": "leg_upper", "color": "b4bed2ff"},
+        {"name": "leg_back_lower_slot", "bone": "leg_back_lower", "attachment": "leg_lower", "color": "b4bed2ff"},
         {"name": "torso_slot", "bone": "torso", "attachment": "torso"},
         {"name": "leg_front_upper_slot", "bone": "leg_front_upper", "attachment": "leg_upper"},
         {"name": "leg_front_lower_slot", "bone": "leg_front_lower", "attachment": "leg_lower"},
@@ -388,7 +484,7 @@ def build_skeleton_sheet() -> None:
         "walk": {
             "loop": True,
             "bones": {
-                "pelvis": {"translate": tr_keys([(0, 0.0, -33.4), (0.1, 0.0, -32.4), (0.2, 0.0, -33.8), (0.3, 0.0, -35.2), (0.4, 0.0, -33.4), (0.5, 0.0, -32.4), (0.6, 0.0, -33.8), (0.7, 0.0, -35.2), (0.8, 0.0, -33.4)])},
+                "pelvis": {"translate": tr_keys([(0.0, 0.0, -31.9), (0.025, 0.0, -32.33), (0.05, 0.0, -33.12), (0.075, 0.0, -33.29), (0.0875, 0.0, -33.74), (0.1, 0.0, -33.87), (0.125, 0.0, -34.02), (0.15, 0.0, -34.34), (0.175, 0.0, -34.52), (0.2, 0.0, -34.55), (0.2125, 0.0, -34.6), (0.225, 0.0, -35.05), (0.2375, 0.0, -35.45), (0.25, 0.0, -35.27), (0.275, 0.0, -35.28), (0.3, 0.0, -35.24), (0.325, 0.0, -35.23), (0.3375, 0.0, -34.95), (0.35, 0.0, -34.17), (0.3625, 0.0, -32.95), (0.37, 0.0, -32.25), (0.375, 0.0, -32.15), (0.4, 0.0, -31.9), (0.425, 0.0, -32.33), (0.45, 0.0, -33.12), (0.475, 0.0, -33.29), (0.4875, 0.0, -33.74), (0.5, 0.0, -33.87), (0.525, 0.0, -34.02), (0.55, 0.0, -34.34), (0.575, 0.0, -34.52), (0.6, 0.0, -34.55), (0.6125, 0.0, -34.6), (0.625, 0.0, -35.05), (0.6375, 0.0, -35.45), (0.65, 0.0, -35.27), (0.675, 0.0, -35.28), (0.7, 0.0, -35.24), (0.725, 0.0, -35.23), (0.7375, 0.0, -34.95), (0.75, 0.0, -34.17), (0.7625, 0.0, -32.95), (0.77, 0.0, -32.25), (0.775, 0.0, -32.15), (0.8, 0.0, -31.9)])},
                 "torso": {"rotate": rot_keys([(0, 5.0), (0.1, 6.0), (0.2, 5.0), (0.3, 4.0), (0.4, 5.0), (0.5, 6.0), (0.6, 5.0), (0.7, 4.0), (0.8, 5.0)])},
                 "head": {"rotate": rot_keys([(0, -3.0), (0.1, -4.0), (0.2, -3.0), (0.3, -2.0), (0.4, -3.0), (0.5, -4.0), (0.6, -3.0), (0.7, -2.0), (0.8, -3.0)])},
                 "cloak_upper": {"rotate": rot_keys([(0, 138.0), (0.1, 144.0), (0.2, 140.0), (0.3, 134.0), (0.4, 138.0), (0.5, 144.0), (0.6, 140.0), (0.7, 134.0), (0.8, 138.0)])},
@@ -407,7 +503,7 @@ def build_skeleton_sheet() -> None:
         "run": {
             "loop": True,
             "bones": {
-                "pelvis": {"translate": tr_keys([(0, 0.0, -33.0), (0.07, 0.0, -31.6), (0.14, 0.0, -35.0), (0.21, 0.0, -36.6), (0.28, 0.0, -33.0), (0.35, 0.0, -31.6), (0.42, 0.0, -35.0), (0.49, 0.0, -36.6), (0.56, 0.0, -33.0)])},
+                "pelvis": {"translate": tr_keys([(0.0, 0.0, -33.0), (0.02, 0.0, -32.56), (0.04, 0.0, -32.33), (0.06, 0.0, -33.01), (0.08, 0.0, -33.33), (0.1, 0.0, -34.2), (0.12, 0.0, -34.65), (0.14, 0.0, -35.0), (0.16, 0.0, -35.27), (0.18, 0.0, -35.99), (0.2, 0.0, -36.53), (0.22, 0.0, -36.45), (0.24, 0.0, -35.24), (0.26, 0.0, -33.61), (0.28, 0.0, -33.0), (0.3, 0.0, -32.56), (0.32, 0.0, -32.33), (0.34, 0.0, -33.01), (0.36, 0.0, -33.33), (0.38, 0.0, -34.2), (0.4, 0.0, -34.65), (0.42, 0.0, -35.0), (0.44, 0.0, -35.27), (0.46, 0.0, -35.99), (0.48, 0.0, -36.53), (0.5, 0.0, -36.45), (0.52, 0.0, -35.24), (0.54, 0.0, -33.61), (0.56, 0.0, -33.0)])},
                 "torso": {"rotate": rot_keys([(0, 16.0), (0.07, 18.0), (0.14, 16.0), (0.21, 14.0), (0.28, 16.0), (0.35, 18.0), (0.42, 16.0), (0.49, 14.0), (0.56, 16.0)])},
                 "head": {"rotate": rot_keys([(0, -10.0), (0.07, -11.0), (0.14, -10.0), (0.21, -9.0), (0.28, -10.0), (0.35, -11.0), (0.42, -10.0), (0.49, -9.0), (0.56, -10.0)])},
                 "cloak_upper": {"rotate": rot_keys([(0, 150.0), (0.07, 156.0), (0.14, 150.0), (0.21, 146.0), (0.28, 150.0), (0.35, 156.0), (0.42, 150.0), (0.49, 146.0), (0.56, 150.0)])},
@@ -514,6 +610,13 @@ def build_skeleton_sheet() -> None:
         "animations": animations,
     }
     out_json = ROOT / "assets" / "skeleton" / "duskward_walker.json"
+    # Linear pelvis curves keep the stance-foot grounding keys from easing
+    # past the ground between samples.
+    for clip_name in ("walk", "run"):
+        for key in rig["animations"][clip_name]["bones"]["pelvis"]["translate"]:
+            if "curve" in key:
+                key["curve"] = [0.0, 0.0, 1.0, 1.0]
+
     out_json.write_text(json.dumps(rig, indent=2) + "\n", encoding="utf-8")
 
 
