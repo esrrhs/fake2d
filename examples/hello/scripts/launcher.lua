@@ -684,20 +684,28 @@ function update(dt)
     end
 
     -- Touch vertical drag-to-scroll on mobile/tablet (tap launches on release).
+    -- A tap counts as a drag only once the finger moves farther than
+    -- TAP_SLOP logical units from where it landed. Summing per-frame deltas
+    -- turned ordinary finger jitter into a "drag", so the release was
+    -- swallowed and the catalog never opened the demo.
     local touch_commit = false
+    local TAP_SLOP = 32.0
     if input_is_touch_device() then
         if input_touch_pressed() then
-            S.touch_drag_dist = 0
+            S.touch_start_x = input_mouse_x()
+            S.touch_start_y = input_mouse_y()
             S.touch_scroll_acc = 0
             S.touch_dragged = 0
         end
-        if input_touch_count() >= 1 then
-            local dy = input_touch_dy(1)
-            local dx = input_touch_dx(1)
-            S.touch_drag_dist = (S.touch_drag_dist or 0) + math.abs(dx) + math.abs(dy)
-            if S.touch_drag_dist > 14 then
+        if S.touch_start_x ~= nil then
+            local mx = input_mouse_x() - S.touch_start_x
+            local my = input_mouse_y() - S.touch_start_y
+            if mx * mx + my * my > TAP_SLOP * TAP_SLOP then
                 S.touch_dragged = 1
             end
+        end
+        if input_touch_count() >= 1 then
+            local dy = input_touch_dy(1)
             S.touch_scroll_acc = (S.touch_scroll_acc or 0) - dy
             while S.touch_scroll_acc >= 32 do
                 S.top = S.top + 1
