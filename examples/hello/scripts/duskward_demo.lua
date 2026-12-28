@@ -16,7 +16,8 @@
 --     controls for desktop, phone portrait, and phone landscape.
 --
 -- Controls: A/D or Arrows move, Shift run, Space/W/Up jump, E grab/release rope,
---           K sever/ragdoll, R reset. Touch pads available on touch/portrait.
+--           K sever/ragdoll, R reset. Touch: left 360-degree joystick +
+--           right JUMP / ROPE circular buttons on touch devices / portrait.
 -- Headless self-checks: DUSKWARD_TEST=1 / LIMBO_TEST=1 tests water buoyancy &
 -- sever tethers; DUSKWARD_TEST=2 / LIMBO_TEST=2 drives right and logs
 -- "duskward: walk PASS".
@@ -137,6 +138,7 @@ local function reset_state()
     S.rope_tex = 0
     S.water_tex = 0
     S.glow_tex = 0
+    S.circle_tex = 0
     S.skel_asset = 0
     S.skel_hero = 0
     S.lantern_bone = -1
@@ -193,14 +195,23 @@ local function reset_state()
     S.portrait = 0
     S.show_touch = 0
     -- Per-frame touch button states
-    S.t_left = 0
-    S.t_right = 0
     S.t_jump = 0
     S.t_jump_prev = 0
     S.t_rope = 0
     S.t_rope_prev = 0
     S.t_sever_prev = 0
     S.t_reset_prev = 0
+    -- Bound finger ids. Browser touch identifiers may be 0, so nil = unbound.
+    S.stick_touch_id = nil
+    S.jump_touch_id = nil
+    S.rope_touch_id = nil
+    S.mouse_role = nil
+    S.stick_active = 0
+    S.stick_axis = 0.0
+    S.stick_dx = 0.0
+    S.stick_dy = 0.0
+    S.knob_dx = 0.0
+    S.knob_dy = 0.0
     S.lantern_wx = SPAWN_X + 14.0
     S.lantern_wy = SPAWN_Y - 6.0
     -- Alive platformer controller state
@@ -229,6 +240,8 @@ local function init_assets()
     S.rope_tex = sprite_load("assets/art/duskward_rope.png")
     S.water_tex = sprite_load("assets/art/duskward_water.png")
     S.glow_tex = sprite_load("assets/art/glow.png")
+    -- Anti-aliased white disc (shared with Slingshot Siege) for round touch controls.
+    S.circle_tex = sprite_load("assets/art/slingshot_circle.png")
     S.skel_asset = skel_load("assets/skeleton/duskward_walker.json")
     if S.skel_asset ~= 0 then
         S.skel_hero = skel_create(S.skel_asset)
@@ -638,18 +651,24 @@ local function approach(v, target, max_delta)
     return math.max(target, v - max_delta)
 end
 
+-- S.drive_analog: nil for digital keyboard input, otherwise the joystick axis in [-1, 1].
 local function drive(dir, sprint, dt)
+    local analog = S.drive_analog
     if dt <= 0.0 or S.hd_torso == 0 or S.alive == 0 then
         return
     end
     local vx = phys_vx(S.hd_torso)
     local vy = phys_vy(S.hd_torso)
+    local push = dir
+    if analog ~= nil then
+        push = analog
+    end
     if S.grabbed == 1 then
-        if dir ~= 0.0 then
-            S.face = dir
-            phys_apply_force(S.hd_torso, dir * 150000.0, 0.0, phys_x(S.hd_torso), phys_y(S.hd_torso))
+        if push ~= 0.0 then
+            S.face = push > 0.0 and 1.0 or -1.0
+            phys_apply_force(S.hd_torso, push * 150000.0, 0.0, phys_x(S.hd_torso), phys_y(S.hd_torso))
             if S.rope_tip ~= 0 then
-                phys_apply_force(S.rope_tip, dir * 60000.0, 0.0, phys_x(S.rope_tip), phys_y(S.rope_tip))
+                phys_apply_force(S.rope_tip, push * 60000.0, 0.0, phys_x(S.rope_tip), phys_y(S.rope_tip))
             end
         end
         return
@@ -657,22 +676,29 @@ local function drive(dir, sprint, dt)
 
     local max_spd = sprint and MAX_RUN or MAX_WALK
     local target = dir * max_spd
+    if analog ~= nil then
+        -- Analog stick: horizontal offset maps continuously up to full run speed.
+        target = analog * MAX_RUN
+    end
     local rate
     if in_water() and S.on_ground == 0 then
         target = dir * MAX_WALK * 0.62
+        if analog ~= nil then
+            target = analog * MAX_WALK * 0.62
+        end
         rate = 520.0
     elseif S.on_ground == 1 then
-        if dir == 0.0 then
+        if push == 0.0 then
             rate = 2600.0 -- crisp stop
-        elseif dir * vx < -5.0 then
+        elseif push * vx < -5.0 then
             rate = 3400.0 -- instant clean turnaround
         else
             rate = 1900.0
         end
     else
-        if dir == 0.0 then
+        if push == 0.0 then
             rate = 420.0
-        elseif dir * vx < -5.0 then
+        elseif push * vx < -5.0 then
             rate = 1700.0
         else
             rate = 1100.0
@@ -681,8 +707,8 @@ local function drive(dir, sprint, dt)
     vx = approach(vx, target, rate * dt)
     phys_set_vel(S.hd_torso, vx, vy)
 
-    if dir ~= 0.0 then
-        S.face = dir
+    if push ~= 0.0 then
+        S.face = push > 0.0 and 1.0 or -1.0
     end
 
     if S.on_ground == 1 and math.abs(vx) > 15.0 then
@@ -763,13 +789,19 @@ end
 
 local function touch_pad_layout()
     local u = ui_scale()
-    local pad_r = (S.portrait == 1 and 34.0 or 32.0) * u
-    local bottom_y = S.vh - S.sab - pad_r - (S.portrait == 1 and 26.0 or 20.0) * u
-    local lx = S.sal + pad_r + 20.0 * u
-    local rx = lx + pad_r * 2.0 + 18.0 * u
-    local jx = S.vw - S.sar - pad_r - 20.0 * u
-    local ropex = jx - pad_r * 2.0 - 16.0 * u
-    return pad_r, bottom_y, lx, rx, jx, ropex
+    local portrait = S.portrait == 1
+    -- Left 360-degree virtual joystick.
+    local base_r = (portrait and 50.0 or 60.0) * u
+    local stick_cx = S.sal + base_r + (portrait and 30.0 or 40.0) * u
+    local stick_cy = S.vh - S.sab - base_r - (portrait and 40.0 or 30.0) * u
+    -- Right thumb arc: large JUMP at the outer lower corner, smaller ROPE up-left of it.
+    local jump_r = (portrait and 35.0 or 40.0) * u
+    local jump_cx = S.vw - S.sar - jump_r - (portrait and 22.0 or 32.0) * u
+    local jump_cy = S.vh - S.sab - jump_r - (portrait and 30.0 or 24.0) * u
+    local rope_r = jump_r * 0.76
+    local rope_cx = jump_cx - jump_r * 1.02 - rope_r * 0.62
+    local rope_cy = jump_cy - jump_r * 1.00 - rope_r * 0.70
+    return stick_cx, stick_cy, base_r, jump_cx, jump_cy, jump_r, rope_cx, rope_cy, rope_r
 end
 
 local function hud_button_rects()
@@ -793,52 +825,172 @@ local function hit_rect(px, py, rx, ry, rw, rh)
     return px >= rx and px <= rx + rw and py >= ry and py <= ry + rh
 end
 
+local STICK_DEADZONE = 0.12
+
+-- Move the knob toward the bound pointer, clamped inside max travel (full 360).
+local function stick_follow(px, py, cx, cy, max_travel)
+    local dx = px - cx
+    local dy = py - cy
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > max_travel and len > 0.0 then
+        dx = dx * max_travel / len
+        dy = dy * max_travel / len
+    end
+    S.stick_dx = dx
+    S.stick_dy = dy
+    local raw = clamp(dx / max_travel, -1.0, 1.0)
+    local mag = math.abs(raw)
+    if mag <= STICK_DEADZONE then
+        S.stick_axis = 0.0
+    else
+        local scaled = (mag - STICK_DEADZONE) / (1.0 - STICK_DEADZONE)
+        S.stick_axis = raw < 0.0 and -scaled or scaled
+    end
+    S.stick_active = 1
+end
+
 local function poll_pointer_controls()
-    S.t_left = 0
-    S.t_right = 0
     S.t_jump = 0
     S.t_rope = 0
     local sever_down = 0
     local reset_down = 0
+    local rope_pressed = 0
+    local jump_pressed = 0
 
-    local pad_r, py_btn, lx, rx, jx, ropex = touch_pad_layout()
+    local stick_cx, stick_cy, base_r, jump_cx, jump_cy, jump_r, rope_cx, rope_cy, rope_r =
+        touch_pad_layout()
+    local max_travel = base_r * 0.72
     local h_y, h_h, s_x, s_w, r_x, r_w = hud_button_rects()
+    local touch_ui = S.show_touch == 1
 
-    local function test_pt(px, py)
+    -- Which control a fresh press lands on (HUD pills win over pads).
+    local function role_at(px, py)
         if hit_rect(px, py, s_x, h_y, s_w, h_h) then
-            sever_down = 1
-            return
+            return "sever"
         end
         if hit_rect(px, py, r_x, h_y, r_w, h_h) then
-            reset_down = 1
-            return
+            return "reset"
         end
-        if S.show_touch == 1 then
-            local hit_r = pad_r + 10.0
-            if hit_circle(px, py, lx, py_btn, hit_r) then
-                S.t_left = 1
-            elseif hit_circle(px, py, rx, py_btn, hit_r) then
-                S.t_right = 1
-            elseif hit_circle(px, py, jx, py_btn, hit_r) then
-                S.t_jump = 1
-            elseif hit_circle(px, py, ropex, py_btn, hit_r) then
-                S.t_rope = 1
+        if touch_ui then
+            if hit_circle(px, py, jump_cx, jump_cy, jump_r + 10.0) then
+                return "jump"
+            end
+            if hit_circle(px, py, rope_cx, rope_cy, rope_r + 10.0) then
+                return "rope"
+            end
+            if hit_circle(px, py, stick_cx, stick_cy, base_r * 1.5) then
+                return "stick"
             end
         end
+        return nil
     end
 
+    local stick_px, stick_py = nil, nil
     local tc = input_touch_count()
     if tc > 0 then
         S.show_touch = 1
-        for i = 0, tc - 1 do
-            test_pt(input_touch_x(i), input_touch_y(i))
+        touch_ui = true
+        S.mouse_role = nil
+        -- Lua touch indices are 1-based.
+        local alive = {}
+        for i = 1, tc do
+            alive[input_touch_id(i)] = i
         end
-    elseif input_mouse_down(0) then
-        test_pt(input_mouse_x(), input_mouse_y())
+        if S.stick_touch_id ~= nil and alive[S.stick_touch_id] == nil then
+            S.stick_touch_id = nil
+        end
+        if S.jump_touch_id ~= nil and alive[S.jump_touch_id] == nil then
+            S.jump_touch_id = nil
+        end
+        if S.rope_touch_id ~= nil and alive[S.rope_touch_id] == nil then
+            S.rope_touch_id = nil
+        end
+        for i = 1, tc do
+            local id = input_touch_id(i)
+            local px = input_touch_x(i)
+            local py = input_touch_y(i)
+            local bound = (S.stick_touch_id ~= nil and id == S.stick_touch_id)
+                or (S.jump_touch_id ~= nil and id == S.jump_touch_id)
+                or (S.rope_touch_id ~= nil and id == S.rope_touch_id)
+            if not bound and input_touch_phase(i) == "began" then
+                local role = role_at(px, py)
+                if role == "stick" and S.stick_touch_id == nil then
+                    S.stick_touch_id = id
+                elseif role == "jump" and S.jump_touch_id == nil then
+                    S.jump_touch_id = id
+                    jump_pressed = 1
+                elseif role == "rope" and S.rope_touch_id == nil then
+                    S.rope_touch_id = id
+                    rope_pressed = 1
+                end
+            end
+            if hit_rect(px, py, s_x, h_y, s_w, h_h) then
+                sever_down = 1
+            elseif hit_rect(px, py, r_x, h_y, r_w, h_h) then
+                reset_down = 1
+            end
+        end
+        if S.stick_touch_id ~= nil then
+            local i = alive[S.stick_touch_id]
+            stick_px = input_touch_x(i)
+            stick_py = input_touch_y(i)
+        end
+        if S.jump_touch_id ~= nil then
+            S.t_jump = 1
+        end
+        if S.rope_touch_id ~= nil then
+            S.t_rope = 1
+        end
+    else
+        -- No finger on glass: drop touch bindings; desktop mouse drives the controls.
+        S.stick_touch_id = nil
+        S.jump_touch_id = nil
+        S.rope_touch_id = nil
+        local mx = input_mouse_x()
+        local my = input_mouse_y()
+        if input_mouse_down(0) then
+            if S.mouse_role == nil and input_mouse_pressed(0) then
+                S.mouse_role = role_at(mx, my) or "none"
+                if S.mouse_role == "jump" then
+                    jump_pressed = 1
+                elseif S.mouse_role == "rope" then
+                    rope_pressed = 1
+                end
+            end
+            if S.mouse_role == "stick" then
+                stick_px = mx
+                stick_py = my
+            elseif S.mouse_role == "jump" then
+                S.t_jump = 1
+            elseif S.mouse_role == "rope" then
+                S.t_rope = 1
+            end
+            if hit_rect(mx, my, s_x, h_y, s_w, h_h) then
+                sever_down = 1
+            elseif hit_rect(mx, my, r_x, h_y, r_w, h_h) then
+                reset_down = 1
+            end
+        else
+            S.mouse_role = nil
+        end
     end
 
-    local jump_pressed = (S.t_jump == 1 and S.t_jump_prev == 0)
-    local rope_pressed = (S.t_rope == 1 and S.t_rope_prev == 0)
+    if stick_px ~= nil then
+        stick_follow(stick_px, stick_py, stick_cx, stick_cy, max_travel)
+    else
+        S.stick_active = 0
+        S.stick_axis = 0.0
+        S.stick_dx = 0.0
+        S.stick_dy = 0.0
+    end
+
+    -- Buttons bound mid-hold (e.g. after a reset) still count as held, not pressed.
+    if S.t_jump == 1 and S.t_jump_prev == 0 then
+        jump_pressed = 1
+    end
+    if S.t_rope == 1 and S.t_rope_prev == 0 then
+        rope_pressed = 1
+    end
     local sever_pressed = (sever_down == 1 and S.t_sever_prev == 0)
     local reset_pressed = (reset_down == 1 and S.t_reset_prev == 0)
 
@@ -847,7 +999,7 @@ local function poll_pointer_controls()
     S.t_sever_prev = sever_down
     S.t_reset_prev = reset_down
 
-    return jump_pressed, rope_pressed, sever_pressed, reset_pressed
+    return jump_pressed == 1, rope_pressed == 1, sever_pressed, reset_pressed
 end
 
 local function update_controls(dt)
@@ -883,11 +1035,23 @@ local function update_controls(dt)
         S.squash_t = math.min(0.0, S.squash_t + dt * 1.45)
     end
 
+    -- Knob follows the finger exactly while held, springs back on release.
+    if S.stick_active == 1 then
+        S.knob_dx = S.stick_dx
+        S.knob_dy = S.stick_dy
+    else
+        local k = clamp(dt * 16.0, 0.0, 1.0)
+        S.knob_dx = S.knob_dx + (0.0 - S.knob_dx) * k
+        S.knob_dy = S.knob_dy + (0.0 - S.knob_dy) * k
+        if math.abs(S.knob_dx) < 0.05 then S.knob_dx = 0.0 end
+        if math.abs(S.knob_dy) < 0.05 then S.knob_dy = 0.0 end
+    end
+
     local dir = 0.0
-    if input_key_down("a") or input_key_down("left") or S.t_left == 1 then
+    if input_key_down("a") or input_key_down("left") then
         dir = dir - 1.0
     end
-    if input_key_down("d") or input_key_down("right") or S.t_right == 1 then
+    if input_key_down("d") or input_key_down("right") then
         dir = dir + 1.0
     end
 
@@ -899,7 +1063,15 @@ local function update_controls(dt)
     local sprint = input_key_down("left shift") or input_key_down("right shift") or S.run_hold_t > 0.72
 
     if S.auto ~= 2 then
-        drive(dir, sprint, dt)
+        if dir == 0.0 and S.stick_active == 1 then
+            -- Joystick: analog axis drives speed; no hold-to-sprint timer.
+            S.drive_analog = S.stick_axis
+            drive(0.0, false, dt)
+            S.drive_analog = nil
+        else
+            S.drive_analog = nil
+            drive(dir, sprint, dt)
+        end
     end
 
     local jump_key_p = input_key_pressed("space") or input_key_pressed("w") or input_key_pressed("up")
@@ -912,7 +1084,11 @@ local function update_controls(dt)
 
     if S.jump_buf_t > 0.0 then
         if S.coyote_t > 0.0 or S.grabbed == 1 or in_water() then
-            do_jump(dir ~= 0.0 and dir or S.face)
+            local jump_dir = dir
+            if jump_dir == 0.0 and S.stick_active == 1 and S.stick_axis ~= 0.0 then
+                jump_dir = S.stick_axis > 0.0 and 1.0 or -1.0
+            end
+            do_jump(jump_dir ~= 0.0 and jump_dir or S.face)
         end
     end
 
@@ -1440,22 +1616,104 @@ local function current_zone_name()
     return "FAR SHORE"
 end
 
-local function draw_touch_button(cx, cy, bx, by, r, label, active, ar, ag, ab)
-    local fill_a = active and 0.48 or 0.24
-    local rim_a = active and 0.95 or 0.52
-    if S.glow_tex ~= 0 and active then
+local function draw_disc(x, y, r, cr, cg, cb, ca)
+    if S.circle_tex ~= 0 then
+        sprite_draw_tinted(S.circle_tex, x - r, y - r, r * 2.0, r * 2.0, cr, cg, cb, ca)
+    else
+        draw_quad(x - r, y - r, r * 2.0, r * 2.0, cr, cg, cb, ca)
+    end
+end
+
+local function draw_glow(x, y, r, cr, cg, cb, ca)
+    if S.glow_tex ~= 0 then
         draw_set_blend(1)
-        sprite_draw_tinted(S.glow_tex, cx + bx - r * 1.5, cy + by - r * 1.5,
-                           r * 3.0, r * 3.0, ar, ag, ab, 0.36)
+        sprite_draw_tinted(S.glow_tex, x - r, y - r, r * 2.0, r * 2.0, cr, cg, cb, ca)
         draw_set_blend(0)
     end
-    -- Clean rounded pill / disc backdrop
-    draw_quad(cx + bx - r, cy + by - r, r * 2.0, r * 2.0, 0.07, 0.10, 0.16, fill_a + 0.35)
-    draw_rect_outline(cx + bx - r, cy + by - r, r * 2.0, r * 2.0, ar, ag, ab, rim_a)
-    local sc = (#label > 2 and 0.42 or 0.68) * ui_scale()
-    local tw = #label * (sc * 11.5)
-    draw_text(label, cx + bx - tw * 0.5, cy + by - sc * 12.0, sc,
-              0.94, 0.96, 1.0, active and 1.0 or 0.88)
+end
+
+local function draw_centered_label(label, x, y, sc, r, g, b, a)
+    local tw = text_width(label, sc)
+    draw_text_shadow(label, x - tw * 0.5, y - sc * 11.0, sc, 1.5, 2.0, 0.02, 0.03, 0.06, 0.75, r, g, b, a)
+end
+
+-- Left 360-degree virtual joystick.
+local function draw_joystick(cx, cy)
+    local stick_cx, stick_cy, base_r = touch_pad_layout()
+    local bx = cx + stick_cx
+    local by = cy + stick_cy
+    local active = S.stick_active == 1
+    local kx = bx + S.knob_dx
+    local ky = by + S.knob_dy
+    local defl = math.sqrt(S.knob_dx * S.knob_dx + S.knob_dy * S.knob_dy) / (base_r * 0.72)
+    defl = clamp(defl, 0.0, 1.0)
+
+    -- Soft outer halo / shadow.
+    draw_glow(bx, by + base_r * 0.06, base_r * 1.45, 0.0, 0.0, 0.02, active and 0.55 or 0.38)
+    if active then
+        draw_glow(bx, by, base_r * 1.35, 0.36, 0.58, 0.92, 0.30)
+    end
+    -- Translucent deep slate-indigo base.
+    draw_disc(bx, by, base_r, 0.07, 0.10, 0.19, active and 0.62 or 0.50)
+    draw_disc(bx, by, base_r * 0.86, 0.11, 0.15, 0.26, 0.34)
+    -- Crisp outer ring + subtle inner guide ring.
+    draw_circle_outline(bx, by, base_r, 64, 0.66, 0.80, 0.98, active and 0.92 or 0.62)
+    draw_circle_outline(bx, by, base_r * 0.62, 48, 0.62, 0.76, 0.94, 0.26)
+    -- Four subtle directional ticks.
+    local t0 = base_r * 0.80
+    local t1 = base_r * 0.93
+    local ta = 0.55
+    draw_line(bx - t1, by, bx - t0, by, 0.74, 0.84, 0.98, ta)
+    draw_line(bx + t0, by, bx + t1, by, 0.74, 0.84, 0.98, ta)
+    draw_line(bx, by - t1, bx, by - t0, 0.74, 0.84, 0.98, ta)
+    draw_line(bx, by + t0, bx, by + t1, 0.74, 0.84, 0.98, ta)
+
+    -- Directional glow under the knob when deflected.
+    if defl > 0.05 then
+        draw_glow(kx, ky, base_r * 0.95, 0.45, 0.68, 1.0, 0.22 + 0.30 * defl)
+    end
+
+    -- Raised thumb knob: shadow, outer ring, cool-indigo disc, upper-left highlight.
+    local kr = base_r * 0.46
+    draw_disc(kx, ky + kr * 0.12, kr * 1.08, 0.01, 0.02, 0.05, 0.45)
+    draw_disc(kx, ky, kr, 0.30, 0.40, 0.62, active and 0.96 or 0.84)
+    draw_disc(kx, ky, kr * 0.80, 0.40, 0.52, 0.76, active and 0.96 or 0.86)
+    draw_circle_outline(kx, ky, kr, 48, 0.80, 0.90, 1.0, active and 0.98 or 0.78)
+    draw_disc(kx - kr * 0.30, ky - kr * 0.32, kr * 0.30, 0.88, 0.94, 1.0, 0.34)
+    draw_circle_outline(kx, ky, kr * 0.36, 32, 0.86, 0.92, 1.0, 0.30)
+end
+
+-- Right circular action button.
+local function draw_round_button(cx, cy, bx, by, r, label, active, lit, ar, ag, ab)
+    local x = cx + bx
+    local y = cy + by
+    local u = ui_scale()
+    draw_disc(x, y + r * 0.08, r * 1.06, 0.01, 0.02, 0.05, 0.42)
+    if active then
+        draw_glow(x, y, r * 1.9, ar, ag, ab, 0.55)
+    elseif lit then
+        draw_glow(x, y, r * 1.7, ar, ag, ab, 0.34)
+    end
+    local fill_a = active and 0.78 or (lit and 0.62 or 0.50)
+    draw_disc(x, y, r, 0.08 + ar * 0.10, 0.11 + ag * 0.10, 0.18 + ab * 0.10, fill_a)
+    draw_disc(x, y, r * 0.84, 0.06, 0.09, 0.16, active and 0.30 or 0.42)
+    -- Subtle inner ring + crisp outer ring.
+    draw_circle_outline(x, y, r * 0.80, 48, ar, ag, ab, active and 0.55 or 0.30)
+    draw_circle_outline(x, y, r, 56, ar, ag, ab, active and 1.0 or (lit and 0.92 or 0.70))
+    draw_disc(x - r * 0.34, y - r * 0.40, r * 0.20, 0.92, 0.96, 1.0, active and 0.30 or 0.18)
+    local sc = (label == "JUMP" and 0.40 or 0.36) * u
+    draw_centered_label(label, x, y, sc, 0.95, 0.97, 1.0, active and 1.0 or 0.92)
+end
+
+local function draw_mobile_controls(cx, cy)
+    local stick_cx, stick_cy, base_r, jump_cx, jump_cy, jump_r, rope_cx, rope_cy, rope_r =
+        touch_pad_layout()
+    draw_joystick(cx, cy)
+    local rope_lit = (S.grabbed == 1 or near_rope())
+    draw_round_button(cx, cy, rope_cx, rope_cy, rope_r, "ROPE", S.t_rope == 1, rope_lit,
+                      0.98, 0.76, 0.36)
+    draw_round_button(cx, cy, jump_cx, jump_cy, jump_r, "JUMP", S.t_jump == 1, false,
+                      0.54, 0.92, 0.78)
 end
 
 local function draw_hud()
@@ -1528,12 +1786,7 @@ local function draw_hud()
 
     -- Ergonomic touch controls inside safe-area bottom band
     if S.show_touch == 1 then
-        local pad_r, py_btn, tlx, trx, tjx, tropex = touch_pad_layout()
-        draw_touch_button(cx, cy, tlx, py_btn, pad_r, "<", S.t_left == 1, 0.62, 0.82, 0.98)
-        draw_touch_button(cx, cy, trx, py_btn, pad_r, ">", S.t_right == 1, 0.62, 0.82, 0.98)
-        local rope_lit = (S.t_rope == 1 or S.grabbed == 1 or near_rope())
-        draw_touch_button(cx, cy, tropex, py_btn, pad_r, "ROPE", rope_lit, 0.98, 0.76, 0.36)
-        draw_touch_button(cx, cy, tjx, py_btn, pad_r, "JUMP", S.t_jump == 1, 0.54, 0.92, 0.78)
+        draw_mobile_controls(cx, cy)
     end
 end
 
