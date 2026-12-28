@@ -93,8 +93,10 @@ switching are disabled.
 
 - `.github/workflows/build.yml` has a `web (emscripten)` job: emsdk 7.0.5,
   pinned FakeLua source, assets from the `linux assets` job, then
-  `tools/web_smoke.mjs` in headless Chrome (launcher, mario, vn, text,
-  skeleton).
+  `tools/web_smoke.mjs --demos all --interactive` in headless Chrome: a
+  startup check of the launcher and every demo in the catalog, plus desktop
+  and phone touch interaction tests. `pages.yml` and `release.yml` run the
+  same check.
 - `.github/workflows/release.yml` runs on `v*.*.*` tags and on
   `workflow_dispatch` with inputs `version`, `targets`, `publish_pages` and
   `create_release`. It packages the selected platforms including
