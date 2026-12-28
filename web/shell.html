@@ -1298,6 +1298,87 @@ self.onmessage = async (ev) => {
       consoleEl.dataset.forced = show ? '1' : '0';
     });
 
+    // --- Keyboard hardening: canvas focus recovery + IME (keyCode 229/0) fallback ---
+    function focusCanvas() {
+      try { canvas.focus({ preventScroll: true }); } catch (e) { try { canvas.focus(); } catch (e2) {} }
+    }
+    function isEditableElement(el) {
+      if (!el || el === document.body || el === document.documentElement) return false;
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      return !!el.isContentEditable;
+    }
+    canvas.addEventListener('pointerdown', () => focusCanvas());
+    canvas.addEventListener('mousedown', () => focusCanvas());
+    // Toolbar buttons keep focus after a click in some browsers; hand it back to the canvas.
+    for (const id of ['btn-launcher', 'btn-gamepad', 'btn-fullscreen', 'btn-console', 'btn-exit-fs']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.addEventListener('click', () => { try { btn.blur(); } catch (e) {} focusCanvas(); });
+    }
+    // The demo dropdown keeps focus after it closes (Escape / picking / clicking away),
+    // so arrow keys would change the selected demo instead of reaching the game.
+    select.addEventListener('change', () => focusCanvas());
+    select.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') setTimeout(focusCanvas, 0);
+    });
+    select.addEventListener('blur', () => {
+      // Let the click that moved focus away finish first (a click on blank page
+      // chrome lands focus on <body> after the blur), then reclaim the canvas
+      // unless another control deliberately holds focus.
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body || a === document.documentElement || a === select) focusCanvas();
+      }, 50);
+    });
+
+    // Windows + Chinese IME reports keydown/keyup with keyCode 229 (or 0). Emscripten's
+    // GLFW3 port maps keys by keyCode only and silently drops those events, so the game
+    // never sees them. Fall back to the physical event.code and feed the engine through
+    // fake2d_web_virtual_key. Normal key events (real keyCode) are left to GLFW untouched.
+    const imeCodeToKey = (() => {
+      const m = {
+        Space: 'space', Enter: 'enter', NumpadEnter: 'enter', Escape: 'escape', Tab: 'tab',
+        Backspace: 'backspace', Insert: 'insert', Delete: 'delete', Home: 'home', End: 'end',
+        PageUp: 'page_up', PageDown: 'page_down', CapsLock: 'caps_lock',
+        ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+        ShiftLeft: 'left_shift', ShiftRight: 'right_shift',
+        Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+        Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/',
+      };
+      for (let i = 0; i < 26; i++) {
+        const ch = String.fromCharCode(97 + i);
+        m['Key' + ch.toUpperCase()] = ch;
+      }
+      for (let d = 0; d <= 9; d++) { m['Digit' + d] = String(d); m['Numpad' + d] = String(d); }
+      for (let f = 1; f <= 12; f++) m['F' + f] = 'f' + f;
+      return m;
+    })();
+    const imeFallbackDown = new Map(); // event.code -> engine key name
+    function releaseImeFallbackKeys() {
+      for (const name of imeFallbackDown.values()) sendVirtualKey(name, false);
+      imeFallbackDown.clear();
+    }
+    window.addEventListener('keydown', (e) => {
+      const kc = e.keyCode || e.which || 0;
+      if (kc !== 229 && kc !== 0) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+      const name = imeCodeToKey[e.code];
+      if (!name) return;
+      if (imeFallbackDown.has(e.code)) return; // auto-repeat
+      imeFallbackDown.set(e.code, name);
+      sendVirtualKey(name, true);
+    }, true);
+    window.addEventListener('keyup', (e) => {
+      // keyup may carry 229 or the real keyCode; match by physical code.
+      if (!imeFallbackDown.has(e.code)) return;
+      const name = imeFallbackDown.get(e.code);
+      imeFallbackDown.delete(e.code);
+      sendVirtualKey(name, false);
+    }, true);
+    window.addEventListener('blur', releaseImeFallbackKeys);
+
     // Audio unlock: browsers start AudioContext suspended until a user gesture.
     function unlockAudio() {
       const contexts = [];
