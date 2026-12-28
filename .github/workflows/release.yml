@@ -459,7 +459,7 @@ jobs:
           tools/package-web.sh --version "$VER" --out dist --build-dir build-web
           ls -la dist "dist/fake2d-${VER}-web"
 
-      - name: Headless Chrome smoke
+      - name: Headless Chrome smoke (full catalog + desktop/mobile interaction)
         env:
           VER: ${{ needs.assets.outputs.version }}
         run: |
@@ -467,7 +467,7 @@ jobs:
           python3 -m http.server 8123 --bind 127.0.0.1 -d "dist/fake2d-${VER}-web" > /tmp/web-http.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/index.html && break; sleep 1; done
-          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /index.html             --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /index.html             --demos all --interactive --out /tmp/web-smoke
 
       - uses: actions/upload-artifact@v4
         with:

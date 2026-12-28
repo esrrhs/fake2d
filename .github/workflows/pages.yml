@@ -141,7 +141,7 @@ jobs:
           tools/package-web.sh --out dist --build-dir build-web --native-hello build/bin/fake2d_hello
           ls -la dist
 
-      - name: Headless Chrome smoke
+      - name: Headless Chrome smoke (full catalog + desktop/mobile interaction)
         run: |
           set -eu
           SITE=$(echo dist/fake2d-*-web)
@@ -150,7 +150,7 @@ jobs:
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/index.html && break; sleep 1; done
           node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /index.html \
-            --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+            --demos all --interactive --out /tmp/web-smoke
 
       - name: Select site directory
         id: site

@@ -789,13 +789,13 @@ jobs:
           cmake --build build-web --target fake2d_hello_web --parallel
           ls -la build-web/web
 
-      - name: Headless Chrome smoke (launcher + representative demos)
+      - name: Headless Chrome smoke (full catalog + desktop/mobile interaction)
         run: |
           set -eu
           python3 -m http.server 8123 --bind 127.0.0.1 -d build-web/web > /tmp/web-http.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8123/fake2d_hello.html && break; sleep 1; done
-          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /fake2d_hello.html             --demos launcher,mario,vn,text,skeleton --out /tmp/web-smoke
+          node tools/web_smoke.mjs --base http://127.0.0.1:8123 --page /fake2d_hello.html             --demos all --interactive --out /tmp/web-smoke
 
       - name: Upload web build and smoke screenshots
         if: always()
