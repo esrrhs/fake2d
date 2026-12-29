@@ -19,6 +19,9 @@ public:
     void SetContentScale(float scale);
     [[nodiscard]] float ContentScale() const { return content_scale_; }
 
+    /// The world centre is Position() + viewport * 0.5f at every zoom; zoom
+    /// scales the view around that centre. Position() is the visible top-left
+    /// only when zoom is 1 (and there is no rotation or shake).
     void SetPosition(const Vec2 &pos) { position_ = pos; is_dirty_ = true; }
     void SetPosition(float x, float y) { position_ = {x, y}; is_dirty_ = true; }
     [[nodiscard]] const Vec2 &Position() const { return position_; }
@@ -30,9 +33,11 @@ public:
     [[nodiscard]] float Rotation() const { return rotation_; }
 
     // --- follow / bounds ---
-    /// World rectangle the camera view must stay inside. The camera center is
-    /// clamped so the visible rect never leaves `bounds`; when the level is
-    /// smaller than the view on an axis, that axis is centred instead.
+    /// World rectangle the camera view must stay inside. The camera center
+    /// (Position() + viewport * 0.5f) is clamped using half-extents of
+    /// viewport / (2 * zoom), so the visible rect never leaves `bounds`;
+    /// when the level is smaller than the view on an axis, that axis is
+    /// centred instead.
     /// Pass a zero-size rect (or ClearBounds) to disable.
     void SetBounds(const Rect &world_bounds);
     void SetBounds(float x, float y, float width, float height);
@@ -63,7 +68,7 @@ public:
     /// Call once per frame with the frame delta.
     void Follow(const Vec2 &target, float dt);
     void Follow(float x, float y, float dt);
-    /// Jump straight to `target` (no smoothing), still clamped to bounds.
+    /// Set Position() directly to `target` (no smoothing), still clamped to bounds.
     void SnapTo(const Vec2 &target);
 
     // --- trauma shake ---
@@ -86,7 +91,8 @@ public:
 
 private:
     void UpdateMatrices() const;
-    /// Clamp `position_` so the visible rect stays inside bounds_.
+    /// Clamp the world centre (position_ + viewport * 0.5f) so the visible
+    /// rect stays inside bounds_, then convert back to position_.
     void ClampToBounds();
 
     float viewport_width_ = 1280.0f;

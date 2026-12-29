@@ -3240,6 +3240,208 @@ int RunVnTest(fake2d::Engine &engine) {
     return failures == 0 ? 0 : 1;
 }
 
+// Called by the registered timestep suite so every CI platform runs these.
+template <typename Check>
+void CheckCameraZoomBoundsAndFollow(Check &&check) {
+    using fake2d::Camera2D;
+    using fake2d::Vec2;
+    constexpr float dt = 1.0f / 60.0f;
+    auto expect = [&](const Vec2 &actual, const Vec2 &expected, const char *what,
+                      std::source_location where = std::source_location::current()) {
+        testing::ScopedTrace trace(where.file_name(), static_cast<int>(where.line()), what);
+        const bool ok = std::fabs(actual.x - expected.x) < 1e-3f &&
+                        std::fabs(actual.y - expected.y) < 1e-3f;
+        if (!ok) {
+            std::printf("[camera] actual (%.4f, %.4f), expected (%.4f, %.4f): %s\n",
+                        static_cast<double>(actual.x), static_cast<double>(actual.y),
+                        static_cast<double>(expected.x), static_cast<double>(expected.y), what);
+        }
+        check(ok, what, where);
+    };
+    auto center = [](const Camera2D &c) {
+        return c.ScreenToWorld({c.ViewportWidth() * 0.5f, c.ViewportHeight() * 0.5f});
+    };
+
+    // ---- Issue #18: exact reproduction -------------------------------------
+    {
+        Camera2D c(200, 100);
+        c.SetZoom(2);
+        c.SetBounds(0, 0, 1000, 600);
+        c.SnapTo({9999, 9999});
+        expect(c.ScreenToWorld({200, 100}), {1000, 600},
+               "camera issue #18: bottom-right view corner matches world bounds");
+        c.SnapTo({-9999, -9999});
+        expect(c.ScreenToWorld({0, 0}), {0, 0},
+               "camera issue #18: top-left view corner matches world bounds");
+        c.ClearBounds();
+        c.SetFollowSmoothing(0);
+        c.Follow({700, 320}, 1.0f / 60);
+        expect(c.WorldToScreen({700, 320}), {100, 50},
+               "camera issue #18: Follow centres the target on screen");
+    }
+
+    // ---- Translated bounds, smaller levels and zoom/viewport changes -------
+    for (const float zoom : {0.5f, 1.0f, 2.0f, 2.5f}) {
+        const Vec2 middle{100.0f, 50.0f};
+        const Vec2 corner{200.0f, 100.0f};
+        const float vw = 200.0f / zoom;
+        const float vh = 100.0f / zoom;
+        const fake2d::Rect bounds{-100.0f, 50.0f, 1600.0f, 1000.0f};
+        const Vec2 lo{bounds.x, bounds.y};
+        const Vec2 hi{bounds.x + bounds.width, bounds.y + bounds.height};
+
+        Camera2D c(200.0f, 100.0f);
+        c.SetZoom(zoom);
+        c.SetFollowSmoothing(0.0f);
+        c.SetPosition({9999.0f, 9999.0f});
+        // Populate the cached matrix before clamping to ensure it is refreshed.
+        (void)c.ViewMatrix();
+        c.SetBounds(bounds);
+        expect(c.ScreenToWorld(corner), hi, "camera zoom bounds: SetBounds clamps bottom-right");
+        const auto &m = c.ViewMatrix().m;
+        expect({m[0] * hi.x + m[12], m[5] * hi.y + m[13]}, corner,
+               "camera zoom bounds: view matrix maps bottom-right bound to screen corner");
+
+        c.SnapTo({-9999.0f, -9999.0f});
+        expect(c.ScreenToWorld({0.0f, 0.0f}), lo, "camera zoom bounds: SnapTo clamps top-left");
+        const auto &m2 = c.ViewMatrix().m;
+        expect({m2[0] * lo.x + m2[12], m2[5] * lo.y + m2[13]}, {0.0f, 0.0f},
+               "camera zoom bounds: view matrix maps top-left bound to screen origin");
+
+        const Vec2 interior{-50.0f + vw * 0.5f, 80.0f + vh * 0.5f};
+        c.SnapTo(interior - middle);
+        expect(c.Position(), interior - middle, "camera zoom bounds: interior position is unchanged");
+        expect(center(c), interior, "camera zoom bounds: interior centre is unchanged");
+
+        c.Follow({9999.0f, -9999.0f}, dt);
+        expect(c.ScreenToWorld({200.0f, 0.0f}), {hi.x, lo.y},
+               "camera zoom bounds: Follow clamps top-right");
+        c.Follow(-9999.0f, 9999.0f, dt);
+        expect(c.ScreenToWorld({0.0f, 100.0f}), {lo.x, hi.y},
+               "camera zoom bounds: Follow clamps bottom-left");
+
+        // A level smaller than (or equal to) the view is centred on that axis.
+        for (const float factor : {0.5f, 1.0f}) {
+            c.SetBounds(-100.0f, 50.0f, vw * factor, vh * factor);
+            const Vec2 expected{-100.0f + vw * factor * 0.5f, 50.0f + vh * factor * 0.5f};
+            expect(center(c), expected, "camera zoom bounds: small or equal level is centred");
+            c.SnapTo({9999.0f, -9999.0f});
+            expect(center(c), expected, "camera zoom bounds: SnapTo keeps small level centred");
+            c.Follow({-9999.0f, 9999.0f}, dt);
+            expect(center(c), expected, "camera zoom bounds: Follow keeps small level centred");
+        }
+        c.SetBounds(-100.0f, 50.0f, vw * 0.5f, 1000.0f);
+        c.SnapTo({9999.0f, 9999.0f});
+        expect(center(c), {-100.0f + vw * 0.25f, 1050.0f - vh * 0.5f},
+               "camera zoom bounds: narrow level is centred only horizontally");
+        c.SetBounds(-100.0f, 50.0f, 1600.0f, vh * 0.5f);
+        c.SnapTo({-9999.0f, 9999.0f});
+        expect(center(c), {-100.0f + vw * 0.5f, 50.0f + vh * 0.25f},
+               "camera zoom bounds: short level is centred only vertically");
+
+        // Zoom changes preserve the visible centre; the next clamp uses the new zoom.
+        c.ClearBounds();
+        c.SnapTo({400.0f, 300.0f});
+        const Vec2 before_zoom = center(c);
+        c.SetZoom(zoom * 1.5f);
+        expect(center(c), before_zoom, "camera zoom: changing zoom preserves the centre");
+        c.SetZoom(zoom);
+        c.SetBounds(bounds);
+        c.SetViewport(300.0f, 160.0f);
+        c.SnapTo({9999.0f, 9999.0f});
+        expect(c.ScreenToWorld({300.0f, 160.0f}), hi,
+               "camera zoom bounds: resized viewport clamps bottom-right");
+        c.SnapTo({-9999.0f, -9999.0f});
+        expect(c.ScreenToWorld({0.0f, 0.0f}), lo,
+               "camera zoom bounds: resized viewport clamps top-left");
+        c.ClearBounds();
+        c.Follow({700.0f, 320.0f}, dt);
+        expect(c.WorldToScreen({700.0f, 320.0f}), {150.0f, 80.0f},
+               "camera zoom follow: resized viewport centres the target");
+
+        // ---- Deadzone in world units around the actual view centre ----------
+        Camera2D f(200.0f, 100.0f);
+        f.SetZoom(zoom);
+        f.SetFollowSmoothing(0.0f);
+        f.SetDeadzone(20.0f, 10.0f);
+        const Vec2 start{500.0f, 300.0f};
+        const Vec2 start_center = start + middle;
+        f.SnapTo(start);
+        for (const Vec2 offset : {Vec2{0.0f, 0.0f}, Vec2{5.0f, 3.0f}, Vec2{-5.0f, -3.0f},
+                                  Vec2{20.0f, 10.0f}, Vec2{-20.0f, -10.0f}}) {
+            f.Follow(start_center + offset, dt);
+            expect(f.Position(), start, "camera zoom deadzone: target inside or on edge holds camera");
+        }
+        f.Follow(start_center + Vec2{80.0f, 40.0f}, dt);
+        expect(center(f), start_center + Vec2{60.0f, 30.0f},
+               "camera zoom deadzone: positive offsets stop at the box edge");
+        f.SnapTo(start);
+        f.Follow(start_center + Vec2{-80.0f, -40.0f}, dt);
+        expect(center(f), start_center - Vec2{60.0f, 30.0f},
+               "camera zoom deadzone: negative offsets stop at the box edge");
+        f.SnapTo(start);
+        f.Follow(start_center + Vec2{5.0f, -40.0f}, dt);
+        expect(center(f), start_center + Vec2{0.0f, -30.0f},
+               "camera zoom deadzone: axes move independently");
+
+        // ---- Forward-only horizontal scrolling ------------------------------
+        f.SetDeadzone(0.0f, 0.0f);
+        f.SetForwardOnlyX(true);
+        f.SnapTo(start);
+        f.Follow(start_center + Vec2{-30.0f, -40.0f}, dt);
+        expect(center(f), start_center + Vec2{0.0f, -40.0f},
+               "camera zoom forward-only: left target is ignored while y still follows");
+        f.Follow(start_center + Vec2{30.0f, 20.0f}, dt);
+        expect(center(f), start_center + Vec2{30.0f, 20.0f},
+               "camera zoom forward-only: right target is centred");
+        f.SnapTo(start);
+        expect(f.Position(), start, "camera zoom forward-only: SnapTo can reset left");
+        f.SetDeadzone(20.0f, 10.0f);
+        f.Follow(start_center + Vec2{-80.0f, 40.0f}, dt);
+        expect(center(f), start_center + Vec2{0.0f, 30.0f},
+               "camera zoom forward-only: deadzone does not allow moving left");
+        f.Follow(start_center + Vec2{80.0f, 30.0f}, dt);
+        expect(center(f), start_center + Vec2{60.0f, 30.0f},
+               "camera zoom forward-only: deadzone allows moving right");
+        f.SetForwardOnlyX(false);
+        f.SetDeadzone(0.0f, 0.0f);
+
+        // ---- Exponential smoothing ------------------------------------------
+        f.SnapTo(start);
+        f.SetFollowSmoothing(4.0f);
+        const Vec2 target = start_center + Vec2{100.0f, -80.0f};
+        f.Follow(target, 0.25f);
+        const float k = 1.0f - std::exp(-1.0f);
+        expect(center(f), start_center + Vec2{100.0f * k, -80.0f * k},
+               "camera zoom follow: smoothing approaches the actual target centre");
+        f.Follow(target, 0.0f);
+        expect(center(f), target, "camera zoom follow: zero dt snaps to the target");
+        f.SetBounds(-100.0f, 50.0f, 1600.0f, 1000.0f);
+        f.SetPosition({9999.0f, 9999.0f});
+        f.Follow({500.0f, 300.0f}, 0.25f);
+        expect(f.ScreenToWorld({200.0f, 100.0f}), {1500.0f, 1050.0f},
+               "camera zoom follow: smoothed movement is clamped to bounds");
+    }
+
+    // ---- zoom = 1: original position values are preserved ------------------
+    {
+        Camera2D c(200.0f, 100.0f);
+        c.SetZoom(1.0f);
+        c.SetFollowSmoothing(0.0f);
+        c.SetBounds(-100.0f, 50.0f, 1000.0f, 600.0f);
+        c.SnapTo({-9999.0f, -9999.0f});
+        expect(c.Position(), {-100.0f, 50.0f}, "camera unit zoom: top-left position unchanged");
+        c.SnapTo({9999.0f, 9999.0f});
+        expect(c.Position(), {700.0f, 550.0f}, "camera unit zoom: bottom-right position unchanged");
+        c.SetBounds(-100.0f, 50.0f, 120.0f, 60.0f);
+        expect(c.Position(), {-140.0f, 30.0f}, "camera unit zoom: small level position unchanged");
+        c.ClearBounds();
+        c.Follow({700.0f, 320.0f}, dt);
+        expect(c.Position(), {600.0f, 270.0f}, "camera unit zoom: follow position unchanged");
+    }
+}
+
+
 int RunTimestepTest(fake2d::Engine &engine) {
     (void)engine;
     int failures = 0;
@@ -3386,7 +3588,8 @@ int RunTimestepTest(fake2d::Engine &engine) {
     (void)wall;
 
     // ---- Camera: bounds, deadzone, smoothing -------------------------------
-    // NOTE: Camera2D::Position is the TOP-LEFT of the visible world rect.
+    // NOTE: The world centre is Camera2D::Position() + viewport * 0.5f;
+    // Position() is the visible top-left only at zoom 1.
     fake2d::Camera2D camera(200.0f, 100.0f); // view 200x100 at zoom 1
     camera.SetBounds(0.0f, 0.0f, 1000.0f, 600.0f);
     camera.SnapTo({0.0f, 0.0f});
@@ -3442,6 +3645,8 @@ int RunTimestepTest(fake2d::Engine &engine) {
     check(std::fabs(camera.Position().x - 600.0f) < 1e-3f,
           "camera forward-only: a right target still scrolls");
     camera.SetForwardOnlyX(false);
+
+    CheckCameraZoomBoundsAndFollow(check);
 
     std::printf("[timestep] %s: %d checks, %d failures\n",
                 failures == 0 ? "PASS" : "FAILED", checks, failures);
