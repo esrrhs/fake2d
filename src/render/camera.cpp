@@ -56,30 +56,36 @@ void Camera2D::ClampToBounds() {
     if (!has_bounds_) {
         return;
     }
-    // position_ is the TOP-LEFT of the visible world rect (see
-    // UpdateMatrices); the visible size shrinks as zoom grows.
+    // The world centre is always position_ + viewport * 0.5f (see
+    // UpdateMatrices). Zoom changes the visible size around that centre;
+    // position_ coincides with the visible top-left only at zoom 1.
+    const Vec2 half_viewport{viewport_width_ * 0.5f, viewport_height_ * 0.5f};
+    Vec2 center = position_ + half_viewport;
     const float view_w = viewport_width_ / zoom_;
     const float view_h = viewport_height_ / zoom_;
+    const float half_w = view_w * 0.5f;
+    const float half_h = view_h * 0.5f;
     if (bounds_.width <= view_w) {
-        // Level narrower than the view: centre it (top-left may go negative).
-        position_.x = bounds_.x + (bounds_.width - view_w) * 0.5f;
+        // Level narrower than the view: centre it.
+        center.x = bounds_.x + bounds_.width * 0.5f;
     } else {
-        position_.x = std::clamp(position_.x, bounds_.x,
-                                 bounds_.x + bounds_.width - view_w);
+        center.x = std::clamp(center.x, bounds_.x + half_w,
+                              bounds_.x + bounds_.width - half_w);
     }
     if (bounds_.height <= view_h) {
-        position_.y = bounds_.y + (bounds_.height - view_h) * 0.5f;
+        // Level shorter than the view: centre it.
+        center.y = bounds_.y + bounds_.height * 0.5f;
     } else {
-        position_.y = std::clamp(position_.y, bounds_.y,
-                                 bounds_.y + bounds_.height - view_h);
+        center.y = std::clamp(center.y, bounds_.y + half_h,
+                              bounds_.y + bounds_.height - half_h);
     }
+    position_ = center - half_viewport;
     is_dirty_ = true;
 }
 
 void Camera2D::Follow(const Vec2 &target, float dt) {
-    const float view_w = viewport_width_ / zoom_;
-    const float view_h = viewport_height_ / zoom_;
-    const Vec2 view_center = position_ + Vec2{view_w * 0.5f, view_h * 0.5f};
+    const Vec2 half_viewport{viewport_width_ * 0.5f, viewport_height_ * 0.5f};
+    const Vec2 view_center = position_ + half_viewport;
     Vec2 desired = position_;
 
     if (deadzone_.x > 0.0f || deadzone_.y > 0.0f) {
@@ -98,8 +104,8 @@ void Camera2D::Follow(const Vec2 &target, float dt) {
             desired.y = position_.y + (dy + deadzone_.y);
         }
     } else {
-        // Centre the view on the target (top-left = target - half view).
-        desired = target - Vec2{view_w * 0.5f, view_h * 0.5f};
+        // Centre the view on the target: position_ = target - half viewport.
+        desired = target - half_viewport;
     }
 
     // SMB scroll lock: once the camera has advanced, a target further left

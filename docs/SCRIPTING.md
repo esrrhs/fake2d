@@ -832,8 +832,12 @@ textured batch once; group bursts and call `part_draw()` at one point.
 ### Camera
 
 `camera_x()` / `camera_y()` return the **top-left** of the visible world rect
-(not its center), so `draw_quad(camera_x(), camera_y(), camera_viewport_w(),
+(not its center) at zoom 1 without rotation or shake. In that case,
+`draw_quad(camera_x(), camera_y(), camera_viewport_w(),
 camera_viewport_h(), ...)` paints exactly the visible area.
+At every zoom, the world center is the camera position plus half of the
+unzoomed viewport; use `camera_screen_to_world_x/y(0, 0)` to get the actual
+visible top-left.
 
 | Function | Description |
 |---|---|
@@ -852,7 +856,7 @@ The engine owns the common follow-camera math; scripts supply the target only.
 
 | Function | Description |
 |---|---|
-| `camera_set_bounds(x, y, w, h)` | World rectangle the view may never leave (the top-left position is clamped; a level smaller than the view on an axis is centred on it). |
+| `camera_set_bounds(x, y, w, h)` | World rectangle the view may never leave (the visible world area, accounting for zoom, is clamped; a level smaller than the view on an axis is centred on it). |
 | `camera_clear_bounds()` | Remove the clamp. |
 | `camera_deadzone(hw, hh)` | Half-size of a box around the view centre: a target inside it does not move the camera (0 = track tightly). |
 | `camera_smoothing(rate)` | Exponential follow rate (higher = snappier); 0 snaps instantly. Frame-rate independent. |
