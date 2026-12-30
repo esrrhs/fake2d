@@ -856,25 +856,176 @@ def build_bg(w: int, h: int, path: Path, cover_mode: bool = False) -> None:
     im.save(path)
 
 
+def _np_value_noise(
+    h: int, w: int, scale_y: float, scale_x: float, seed: int, tile_x: bool = False
+):
+    """Fast vectorized 2D cubic-interpolated value noise in [0, 1]."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    gh = max(2, int(math.ceil(h / scale_y)) + 2)
+    gw = max(2, int(round(w / scale_x))) if tile_x else max(2, int(math.ceil(w / scale_x)) + 2)
+    grid = rng.random((gh, gw), dtype=np.float32)
+
+    ys = np.arange(h, dtype=np.float32) / float(scale_y)
+    if tile_x:
+        xs = (np.arange(w, dtype=np.float32) / float(w)) * float(gw)
+    else:
+        xs = np.arange(w, dtype=np.float32) / float(scale_x)
+
+    y0 = np.floor(ys).astype(np.int32)
+    x0 = np.floor(xs).astype(np.int32)
+    fy = ys - y0
+    fx = xs - x0
+    fy = fy * fy * (3.0 - 2.0 * fy)
+    fx = fx * fx * (3.0 - 2.0 * fx)
+
+    y1 = np.minimum(y0 + 1, gh - 1)
+    if tile_x:
+        x0 = x0 % gw
+        x1 = (x0 + 1) % gw
+    else:
+        x1 = np.minimum(x0 + 1, gw - 1)
+
+    c00 = grid[y0[:, None], x0[None, :]]
+    c10 = grid[y0[:, None], x1[None, :]]
+    c01 = grid[y1[:, None], x0[None, :]]
+    c11 = grid[y1[:, None], x1[None, :]]
+
+    top = c00 + (c10 - c00) * fx[None, :]
+    bot = c01 + (c11 - c01) * fx[None, :]
+    return top + (bot - top) * fy[:, None]
+
+
+def _np_fbm(
+    h: int, w: int, octaves: list[tuple[float, float, float]], seed: int, tile_x: bool = False
+):
+    import numpy as np
+
+    acc = np.zeros((h, w), dtype=np.float32)
+    wsum = 0.0
+    for idx, (sy, sx, amp) in enumerate(octaves):
+        acc += _np_value_noise(h, w, sy, sx, seed + idx * 97, tile_x=tile_x) * amp
+        wsum += amp
+    return acc / max(wsum, 1e-6)
+
+
+def _np_ridged(
+    h: int, w: int, octaves: list[tuple[float, float, float]], seed: int, tile_x: bool = False
+):
+    import numpy as np
+
+    acc = np.zeros((h, w), dtype=np.float32)
+    wsum = 0.0
+    for idx, (sy, sx, amp) in enumerate(octaves):
+        n = _np_value_noise(h, w, sy, sx, seed + idx * 131 + 17, tile_x=tile_x)
+        r = 1.0 - np.abs(n * 2.0 - 1.0)
+        acc += (r * r) * amp
+        wsum += amp
+    return acc / max(wsum, 1e-6)
+
+
+def _synth_charcoal_rock(
+    W: int, H: int, seed: int = 42, tile_x: bool = False, shade: float = 1.0
+):
+    """Restrained Limbo / Hollow Knight near-black charcoal silhouette stone.
+    Darkest layer in the scene (rgb ~ 8..18, 12..24, 18..34) with only subtle
+    diagonal rock facets and fine micro-cracks — zero bright bands or stripes."""
+    import numpy as np
+
+    if tile_x:
+        broad = _np_fbm(H, W, [(42, 88, 0.65), (18, 36, 0.35)], seed + 1, tile_x=True)
+        facet = _np_ridged(H, W, [(24, 48, 0.6), (11, 22, 0.4)], seed + 19, tile_x=True)
+        fine = _np_fbm(H, W, [(5, 6, 0.6), (2.2, 2.5, 0.4)], seed + 41, tile_x=True)
+    else:
+        broad = _np_fbm(H, W, [(170, 210, 0.60), (74, 96, 0.40)], seed + 1, tile_x=False)
+        facet = _np_ridged(H, W, [(64, 92, 0.58), (28, 42, 0.42)], seed + 19, tile_x=False)
+        fine = _np_fbm(H, W, [(11, 13, 0.55), (4.5, 5.2, 0.45)], seed + 41, tile_x=False)
+
+    # Subtle angled rock planes & faint fracture veins (very low contrast).
+    gx = np.gradient(facet, axis=1)
+    gy = np.gradient(facet, axis=0)
+    bevel = np.clip((-gx * 0.65 - gy * 0.75) * 14.0, -1.0, 1.0)
+    cracks = np.clip((facet - 0.78) / 0.22, 0.0, 1.0) ** 1.8
+
+    # Base deep charcoal twilight tone: rgb ~(10, 14, 22), subtle +-5..7 modulation.
+    v = (broad - 0.5) * 6.5 + bevel * 3.8 + (fine - 0.5) * 2.4 - cracks * 4.5
+    r = np.clip((10.5 + v * 0.80) * shade, 5.0, 24.0)
+    g = np.clip((14.5 + v * 1.02) * shade, 7.0, 32.0)
+    b = np.clip((22.5 + v * 1.35) * shade, 12.0, 46.0)
+    rgb = np.stack([r, g, b], axis=-1).astype(np.uint8)
+    return rgb
+
+
 def build_ground(path: Path) -> None:
+    """Limbo-style dark charcoal silhouette earth & stone ground tile (512x128),
+    cohesive with the twilight forest and sunken riverbanks."""
+    import random
+    import numpy as np
+
     w, h = 512, 128
-    im = Image.new("RGBA", (w, h), (13, 18, 29, 255))
+    rock = _synth_charcoal_rock(w, h, seed=108, tile_x=True, shade=1.0).astype(np.float32)
+
+    # Smoothly darken toward solid earth fill rgb(8, 11, 18) at the bottom edge.
+    ys = np.arange(h, dtype=np.float32)[:, None]
+    bot_t = np.clip((ys - 48.0) / 76.0, 0.0, 1.0)
+    bot_t = bot_t * bot_t * (3.0 - 2.0 * bot_t)
+    rock[:, :, 0] = rock[:, :, 0] * (1.0 - bot_t) + 8.0 * bot_t
+    rock[:, :, 1] = rock[:, :, 1] * (1.0 - bot_t) + 11.0 * bot_t
+    rock[:, :, 2] = rock[:, :, 2] * (1.0 - bot_t) + 18.0 * bot_t
+
+    # Organic uneven turf / pebble top edge (seamless horizontally).
+    top_y = np.array(
+        [7.5 + _periodic_noise(x, w, 1.9, ks=(2, 5, 11, 19)) * 3.0 for x in range(w)],
+        dtype=np.float32,
+    )[None, :]
+    dist_top = ys - top_y
+    alpha = np.clip((dist_top + 1.2) / 1.8, 0.0, 1.0)
+
+    # Subtle cool moonlit top bevel (2-4 px), matching riverbank cobble sheen.
+    rim = np.exp(-((dist_top - 1.2) / 2.4) ** 2) * (dist_top > -0.5)
+    sub_rim = np.exp(-((dist_top - 5.5) / 5.0) ** 2) * (dist_top > 0.0)
+    rock[:, :, 0] += rim * 38.0 + sub_rim * 8.0
+    rock[:, :, 1] += rim * 52.0 + sub_rim * 12.0
+    rock[:, :, 2] += rim * 74.0 + sub_rim * 18.0
+
+    rgba = np.concatenate(
+        [np.clip(rock, 0, 255).astype(np.uint8), (alpha * 255.0).astype(np.uint8)[:, :, None]],
+        axis=-1,
+    )
+    im = Image.fromarray(rgba, mode="RGBA")
     d = ImageDraw.Draw(im, "RGBA")
-    # Stratified mossy earth & dark flagstones
-    d.rectangle((0, 0, w, 18), fill=(24, 34, 50, 255))
-    d.rectangle((0, 18, w, 46), fill=(17, 24, 37, 255))
-    # Subtle stone blocks
-    for i in range(8):
-        x0 = i * 64 + 4
-        d.rounded_rectangle((x0, 10, x0 + 54, 34), radius=6, fill=(26, 36, 54, 255), outline=(11, 15, 24, 255), width=2)
-        d.line([(x0 + 6, 12), (x0 + 48, 12)], fill=(95, 134, 168, 130), width=2)
-    # Grass/moss rim along top edge
-    for x in range(0, w, 6):
-        gh = 5 + (x * 13 % 9)
-        d.polygon([(x, 12), (x + 3, 12 - gh), (x + 6, 12)], fill=(38, 56, 76, 255))
-    # Crisp moonlit horizon rim
-    d.line([(0, 10), (w, 10)], fill=(110, 152, 188, 165), width=2)
-    im.save(path)
+    rnd = random.Random(308)
+
+    # Small dark pebbles and subtle grass/moss blades along the top silhouette.
+    for _ in range(28):
+        px = rnd.uniform(0, w)
+        ty = float(top_y[0, int(px) % w])
+        prx = rnd.uniform(3.5, 9.0)
+        pry = rnd.uniform(2.0, 4.2)
+        for dx in (-w, 0, w):
+            d.ellipse(
+                (px + dx - prx, ty - pry * 0.5, px + dx + prx, ty + pry * 1.1),
+                fill=(13, 18, 28, 245),
+            )
+            d.arc(
+                (px + dx - prx + 1, ty - pry * 0.5, px + dx + prx - 1, ty + pry * 0.9),
+                start=200, end=340, fill=(58, 78, 108, 150), width=1,
+            )
+
+    for _ in range(36):
+        gx = rnd.uniform(0, w)
+        ty = float(top_y[0, int(gx) % w])
+        gh = rnd.uniform(3.5, 7.5)
+        lean = rnd.uniform(-3.0, 3.0)
+        for dx in (-w, 0, w):
+            d.polygon(
+                [(gx + dx - 1.4, ty + 2.0), (gx + dx + 1.4, ty + 2.0), (gx + dx + lean, ty - gh)],
+                fill=(10, 15, 24, 235),
+            )
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path, optimize=True)
 
 
 def build_tree(path: Path) -> None:
@@ -1354,324 +1505,399 @@ def _rock_texture(base, light, dark, size, seed: int, cracks: int = 26) -> Image
     return rock
 
 
+def _cave_left_face_x(wy: float) -> float:
+    """Shared craggy, naturally sloped outer left mountainside profile used by
+    both duskward_cave.png and duskward_cave_portal.png so the foreground tunnel
+    lip aligns pixel-for-pixel while rising like a real rocky mountain (not a
+    vertical wall)."""
+    # Natural mountain slope: wider foothill at ground (y=520 -> x~614),
+    # sloping organically inward up to y=-100 (x~728) and gently past top of viewport.
+    t_vis = max(0.0, min(1.0, (520.0 - wy) / 620.0))
+    t_vis_s = t_vis * t_vis * (3.0 - 2.0 * t_vis)
+    t_hi = max(0.0, min(1.0, (-100.0 - wy) / 1100.0))
+    base_x = 642.0 + 96.0 * t_vis_s + 22.0 * t_hi
+    crag = (
+        _fbm_rock(wy * 1.15, 2.3) * 14.0
+        + math.sin(wy * 0.032 + 0.5) * 7.0
+        + math.sin(wy * 0.089) * 4.5
+    )
+    # Two subtle angular rocky ledges on the outer mountainside.
+    ledge = -10.0 * math.exp(-((wy - 330.0) / 28.0) ** 2) - 9.0 * math.exp(-((wy - 120.0) / 34.0) ** 2)
+    return max(602.0, base_x + crag + ledge)
+
+
+def _cave_right_face_x(wy: float) -> float:
+    """Right outer mountain slope, exact mirror around x = 1578.0 so the flipped
+    portal lip aligns pixel-for-pixel and stays completely clear of the crate
+    (x=2549..2601) and bear trap (x=2610..2654) on the Stone Terrace."""
+    return 3156.0 - _cave_left_face_x(wy)
+
+
 def build_cave(path: Path) -> None:
-    """Limbo / Ori-inspired organic rocky cavern:
-    - Craggy multi-frequency outer mountain slopes with boulders & ledges
-    - Irregular fractured cavern ceiling & rocky mouth overhangs (NO semicircle!)
-    - 3 distinct depth layers: deep stratified back cavern wall with soft mouth
-      moonlight spill -> recessed mid-depth rock ribs -> dark basalt foreground
-    - Organic clustered stalactites & drooping cave roots/tendrils
-    - Soft mask-shifted directional moonlight rim (ZERO 1px cartoon outlines!)
+    """Limbo / Hollow Knight 2D side-scroller mountain cave shell:
+    - Solid playable rock (1.0x) is the DARKEST near-black charcoal silhouette,
+      rising past the top of the viewport with naturally sloped craggy outer cliffs
+      and delicate cool moonlit outer rims.
+    - Carved cavern interior (entry tunnel -> grand chamber -> exit tunnel) is
+      TRANSPARENT (alpha = 0) so the multi-layer parallax cavern depth layers
+      (0.25x mist & volumetric shafts, 0.45x far pillars, 0.70x mid columns) show
+      cleanly through the organic rocky ceiling & stalactites without ever leaking
+      into the outdoor sky.
     World placement: image (0, 0) == world (600, -1200), 1 px = 1 unit.
     Rope anchor at world (1700, -30)."""
     import random
+    import numpy as np
     from PIL import ImageChops
 
-    SS = 2
     W, H = 2140, 1720  # world x 600..2740, y -1200..520
     ox, oy = 600.0, -1200.0
 
     def P(x: float, y: float):
-        return ((x - ox) * SS, (y - oy) * SS)
+        return (x - ox, y - oy)
 
-    big = (W * SS, H * SS)
     top = -1200.0
 
-    # --- 1. Mountain cross-section (大山剖面): the rock mass is SOLID from the
-    # left cliff face to the right cliff face, all the way from the ground up
-    # past the top of the image, so no sky can ever show above the cavern.
-    # Only the carved tunnel mouths at ground level open into the mountain. ---
-    def left_face_x(wy: float) -> float:
-        # Steep, rugged cliff: nearly vertical, slight batter toward the base.
-        batter = 16.0 * max(0.0, min(1.0, (wy - 250.0) / 270.0)) if wy > 250.0 else 0.0
-        crag = _fbm_rock(wy * 1.25, 2.3) * 13.0 + math.sin(wy * 0.052) * 5.0
-        ledge = -9.0 if (120.0 < wy < 165.0 or 300.0 < wy < 338.0) else 0.0
-        return max(601.0, 640.0 - batter + crag + ledge)
-
-    def right_face_x(wy: float) -> float:
-        batter = 16.0 * max(0.0, min(1.0, (wy - 250.0) / 270.0)) if wy > 250.0 else 0.0
-        crag = _fbm_rock(wy * 1.25, 8.7) * 13.0 + math.sin(wy * 0.049 + 1.2) * 5.0
-        ledge = 9.0 if (150.0 < wy < 196.0 or 318.0 < wy < 352.0) else 0.0
-        return min(2738.0, 2700.0 + batter + crag + ledge)
-
+    # --- 1. Solid sloped mountain silhouette (extends past viewport top) ---
     outer_pts = []
-    for step in range(150):
-        wy = lerp(520.0, top, step / 149.0)
-        outer_pts.append(P(left_face_x(wy), wy))
-    for step in range(150):
-        wy = lerp(top, 520.0, step / 149.0)
-        outer_pts.append(P(right_face_x(wy), wy))
+    for step in range(200):
+        wy = lerp(520.0, top, step / 199.0)
+        outer_pts.append(P(_cave_left_face_x(wy), wy))
+    for step in range(200):
+        wy = lerp(top, 520.0, step / 199.0)
+        outer_pts.append(P(_cave_right_face_x(wy), wy))
 
-    outer_mask = Image.new("L", big, 0)
-    ImageDraw.Draw(outer_mask).polygon(outer_pts, fill=255)
+    outer_mask_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(outer_mask_im).polygon(outer_pts, fill=255)
 
-    # --- 2. Organic fractured cavern vault (NO semicircle!) ---
+    # --- 2. Organic fractured cavern vault cutout (transparent interior) ---
     def vault_y(wx: float) -> float:
-        """Long mountain cross-section ceiling:
-        low jagged entry tunnel -> grand high chamber over the chasm -> low exit passage."""
         def ss(a, b, x):
             t = max(0.0, min(1.0, (x - a) / (b - a)))
             return t * t * (3.0 - 2.0 * t)
 
-        rise = ss(1120.0, 1460.0, wx)
-        fall = ss(2060.0, 2400.0, wx)
+        rise = ss(1080.0, 1430.0, wx)
+        fall = ss(1970.0, 2290.0, wx)
         high = rise * (1.0 - fall)
-        base = 318.0 + (-100.0 - 318.0) * high
-        frac = _fbm_rock(wx * 1.35, 4.7) * (16.0 + 14.0 * high) + math.sin(wx * 0.052 + 0.8) * 7.0
+        base = 318.0 + (-106.0 - 318.0) * high
+        frac = _fbm_rock(wx * 1.25, 4.7) * (16.0 + 16.0 * high) + math.sin(wx * 0.048 + 0.8) * 8.0
         shelf = 0.0
-        if 900.0 < wx < 980.0 or 2260.0 < wx < 2340.0:
+        if 900.0 < wx < 980.0 or 2140.0 < wx < 2220.0:
             shelf += 12.0
-        elif 1580.0 < wx < 1660.0 or 1840.0 < wx < 1940.0:
+        elif 1560.0 < wx < 1650.0 or 1840.0 < wx < 1940.0:
             shelf -= 16.0
-        piton_boss = 16.0 * math.exp(-((wx - 1700.0) / 32.0) ** 2)
+        piton_boss = 18.0 * math.exp(-((wx - 1700.0) / 34.0) ** 2)
         return base + frac + shelf + piton_boss
 
-    # Build inner cavern polygon with jagged side-wall outcrops
     inner_pts = []
-    for step in range(18):
-        t = step / 17.0
+    for step in range(20):
+        t = step / 19.0
         wy = lerp(520.0, 318.0, t)
-        wx = 790.0 + t * 22.0 + _fbm_rock(wy * 2.1, 1.7) * 12.0
+        wx = 746.0 + t * 24.0 + _fbm_rock(wy * 2.0, 1.7) * 10.0
         inner_pts.append(P(wx, wy))
     for step in range(220):
         t = step / 219.0
-        wx = lerp(816.0, 2560.0, t)
+        wx = lerp(770.0, 2386.0, t)
         wy = vault_y(wx)
         inner_pts.append(P(wx, wy))
-    for step in range(18):
-        t = step / 17.0
+    for step in range(20):
+        t = step / 19.0
         wy = lerp(318.0, 520.0, t)
-        wx = 2564.0 + t * 24.0 + _fbm_rock(wy * 2.1, 6.9) * 12.0
+        wx = 2386.0 + t * 24.0 + _fbm_rock(wy * 2.0, 6.9) * 10.0
         inner_pts.append(P(wx, wy))
 
-    inner_poly = inner_pts + [P(2592.0, 520.0), P(786.0, 520.0)]
-    inner_mask = Image.new("L", big, 0)
-    ImageDraw.Draw(inner_mask).polygon(inner_poly, fill=255)
+    inner_poly = inner_pts + [P(2415.0, 520.0), P(740.0, 520.0)]
+    inner_mask_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(inner_mask_im).polygon(inner_poly, fill=255)
 
-    # --- 3. Organic clustered stalactites merged directly into rock_mask ---
-    def add_stalactite_cluster(mask_img: Image.Image, formations) -> None:
-        sd = ImageDraw.Draw(mask_img)
-        for wx, ww, wh, seed_s in formations:
-            cy_w = vault_y(wx) - 6.0
-            # Multi-segment tapered organic dripstone / fractured rock tooth
-            pts = [
-                P(wx - ww * 0.62, cy_w - 4.0),
-                P(wx - ww * 0.44, cy_w + wh * 0.24),
-                P(wx - ww * 0.26 + math.sin(seed_s) * 2.5, cy_w + wh * 0.54),
-                P(wx - ww * 0.11, cy_w + wh * 0.80),
-                P(wx + math.sin(seed_s * 1.7) * 2.0, cy_w + wh),
-                P(wx + ww * 0.14, cy_w + wh * 0.74),
-                P(wx + ww * 0.30 + math.cos(seed_s) * 2.5, cy_w + wh * 0.46),
-                P(wx + ww * 0.46, cy_w + wh * 0.20),
-                P(wx + ww * 0.64, cy_w - 4.0),
+    # Carve organic clustered stalactites directly out of inner_mask so they
+    # hang as razor-crisp near-black rock silhouettes against the misty cavern.
+    st_draw = ImageDraw.Draw(inner_mask_im)
+    rnd = random.Random(2026)
+    clusters = [
+        (865, 2, 16, 28), (1035, 3, 20, 38), (1215, 3, 26, 52),
+        (1355, 4, 34, 72), (1490, 4, 42, 88), (1608, 3, 30, 60),
+        (1795, 3, 32, 66), (1910, 4, 44, 92), (2060, 4, 32, 68),
+        (2215, 3, 22, 42), (2335, 2, 16, 28),
+    ]
+    for cx_w, count, hmin, hmax in clusters:
+        for k in range(count):
+            sx_w = cx_w + (k - (count - 1) * 0.5) * rnd.uniform(13.0, 21.0)
+            if abs(sx_w - 1700.0) < 42.0:
+                continue
+            by_w = vault_y(sx_w) - 10.0
+            sh = rnd.uniform(hmin, hmax) * (1.0 - 0.16 * abs(k - (count - 1) * 0.5))
+            bw = rnd.uniform(6.0, 12.0) + sh * 0.13
+            drift = rnd.uniform(-4.5, 4.5)
+            poly = [
+                P(sx_w - bw * 1.15, by_w),
+                P(sx_w - bw * 0.70, by_w + sh * 0.34),
+                P(sx_w - bw * 0.30 + drift * 0.5, by_w + sh * 0.72),
+                P(sx_w + drift, by_w + sh),
+                P(sx_w + bw * 0.28 + drift * 0.5, by_w + sh * 0.70),
+                P(sx_w + bw * 0.68, by_w + sh * 0.32),
+                P(sx_w + bw * 1.15, by_w),
             ]
-            sd.polygon(pts, fill=255)
+            st_draw.polygon(poly, fill=0)
 
-    stal_fg = Image.new("L", big, 0)
-    fg_formations = [
-        (850.0, 26.0, 36.0, 1.1), (890.0, 18.0, 26.0, 2.3), (940.0, 22.0, 32.0, 3.7),
-        (1000.0, 20.0, 28.0, 4.2), (1060.0, 24.0, 34.0, 5.1),
-        (1280.0, 34.0, 70.0, 6.4), (1340.0, 26.0, 52.0, 7.3), (1410.0, 40.0, 96.0, 8.1),
-        (1470.0, 24.0, 48.0, 9.2), (1530.0, 36.0, 88.0, 10.4), (1590.0, 22.0, 44.0, 11.1),
-        (1640.0, 18.0, 36.0, 12.3),
-        (1760.0, 20.0, 40.0, 13.7), (1820.0, 38.0, 92.0, 14.5), (1880.0, 24.0, 50.0, 15.2),
-        (1940.0, 34.0, 80.0, 16.1), (2010.0, 28.0, 64.0, 17.4), (2080.0, 22.0, 46.0, 18.2),
-        (2280.0, 24.0, 34.0, 19.1), (2340.0, 20.0, 28.0, 20.2), (2410.0, 26.0, 36.0, 21.3),
-        (2480.0, 22.0, 30.0, 22.4), (2530.0, 18.0, 26.0, 23.5),
-    ]
-    add_stalactite_cluster(stal_fg, fg_formations)
+    # Solid rock shell mask = outer mountain MINUS transparent cavern interior.
+    shell_mask_im = ImageChops.subtract(outer_mask_im, inner_mask_im)
+    shell_soft = shell_mask_im.filter(ImageFilter.GaussianBlur(radius=0.8))
 
-    rock_mask = ImageChops.subtract(outer_mask, inner_mask)
-    rock_mask = ImageChops.lighter(rock_mask, stal_fg)
+    # --- 3. Deep near-black charcoal silhouette rock ---
+    rock_f = _synth_charcoal_rock(W, H, seed=42, tile_x=False, shade=1.0).astype(np.float32)
 
-    # --- 4. Layer 1: Deep Background Cavern Wall ---
-    interior = _rock_texture((9, 13, 23, 255), (22, 31, 49, 255), (4, 6, 12, 255), big, 11, cracks=26)
+    # Crisp, restrained cool moonlit rim on outer sloped mountain crags.
+    left_rim = ImageChops.subtract(
+        outer_mask_im, ImageChops.offset(outer_mask_im, 4, 2)
+    ).filter(ImageFilter.GaussianBlur(radius=1.4))
+    right_rim = ImageChops.subtract(
+        outer_mask_im, ImageChops.offset(outer_mask_im, -4, 2)
+    ).filter(ImageFilter.GaussianBlur(radius=1.4))
+    orim = np.maximum(
+        np.asarray(left_rim, dtype=np.float32),
+        np.asarray(right_rim, dtype=np.float32),
+    ) / 255.0
 
-    # Distant recessed stone pillars / buttresses inside the cavern for depth
-    pillars = Image.new("RGBA", big, (0, 0, 0, 0))
-    pd = ImageDraw.Draw(pillars, "RGBA")
-    for px0, pw in [(980, 58), (1320, 70), (1560, 54), (1860, 76), (2140, 60), (2420, 52)]:
-        pts = [P(px0, -70), P(px0 + pw, -70),
-               P(px0 + pw + 12, 320), P(px0 + pw + 22, 520),
-               P(px0 - 18, 520), P(px0 - 10, 310)]
-        pd.polygon(pts, fill=(6, 9, 17, 150))
-    pillars = pillars.filter(ImageFilter.GaussianBlur(radius=9 * SS))
-    interior.alpha_composite(pillars)
+    # Subtle cool backlit edge along the underside of the cavern vault & stalactites.
+    vault_rim_im = ImageChops.subtract(
+        shell_mask_im, ImageChops.offset(shell_mask_im, 0, -5)
+    ).filter(ImageFilter.GaussianBlur(radius=2.2))
+    vrim = (np.asarray(vault_rim_im, dtype=np.float32) / 255.0) * (
+        np.asarray(ImageChops.offset(inner_mask_im, 0, -4), dtype=np.float32) / 255.0
+    )
 
-    # Deep vertical cavern shadow gradient (darkest at ceiling, softly misty lower down)
-    shade = Image.new("RGBA", big, (0, 0, 0, 0))
-    shd = ImageDraw.Draw(shade, "RGBA")
-    for y in range(int((90.0 - oy) * SS), big[1]):
-        wy = y / SS + oy
-        t = min(1.0, max(0.0, (wy - 100.0) / 400.0))
-        shd.line([(0, y), (big[0], y)], fill=(2, 4, 9, int(145 * (1.0 - t * 0.72))))
-    interior.alpha_composite(shade)
+    # Restrict outer rim cleanly to the outer cliff edges (not top of image).
+    ys = np.arange(H, dtype=np.float32)[:, None] + oy
+    orim *= np.clip((ys + 1120.0) / 160.0, 0.0, 1.0)
 
-    # Soft atmospheric moonlight spilling in from BOTH cave mouths (no hard cutoff!)
-    spill = Image.new("RGBA", big, (0, 0, 0, 0))
-    spd = ImageDraw.Draw(spill, "RGBA")
-    # Left entrance moonlit mist
-    lx0, ly0 = P(830.0, 415.0)
-    spd.ellipse((lx0 - 135 * SS, ly0 - 155 * SS, lx0 + 165 * SS, ly0 + 120 * SS),
-                fill=(66, 98, 136, 68))
-    # Right exit moonlit mist
-    rx0, ry0 = P(2560.0, 410.0)
-    spd.ellipse((rx0 - 165 * SS, ry0 - 155 * SS, rx0 + 135 * SS, ry0 + 120 * SS),
-                fill=(66, 98, 136, 68))
-    spill = spill.filter(ImageFilter.GaussianBlur(radius=42 * SS))
-    interior.alpha_composite(spill)
+    rock_f[:, :, 0] += orim * 34.0 + vrim * 22.0
+    rock_f[:, :, 1] += orim * 48.0 + vrim * 34.0
+    rock_f[:, :, 2] += orim * 70.0 + vrim * 52.0
+    rock_f = np.clip(rock_f, 0.0, 255.0)
 
-    # --- 5. Layer 2: Recessed Mid-Depth Rock Ribs & Secondary Stalactites ---
-    mid_rib_pts = []
-    for step in range(88):
-        t = step / 87.0
-        wx = lerp(810.0, 2560.0, t)
-        inset = 22.0 + 18.0 * (0.5 + 0.5 * math.sin(wx * 0.027 + 2.1))
-        wy = vault_y(wx) + inset
-        mid_rib_pts.append(P(wx, wy))
-    mid_rib_poly = [P(780.0, -420.0), P(2600.0, -420.0), P(2600.0, 520.0), P(2550.0, 520.0)]         + list(reversed(mid_rib_pts)) + [P(810.0, 520.0), P(760.0, 520.0)]
-    mid_rib_mask = Image.new("L", big, 0)
-    ImageDraw.Draw(mid_rib_mask).polygon(mid_rib_poly, fill=255)
-    # Secondary recessed stalactites in the mid-layer
-    mid_stals = [
-        (910.0, 22.0, 30.0, 21.1), (1040.0, 20.0, 28.0, 22.4),
-        (1380.0, 30.0, 70.0, 23.8), (1500.0, 26.0, 58.0, 24.5),
-        (1790.0, 32.0, 76.0, 25.2), (1970.0, 28.0, 64.0, 26.1),
-        (2120.0, 24.0, 50.0, 27.2), (2440.0, 20.0, 28.0, 28.3),
-    ]
-    add_stalactite_cluster(mid_rib_mask, mid_stals)
-    mid_rib_mask = ImageChops.multiply(mid_rib_mask, inner_mask)
+    # Soft dark ambient-occlusion shadow feathering slightly into the cavern mouth edges
+    # & ceiling edge so the solid shell feels deeply 3D against the misty interior.
+    inner_ao_im = ImageChops.subtract(
+        inner_mask_im, ImageChops.offset(inner_mask_im, 0, 14)
+    ).filter(ImageFilter.GaussianBlur(radius=8.0))
+    inner_ao = (np.asarray(inner_ao_im, dtype=np.float32) / 255.0) * (
+        np.asarray(inner_mask_im, dtype=np.float32) / 255.0
+    )
 
-    mid_rock = _rock_texture((12, 17, 29, 255), (26, 36, 56, 255), (5, 8, 15, 255), big, 19, cracks=18)
-    mid_rock.putalpha(mid_rib_mask)
-    # Soft drop shadow cast by mid-rib onto deep wall
-    mid_shadow = mid_rib_mask.filter(ImageFilter.GaussianBlur(radius=14 * SS))
-    interior.paste(Image.new("RGBA", big, (2, 4, 8, 145)), (0, 0),
-                   ImageChops.multiply(mid_shadow, inner_mask))
-    interior.alpha_composite(mid_rock)
+    shell_a = np.asarray(shell_soft, dtype=np.float32) / 255.0
+    # Composite: opaque solid shell + subtle dark AO shadow band just under the vault
+    ao_a = inner_ao * 0.48
+    out_a = np.clip(shell_a + ao_a * (1.0 - shell_a), 0.0, 1.0)
+    out_rgb = np.zeros((H, W, 3), dtype=np.float32)
+    denom = np.maximum(out_a, 1e-4)
+    # AO shadow color is near-black (6, 9, 15)
+    out_rgb[:, :, 0] = (rock_f[:, :, 0] * shell_a + 6.0 * ao_a * (1.0 - shell_a)) / denom
+    out_rgb[:, :, 1] = (rock_f[:, :, 1] * shell_a + 9.0 * ao_a * (1.0 - shell_a)) / denom
+    out_rgb[:, :, 2] = (rock_f[:, :, 2] * shell_a + 15.0 * ao_a * (1.0 - shell_a)) / denom
 
-    # Soft ambient occlusion where the foreground arch meets the cavern interior
-    ao = rock_mask.filter(ImageFilter.GaussianBlur(radius=16 * SS))
-    interior.paste(Image.new("RGBA", big, (2, 3, 7, 165)), (0, 0),
-                   ImageChops.multiply(ao, inner_mask))
-    interior.putalpha(inner_mask)
+    rgba = np.concatenate(
+        [np.clip(out_rgb, 0, 255).astype(np.uint8), (out_a * 255.0).astype(np.uint8)[:, :, None]],
+        axis=-1,
+    )
+    out = Image.fromarray(rgba, mode="RGBA")
 
-    # --- 6. Layer 3: Foreground Main Rock Mass (ZERO 1px outlines!) ---
-    rock = _rock_texture((18, 25, 40, 255), (40, 54, 80, 255), (8, 12, 21, 255), big, 7, cracks=34)
-
-    # Subtle dark inner-depth shadow along the lower rock underside
-    rock_up = ImageChops.offset(rock_mask, 0, int(-10 * SS))
-    underside = ImageChops.subtract(rock_mask, rock_up).filter(ImageFilter.GaussianBlur(radius=7 * SS))
-    underside = ImageChops.multiply(underside, rock_mask)
-    rock.paste(Image.new("RGBA", big, (5, 8, 15, 160)), (0, 0), underside)
-
-    # Crisp, restrained directional moonlit rock bevel on upper outer crags ONLY
-    # (computed via small shifted mask subtraction + gentle blur — ZERO 1px stroke, no airbrushed halo!)
-    left_shift = ImageChops.offset(outer_mask, int(4 * SS), int(5 * SS))
-    left_rim = ImageChops.subtract(outer_mask, left_shift).filter(ImageFilter.GaussianBlur(radius=2.0 * SS))
-    left_rim = ImageChops.multiply(left_rim, rock_mask)
-
-    right_shift = ImageChops.offset(outer_mask, int(-4 * SS), int(5 * SS))
-    right_rim = ImageChops.subtract(outer_mask, right_shift).filter(ImageFilter.GaussianBlur(radius=2.0 * SS))
-    right_rim = ImageChops.multiply(right_rim, rock_mask)
-
-    outer_rim = ImageChops.lighter(left_rim, right_rim)
-    rock.paste(Image.new("RGBA", big, (84, 118, 154, 88)), (0, 0), outer_rim)
-
-    # Very subtle cool atmospheric bounce light along the inner mouth edges
-    # fading completely into dark rock near the ceiling
-    inner_edge = ImageChops.subtract(
-        inner_mask.filter(ImageFilter.MaxFilter(5)), inner_mask
-    ).filter(ImageFilter.GaussianBlur(radius=5 * SS))
-    inner_edge = ImageChops.multiply(inner_edge, rock_mask)
-    mouth_grad = Image.new("RGBA", big, (0, 0, 0, 0))
-    mgd = ImageDraw.Draw(mouth_grad, "RGBA")
-    for y in range(int((140.0 - oy) * SS), big[1]):
-        wy = y / SS + oy
-        t = min(1.0, max(0.0, (wy - 170.0) / 310.0))
-        mgd.line([(0, y), (big[0], y)], fill=(86, 122, 160, int(115 * t * t)))
-    rock.paste(mouth_grad, (0, 0), inner_edge)
-
-    # Subtle sedimentary strata across the cut mountain mass (cross-section
-    # read), fading out toward the cavern so the ceiling stays readable.
-    strata = Image.new("RGBA", big, (0, 0, 0, 0))
-    srd = ImageDraw.Draw(strata, "RGBA")
-    srnd = random.Random(77)
-    sy = top + 40.0
-    band_i = 0
-    while sy < 520.0:
-        thick = srnd.uniform(10.0, 30.0)
-        tilt = srnd.uniform(-10.0, 10.0)
-        light = band_i % 3 == 0
-        col = (46, 62, 90, 46) if light else (6, 9, 16, 70)
-        pts_top = []
-        for i in range(0, W + 1, 20):
-            wx = ox + i
-            pts_top.append(P(wx, sy + tilt * (wx - 1100.0) / 1000.0 + _fbm_rock(wx * 1.3, band_i * 0.7) * 4.0))
-        pts_bot = [(x, y + thick * SS) for (x, y) in reversed(pts_top)]
-        srd.polygon(pts_top + pts_bot, fill=col)
-        # thin darker seam under each stratum
-        srd.line([(x, y + thick * SS) for (x, y) in pts_top], fill=(4, 6, 11, 80), width=SS)
-        sy += thick + srnd.uniform(14.0, 40.0)
-        band_i += 1
-    strata = strata.filter(ImageFilter.GaussianBlur(radius=1.6 * SS))
-    strata_fade = Image.new("L", big, 255)
-    sfd = ImageDraw.Draw(strata_fade)
-    for y in range(big[1]):
-        wy = y / SS + oy
-        # full strength high above the cavern, fading near the ceiling
-        f = 1.0 - max(0.0, min(1.0, (wy + 40.0) / 200.0))
-        sfd.line([(0, y), (big[0], y)], fill=int(255 * (0.25 + 0.75 * f)))
-    strata.putalpha(ImageChops.multiply(strata.split()[3], strata_fade))
-    rock.alpha_composite(strata)
-
-    # Directional moonlight on the two outer cliff faces (soft, no outline).
-    face_rim = ImageChops.lighter(left_rim, right_rim)
-    rock.paste(Image.new("RGBA", big, (96, 132, 170, 120)), (0, 0), face_rim)
-
-    rock.putalpha(rock_mask)
-
-    # --- 7. Composite all 3 depth layers + delicate hanging cave roots ---
-    out = Image.new("RGBA", big, (0, 0, 0, 0))
-    out.alpha_composite(interior)
-    out.alpha_composite(rock)
-
-    # Delicate drooping moss/root tendrils hanging from ceiling crevices
-    roots = Image.new("RGBA", big, (0, 0, 0, 0))
+    # Hanging dark root / vine wisps from the cavern vault.
+    roots = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     rtd = ImageDraw.Draw(roots, "RGBA")
-    rnd = random.Random(31)
-    for rx_w in [860, 920, 990, 1080, 1300, 1400, 1490, 1570, 1780, 1870, 1960, 2050, 2140, 2320, 2410, 2500]:
+    rnd_r = random.Random(409)
+    for rx_w in (940, 1140, 1390, 1565, 1825, 2020, 2245):
         ry0 = vault_y(rx_w) - 2.0
-        n_strands = rnd.randint(1, 3)
-        for _ in range(n_strands):
-            sx = rx_w + rnd.uniform(-9.0, 9.0)
-            drop = rnd.uniform(22.0, 68.0)
-            sway = rnd.uniform(-8.0, 8.0)
+        for _ in range(rnd_r.randint(1, 2)):
+            sx = rx_w + rnd_r.uniform(-10.0, 10.0)
+            drop = rnd_r.uniform(24.0, 68.0)
+            sway = rnd_r.uniform(-9.0, 9.0)
             pts = [
                 P(sx, ry0),
                 P(sx + sway * 0.35, ry0 + drop * 0.35),
                 P(sx + sway * 0.80, ry0 + drop * 0.72),
                 P(sx + sway, ry0 + drop),
             ]
-            rtd.line(pts, fill=(10, 15, 25, rnd.randint(135, 195)), width=max(1, int(SS * 0.8)))
-    roots = roots.filter(ImageFilter.GaussianBlur(radius=0.6))
+            rtd.line(pts, fill=(8, 12, 20, rnd_r.randint(145, 205)), width=1)
+    roots = roots.filter(ImageFilter.GaussianBlur(radius=0.5))
     out.alpha_composite(roots)
 
-    # Weathered dark iron piton ring embedded in the ceiling rock boss at (1700, -30)
+    # Weathered dark iron piton ring embedded in the ceiling rock boss at (1700, -30).
     ad = ImageDraw.Draw(out, "RGBA")
     ax, ay = P(1700.0, -30.0)
     ad.polygon([
-        (ax - 11 * SS, ay - 18 * SS), (ax + 11 * SS, ay - 18 * SS),
-        (ax + 8 * SS, ay - 5 * SS), (ax - 8 * SS, ay - 5 * SS),
-    ], fill=(24, 30, 44, 255))
-    ad.ellipse((ax - 6 * SS, ay - 9 * SS, ax + 6 * SS, ay + 3 * SS),
-               outline=(74, 92, 118, 230), width=2 * SS)
-    ad.arc((ax - 6 * SS, ay - 9 * SS, ax + 6 * SS, ay + 3 * SS),
-           start=200, end=330, fill=(128, 156, 188, 190), width=SS)
+        (ax - 11, ay - 18), (ax + 11, ay - 18),
+        (ax + 8, ay - 5), (ax - 8, ay - 5),
+    ], fill=(18, 24, 34, 255))
+    ad.ellipse((ax - 6, ay - 9, ax + 6, ay + 3),
+               outline=(86, 106, 136, 240), width=2)
+    ad.arc((ax - 6, ay - 9, ax + 6, ay + 3),
+           start=200, end=330, fill=(154, 182, 214, 215), width=1)
 
-    out = out.resize((W, H), Image.Resampling.LANCZOS)
     path.parent.mkdir(parents=True, exist_ok=True)
-    out.save(path)
+    out.save(path, optimize=True)
+
+
+def build_cave_bg_far(path: Path) -> None:
+    """Mid-far cavern interior parallax layer (0.45x, 1024x660 seamless tile):
+    Silhouetted distant cavern stone pillars, far underground rock arches,
+    and distant stalactites veiled in cool twilight mist."""
+    import random
+    import numpy as np
+
+    W, H = 1024, 660
+    mask = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(mask)
+    rnd = random.Random(701)
+
+    def draw_tiled_poly(pts, fill=255):
+        for dx in (-W, 0, W):
+            d.polygon([(x + dx, y) for x, y in pts], fill=fill)
+
+    # Distant subterranean ceiling arches spanning the upper cavern.
+    for cx, span, arch_h in ((190, 380, 175), (560, 420, 195), (910, 360, 165)):
+        pts = [(cx - span * 0.5, 0), (cx + span * 0.5, 0)]
+        for i in range(28, -1, -1):
+            t = i / 28.0
+            x = cx - span * 0.5 + t * span
+            y = arch_h * (1.0 - 0.72 * math.sin(t * math.pi)) + _fbm_rock(x * 0.9, 3.1) * 14.0
+            pts.append((x, max(12.0, y)))
+        draw_tiled_poly(pts)
+
+    # Slender eroded limestone cavern pillars (flared at ceiling & base, pinched in middle).
+    pillars = [
+        (115, 38, 18, 48),
+        (365, 52, 24, 62),
+        (645, 44, 20, 54),
+        (890, 56, 26, 66),
+    ]
+    for px, top_w, mid_w, bot_w in pillars:
+        left_edge = []
+        right_edge = []
+        for i in range(36):
+            t = i / 35.0
+            y = t * H
+            # Hourglass limestone column profile
+            flare_top = math.exp(-t * 4.5) * (top_w - mid_w)
+            flare_bot = math.exp(-(1.0 - t) * 4.2) * (bot_w - mid_w)
+            hw = mid_w + flare_top + flare_bot
+            wobble = _fbm_rock(y * 0.7 + px, 1.3) * 8.0
+            left_edge.append((px - hw + wobble, y))
+            right_edge.append((px + hw + wobble * 0.7 + _fbm_rock(y * 0.8 + px, 4.7) * 5.0, y))
+        draw_tiled_poly(left_edge + list(reversed(right_edge)))
+
+    # Distant delicate hanging stalactites along the ceiling.
+    for _ in range(26):
+        sx = rnd.uniform(0, W)
+        sh = rnd.uniform(45.0, 145.0)
+        bw = rnd.uniform(6.0, 16.0)
+        pts = [(sx - bw, 0), (sx - bw * 0.35, sh * 0.6), (sx + rnd.uniform(-3, 3), sh),
+               (sx + bw * 0.35, sh * 0.6), (sx + bw, 0)]
+        draw_tiled_poly(pts)
+
+    # Far subterranean stalagmite ridges along the chasm floor.
+    floor_pts = [(0, H)]
+    for i in range(65):
+        x = i / 64.0 * W
+        ridge = 570.0 + _periodic_noise(x, W, 5.5, ks=(2, 5, 9, 15)) * 46.0
+        floor_pts.append((x, ridge))
+    floor_pts.append((W, H))
+    d.polygon(floor_pts, fill=255)
+
+    # Soft depth-of-field blur for distant cavern layer.
+    mask_blur = mask.filter(ImageFilter.GaussianBlur(radius=1.8))
+    a = np.asarray(mask_blur, dtype=np.float32) / 255.0
+
+    # Atmospheric cool mist gradient: medium grey-blue, slightly mistier toward bottom chasm.
+    ys = np.arange(H, dtype=np.float32)[:, None] / float(H)
+    mist = np.clip(0.35 + 0.65 * ys, 0.0, 1.0)
+    r = (22.0 + 18.0 * mist) * np.ones((H, W), dtype=np.float32)
+    g = (32.0 + 26.0 * mist) * np.ones((H, W), dtype=np.float32)
+    b = (48.0 + 36.0 * mist) * np.ones((H, W), dtype=np.float32)
+
+    # Fade alpha gently near the very bottom into deep chasm haze.
+    out_a = a * (0.86 - 0.18 * (ys ** 2))
+    rgba = np.concatenate(
+        [np.stack([r, g, b], axis=-1).astype(np.uint8), (out_a * 255.0).astype(np.uint8)[:, :, None]],
+        axis=-1,
+    )
+    im = Image.fromarray(rgba, mode="RGBA")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path, optimize=True)
+
+
+def build_cave_bg_mid(path: Path) -> None:
+    """Mid-near cavern interior parallax layer (0.70x, 1024x660 seamless tile):
+    Darker slate-indigo rock columns, cavernous ribs, and rocky ledges scrolling
+    faster than the far layer for unmistakable 3D subterranean depth."""
+    import random
+    import numpy as np
+    from PIL import ImageChops
+
+    W, H = 1024, 660
+    mask = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(mask)
+    rnd = random.Random(809)
+
+    def draw_tiled_poly(pts, fill=255):
+        for dx in (-W, 0, W):
+            d.polygon([(x + dx, y) for x, y in pts], fill=fill)
+
+    # Dramatic fractured cavern ribs & upper rock arches.
+    for cx, span, arch_h in ((260, 500, 145), (780, 520, 160)):
+        pts = [(cx - span * 0.5, 0), (cx + span * 0.5, 0)]
+        for i in range(32, -1, -1):
+            t = i / 32.0
+            x = cx - span * 0.5 + t * span
+            y = arch_h * (1.0 - 0.78 * math.sin(t * math.pi)) + _fbm_rock(x * 1.1, 6.2) * 18.0
+            pts.append((x, max(8.0, y)))
+        draw_tiled_poly(pts)
+
+    # Two bold craggy mid-distance rock columns with natural shelves.
+    for px, top_w, mid_w, bot_w, seed_o in ((210, 56, 22, 68, 2.1), (745, 62, 25, 74, 5.4)):
+        left_edge = []
+        right_edge = []
+        for i in range(44):
+            t = i / 43.0
+            y = t * H
+            flare_top = math.exp(-t * 4.0) * (top_w - mid_w)
+            flare_bot = math.exp(-(1.0 - t) * 3.8) * (bot_w - mid_w)
+            shelf = 14.0 * math.exp(-((t - 0.42) / 0.08) ** 2)
+            hw = mid_w + flare_top + flare_bot + shelf
+            wobble = _fbm_rock(y * 0.9 + px, seed_o) * 11.0
+            left_edge.append((px - hw + wobble, y))
+            right_edge.append((px + hw + wobble * 0.6 + _fbm_rock(y * 1.0 + px, seed_o + 3.1) * 8.0, y))
+        draw_tiled_poly(left_edge + list(reversed(right_edge)))
+
+    # Mid-distance hanging stalactite clusters.
+    for _ in range(18):
+        sx = rnd.uniform(0, W)
+        sh = rnd.uniform(40.0, 125.0)
+        bw = rnd.uniform(8.0, 18.0)
+        pts = [(sx - bw, 0), (sx - bw * 0.4, sh * 0.55), (sx + rnd.uniform(-4, 4), sh),
+               (sx + bw * 0.4, sh * 0.55), (sx + bw, 0)]
+        draw_tiled_poly(pts)
+
+    # Subtle cool backlit rim on column sides facing the cavern light shafts.
+    rim_l = ImageChops.subtract(mask, ImageChops.offset(mask, 5, 2)).filter(ImageFilter.GaussianBlur(radius=2.2))
+    rim_r = ImageChops.subtract(mask, ImageChops.offset(mask, -5, 2)).filter(ImageFilter.GaussianBlur(radius=2.2))
+    rim = np.maximum(np.asarray(rim_l, dtype=np.float32), np.asarray(rim_r, dtype=np.float32)) / 255.0
+
+    mask_soft = mask.filter(ImageFilter.GaussianBlur(radius=0.8))
+    a = np.asarray(mask_soft, dtype=np.float32) / 255.0
+
+    ys = np.arange(H, dtype=np.float32)[:, None] / float(H)
+    r = 14.0 + 7.0 * ys + rim * 20.0
+    g = 21.0 + 10.0 * ys + rim * 30.0
+    b = 32.0 + 15.0 * ys + rim * 44.0
+
+    rgba = np.concatenate(
+        [np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8),
+         (a * 242.0).astype(np.uint8)[:, :, None]],
+        axis=-1,
+    )
+    im = Image.fromarray(rgba, mode="RGBA")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path, optimize=True)
 
 
 def _pine(d: ImageDraw.ImageDraw, x: float, base: float, hgt: float, wid: float, fill) -> None:
@@ -1781,68 +2007,103 @@ def build_fg_grass(path: Path) -> None:
 
 
 def build_fg_rock(path: Path) -> None:
-    """Subtle foreground cave rock silhouette framing the top-left corner and
-    outer edge without blocking gameplay or leaving any straight cutoff."""
-    w, h = 160, 640
+    """Near-camera foreground (1.2x parallax) soft-blurred pure-black cave rock
+    corners & stalactite tips framing the screen inside the cavern without
+    blocking gameplay or leaving any straight cutoff."""
+    w, h = 180, 640
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    pts = [(0, 0), (w - 10, 0)]
-    for i in range(0, h + 1, 14):
+    pts = [(0, 0), (w - 8, 0)]
+    # Top corner hanging blurred stalactite tips
+    pts.extend([
+        (w - 28, 34),
+        (w - 44, 18),
+        (w - 58, 72),
+        (w - 76, 36),
+        (w - 94, 96),
+        (w - 116, 56),
+    ])
+    for i in range(60, h + 1, 14):
         t = i / h
-        top_brow = 92.0 * math.exp(-t * 5.5)
-        bot_base = 34.0 * math.exp(-(1.0 - t) * 5.0)
-        x = 24.0 + top_brow + bot_base + _fbm_rock(i * 1.5, 4.2) * 18.0
-        pts.append((max(8.0, min(w - 6.0, x)), i))
+        top_brow = 58.0 * math.exp(-t * 6.0)
+        bot_base = 44.0 * math.exp(-(1.0 - t) * 5.2)
+        x = 16.0 + top_brow + bot_base + _fbm_rock(i * 1.3, 4.2) * 16.0
+        pts.append((max(6.0, min(w - 10.0, x)), i))
     pts.append((0, h))
     d = ImageDraw.Draw(im, "RGBA")
-    d.polygon(pts, fill=(4, 7, 13, 255))
-    im = im.filter(ImageFilter.GaussianBlur(radius=1.2))
+    d.polygon(pts, fill=(4, 6, 11, 255))
+    im = im.filter(ImageFilter.GaussianBlur(radius=2.2))
     path.parent.mkdir(parents=True, exist_ok=True)
-    im.save(path)
-
+    im.save(path, optimize=True)
 
 
 def build_cave_portal(path: Path) -> None:
-    """Foreground tunnel-mouth lip (left entrance; flip for the right exit).
-    Dark rock jamb on the outer side plus a jagged overhang, with the opening
-    itself transparent so the cavern interior and the hero stay visible until
-    the hero walks behind the lip: a train entering a mountain tunnel."""
-    SS = 2
-    W, H = 300, 560
-    big = (W * SS, H * SS)
-    mask = Image.new("L", big, 0)
-    d = ImageDraw.Draw(mask)
+    """Foreground tunnel-mouth rock lip (left entrance; horizontally flip for right exit).
+    World placement (left):  (600, 160), size 280 x 360 -> world x 600..880, y 160..520.
+    World placement (right): (2276, 160), flipped -> world x 2276..2556, y 160..520.
+    - Outer left edge follows _cave_left_face_x(wy) pixel-for-pixel: ZERO straight edge!
+    - Deep near-black charcoal silhouette matching duskward_cave.png seamlessly, with
+      subtle moonlit outer rim and feathered top/bottom transitions."""
+    import numpy as np
+    from PIL import ImageChops
 
-    # Outer jamb: solid rock column on the left, jagged inner edge.
-    jamb = []
-    for i in range(70):
-        y = i / 69.0 * H
-        edge = 92.0 + _fbm_rock(y * 1.9, 3.3) * 18.0 + math.sin(y * 0.055) * 8.0
-        if 250 < y < 300:
-            edge += 14.0
-        jamb.append((edge * SS, y * SS))
-    d.polygon([(0, 0), (W * SS, 0)] + [(x, y) for x, y in jamb] + [(0, H * SS)], fill=0)
-    d.polygon([(0, 0)] + jamb + [(0, H * SS)], fill=255)
+    W, H = 280, 360
+    ox, oy = 600.0, 160.0
 
-    # Overhang brow across the top of the mouth, tapering to the right.
-    brow = [(0, 0)]
+    poly = []
+    for i in range(72):
+        wy = lerp(520.0, 160.0, i / 71.0)
+        poly.append((_cave_left_face_x(wy) - ox, wy - oy))
+    for i in range(44):
+        t = i / 43.0
+        wx = lerp(_cave_left_face_x(160.0), 852.0, t)
+        wy = 160.0 + (t ** 1.4) * 145.0 + _fbm_rock(wx * 1.9, 5.2) * 8.0
+        poly.append((wx - ox, wy - oy))
+    for i in range(44):
+        t = i / 43.0
+        wx = lerp(852.0, 728.0, t)
+        arch = 318.0 - 18.0 * math.sin(t * math.pi)
+        wy = arch + _fbm_rock(wx * 2.1, 6.4) * 10.0
+        poly.append((wx - ox, wy - oy))
     for i in range(40):
         t = i / 39.0
-        x = 90.0 + t * 200.0
-        under = 78.0 * (1.0 - t) ** 1.5 + 16.0 + _fbm_rock(x * 1.8, 6.1) * 10.0
-        brow.append((x * SS, under * SS))
-    brow.append((W * SS, 0))
-    d.polygon(brow, fill=255)
+        wy = lerp(322.0, 520.0, t)
+        wx = 728.0 - t * 14.0 + _fbm_rock(wy * 2.0, 3.1) * 12.0 + math.sin(wy * 0.06) * 5.0
+        poly.append((wx - ox, wy - oy))
 
-    from PIL import ImageChops
-    rock = _rock_texture((12, 17, 28, 255), (30, 42, 64, 255), (5, 8, 14, 255), big, 23, cracks=22)
-    # Soft moonlit rim on the inner lip so the portal edge reads against the dark mouth.
-    inner = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(7)), mask)
-    inner = inner.filter(ImageFilter.GaussianBlur(radius=2.2 * SS))
-    rock.paste(Image.new("RGBA", big, (78, 110, 146, 110)), (0, 0), inner)
-    rock.putalpha(mask)
-    rock = rock.resize((W, H), Image.Resampling.LANCZOS)
+    mask_im = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(mask_im).polygon(poly, fill=255)
+    mask_soft = mask_im.filter(ImageFilter.GaussianBlur(radius=1.0))
+
+    rock_f = _synth_charcoal_rock(W, H, seed=42, tile_x=False, shade=0.92).astype(np.float32)
+
+    outer_rim_im = ImageChops.subtract(
+        mask_im, ImageChops.offset(mask_im, 4, 2)
+    ).filter(ImageFilter.GaussianBlur(radius=1.4))
+    inner_rim_im = ImageChops.subtract(
+        mask_im, ImageChops.offset(mask_im, -3, -2)
+    ).filter(ImageFilter.GaussianBlur(radius=1.2))
+    orim = np.asarray(outer_rim_im, dtype=np.float32) / 255.0
+    irim = np.asarray(inner_rim_im, dtype=np.float32) / 255.0
+
+    rock_f[:, :, 0] += orim * 28.0 + irim * 8.0
+    rock_f[:, :, 1] += orim * 40.0 + irim * 12.0
+    rock_f[:, :, 2] += orim * 58.0 + irim * 18.0
+    rock_f = np.clip(rock_f, 0.0, 255.0)
+
+    wx_arr = np.arange(W, dtype=np.float32)[None, :] + ox
+    wy_arr = np.arange(H, dtype=np.float32)[:, None] + oy
+    t_brow = np.clip((wx_arr - _cave_left_face_x(160.0)) / max(1.0, 852.0 - _cave_left_face_x(160.0)), 0.0, 1.0)
+    brow_top = 160.0 + np.power(t_brow, 1.4) * 145.0
+    top_fade = np.clip((wy_arr - (brow_top + 4.0)) / 54.0, 0.0, 1.0)
+    top_fade = top_fade * top_fade * (3.0 - 2.0 * top_fade)
+    bot_fade = np.clip((496.0 - wy_arr) / 14.0, 0.0, 1.0)
+    bot_fade = bot_fade * bot_fade * (3.0 - 2.0 * bot_fade)
+    alpha = (np.asarray(mask_soft, dtype=np.float32) * top_fade * bot_fade).astype(np.uint8)
+
+    rgba = np.concatenate([rock_f.astype(np.uint8), alpha[:, :, None]], axis=-1)
+    out = Image.fromarray(rgba, mode="RGBA")
     path.parent.mkdir(parents=True, exist_ok=True)
-    rock.save(path)
+    out.save(path, optimize=True)
 
 
 def main() -> None:
@@ -1857,6 +2118,8 @@ def main() -> None:
     build_water(art / "duskward_water.png")
     build_river_basin(art / "duskward_river_basin.png", art / "duskward_river_banks_fg.png")
     build_cave(art / "duskward_cave.png")
+    build_cave_bg_far(art / "duskward_cave_bg_far.png")
+    build_cave_bg_mid(art / "duskward_cave_bg_mid.png")
     build_cave_portal(art / "duskward_cave_portal.png")
     build_hills(art / "duskward_hills.png")
     build_fg_bough(art / "duskward_fg_bough.png")

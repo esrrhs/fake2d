@@ -153,6 +153,12 @@ local SHRINE_LANTERNS = {
     {x = 4955.0, y = 413.0, gy = 465.0}
 }
 
+local CAV_SHAFTS = {
+    {x = 1480.0, w = 130.0, a = 0.15},
+    {x = 1710.0, w = 165.0, a = 0.19},
+    {x = 1945.0, w = 125.0, a = 0.14}
+}
+
 local LIGHT_SHAFTS = {
     {x = 220.0, w = 135.0, a = 0.085},
     {x = 620.0, w = 160.0, a = 0.075},
@@ -211,6 +217,8 @@ local function reset_state()
     S.river_basin_tex = 0
     S.river_banks_fg_tex = 0
     S.cave_tex = 0
+    S.cave_bg_far_tex = 0
+    S.cave_bg_mid_tex = 0
     S.portal_tex = 0
     S.hills_tex = 0
     S.fg_bough_tex = 0
@@ -342,6 +350,8 @@ local function init_assets()
     S.river_basin_tex = sprite_load("assets/art/duskward_river_basin.png")
     S.river_banks_fg_tex = sprite_load("assets/art/duskward_river_banks_fg.png")
     S.cave_tex = sprite_load("assets/art/duskward_cave.png")
+    S.cave_bg_far_tex = sprite_load("assets/art/duskward_cave_bg_far.png")
+    S.cave_bg_mid_tex = sprite_load("assets/art/duskward_cave_bg_mid.png")
     S.portal_tex = sprite_load("assets/art/duskward_cave_portal.png")
     S.hills_tex = sprite_load("assets/art/duskward_hills.png")
     S.fg_bough_tex = sprite_load("assets/art/duskward_fg_bough.png")
@@ -1885,16 +1895,30 @@ local function hud_origin()
     return left, top, z
 end
 
--- Tiled parallax strip. factor: 0 = locked to screen, 1 = locked to world.
-local function draw_parallax_strip(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw)
+-- Tiled parallax strip (optionally clipped to [c0, c1] in world X).
+local function draw_parallax_strip(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw, c0, c1)
     if tex == 0 then
         return
     end
-    local scroll = left * factor
-    local x = left - ((left - scroll) % tile_w) - tile_w
-    local end_x = left + vw + tile_w
-    while x < end_x do
-        sprite_draw_tinted(tex, x, y, tile_w, tile_h, r, g, b, a)
+    local x = left - ((left - left * factor) % tile_w) - tile_w
+    if c1 <= c0 then
+        local end_x = left + vw + tile_w
+        while x < end_x do
+            sprite_draw_tinted(tex, x, y, tile_w, tile_h, r, g, b, a)
+            x = x + tile_w
+        end
+        return
+    end
+    local v0 = math.max(c0, left - 20.0)
+    local v1 = math.min(c1, left + vw + 20.0)
+    local tw, th = sprite_width(tex), sprite_height(tex)
+    while x < v1 do
+        local cx0 = math.max(x, v0)
+        local cx1 = math.min(x + tile_w, v1)
+        if cx1 > cx0 then
+            sprite_draw_flip_tinted(tex, ((cx0 - x) / tile_w) * tw, 0.0, ((cx1 - cx0) / tile_w) * tw, th,
+                                    cx0, y, cx1 - cx0, tile_h, 0.0, 0.0, r, g, b, a)
+        end
         x = x + tile_w
     end
 end
@@ -1911,7 +1935,7 @@ local function draw_background()
         local sky_top = math.min(top, GROUND_Y - 540.0)
         local bg_h = math.max(540.0, (GROUND_Y + 140.0) - sky_top)
         local bg_w = bg_h * (960.0 / 540.0)
-        draw_parallax_strip(S.bg_tex, 0.16, sky_top, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0, left, vw)
+        draw_parallax_strip(S.bg_tex, 0.16, sky_top, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0, left, vw, 0.0, 0.0)
     end
 
     -- Soft diagonal volumetric moonlight shafts
@@ -1936,7 +1960,7 @@ local function draw_background()
     if S.hills_tex ~= 0 then
         local hills_bottom = 548.0
         draw_parallax_strip(S.hills_tex, 0.42, hills_bottom - 360.0, 1024.0, 360.0,
-                            0.86, 0.92, 1.0, 0.92, left, vw)
+                            0.86, 0.92, 1.0, 0.92, left, vw, 0.0, 0.0)
     end
 
     -- Midground scenery (world locked): pines and ruins only on dry land,
@@ -1971,16 +1995,41 @@ local function draw_background()
         end
     end
 
-    -- Playable midground: organic rocky cave mountain with arched interior.
+    -- Playable midground: Limbo / Hollow Knight multi-layer parallax cavern
+    -- (0.25x far mist & volumetric light shafts -> 0.45x distant pillars ->
+    --  0.70x mid-near rock columns -> 1.0x darkest near-black solid mountain shell).
     if S.cave_tex ~= 0 then
+        if left + vw > 718.0 and left < 2438.0 then
+            draw_quad(738.0, -138.0, 1680.0, 658.0, 0.115, 0.162, 0.238, 1.0)
+            if S.glow_tex ~= 0 then
+                local p25 = (left + vw * 0.5 - 1700.0) * 0.30
+                sprite_draw_tinted(S.glow_tex, 1180.0 + p25, -90.0, 1040.0, 560.0, 0.29, 0.41, 0.58, 0.62)
+                draw_set_blend(1)
+                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
+                for i = 1, 3 do
+                    local sh = CAV_SHAFTS[i]
+                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x + p25, -120.0,
+                                               sh.w, 640.0, 0.22, sh.w * 0.5, 320.0, 0.56, 0.74, 0.94, sh.a)
+                end
+                draw_set_blend(0)
+            end
+            draw_parallax_strip(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw, 738.0, 2418.0)
+            if S.glow_tex ~= 0 then
+                sprite_draw_tinted(S.glow_tex, 1080.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
+            end
+            draw_parallax_strip(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw, 738.0, 2418.0)
+        end
+
         -- Tall (portrait) viewports can look above the cave texture's top edge
-        -- (world y = -1200). Continue the solid cross-section rock upward across
-        -- the mountain body so the sky never peeks out above the mountain.
+        -- (world y = -1200). Continue the dark charcoal mountain rock upward so
+        -- outdoor sky never peeks out above the mountain.
         local _, cave_top = view_rect()
         if cave_top < -1198.0 then
-            draw_quad(626.0, cave_top - 40.0, 2070.0, -1200.0 - (cave_top - 40.0) + 3.0,
-                      0.071, 0.098, 0.157, 1.0)
+            draw_quad(750.0, cave_top - 40.0, 1656.0, -1200.0 - (cave_top - 40.0) + 3.0,
+                      0.038, 0.052, 0.082, 1.0)
         end
+        -- Layer 1.0x: Darkest near-black solid mountain cross-section shell
+        -- (cavern interior is transparent so the parallax layers above shine through).
         sprite_draw_tinted(S.cave_tex, 600.0, -1200.0, 2140.0, 1720.0, 1.0, 1.0, 1.0, 1.0)
     end
 
@@ -2035,13 +2084,13 @@ local function draw_ground_and_shrines()
                 while gx < ex do
                     local gw = math.min(step + 1.0, ex - gx)
                     local gy = ground_profile(gx + gw * 0.5)
-                    draw_quad(gx, gy, gw, bot_edge - gy, 0.048, 0.068, 0.110, 1.0)
+                    draw_quad(gx, gy, gw, bot_edge - gy, 0.031, 0.043, 0.071, 1.0)
                     if S.ground_tex ~= 0 then
                         local u = gx % 512.0
                         local uw = math.min(gw, 512.0 - u)
                         sprite_draw_region(S.ground_tex, u, 0.0, uw, 128.0, gx, gy - 8.0, uw, 128.0)
                     end
-                    draw_quad(gx, gy, gw, 3.0, 0.30, 0.42, 0.58, 0.50)
+                    draw_quad(gx, gy, gw, 2.0, 0.24, 0.35, 0.50, 0.22)
                     local bump = math.sin(gx * 0.071) * math.sin(gx * 0.019 + 1.7)
                     if bump > 0.72 then
                         draw_quad(gx + 2.0, gy - 5.0, 9.0, 6.0, 0.10, 0.14, 0.20, 0.95)
@@ -2087,8 +2136,8 @@ local function draw_ground_and_shrines()
     end
 
     -- Rugged cliff wall edges framing the chasm.
-    draw_quad(CHASM_X0 - 10.0, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.12, 0.16, 0.24, 1.0)
-    draw_quad(CHASM_X1, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.12, 0.16, 0.24, 1.0)
+    draw_quad(CHASM_X0 - 10.0, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
+    draw_quad(CHASM_X1, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
 
 
     -- Roadside shrine lanterns along the path
@@ -2712,20 +2761,21 @@ local function draw_foreground()
     if S.portal_tex ~= 0 then
         local pw = sprite_width(S.portal_tex)
         local ph = sprite_height(S.portal_tex)
-        sprite_draw_tinted(S.portal_tex, 682.0, -40.0, 300.0, 560.0, 0.85, 0.92, 1.0, 1.0)
-        sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 2388.0, -40.0, 300.0, 560.0, 1.0, 0.0,
-                                0.85, 0.92, 1.0, 1.0)
+        sprite_draw_tinted(S.portal_tex, 600.0, 160.0, 280.0, 360.0, 1.0, 1.0, 1.0, 1.0)
+        sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 2276.0, 160.0, 280.0, 360.0, 1.0, 0.0,
+                                 1.0, 1.0, 1.0, 1.0)
     end
 
     -- Top corners: hanging pine boughs outside the cave, cave rock ribs inside it.
-    local in_cave = cam_mid > 760.0 and cam_mid < 2660.0
+    local in_cave = cam_mid > 760.0 and cam_mid < 2480.0
     if in_cave then
         if S.fg_rock_tex ~= 0 then
             local rw = sprite_width(S.fg_rock_tex)
             local rh = sprite_height(S.fg_rock_tex)
-            sprite_draw_tinted(S.fg_rock_tex, left - 14.0, top - 10.0, 136.0, vh + 20.0, 0.7, 0.8, 0.95, 0.88)
-            sprite_draw_flip_tinted(S.fg_rock_tex, 0.0, 0.0, rw, rh, right - 122.0, top - 10.0, 136.0, vh + 20.0, 1.0, 0.0,
-                                    0.7, 0.8, 0.95, 0.88)
+            local p12 = math.sin(left * 0.0045) * 18.0
+            sprite_draw_tinted(S.fg_rock_tex, left - 22.0 + p12, top - 12.0, 148.0, vh + 24.0, 0.75, 0.82, 0.95, 0.90)
+            sprite_draw_flip_tinted(S.fg_rock_tex, 0.0, 0.0, rw, rh, right - 126.0 + p12, top - 12.0, 148.0, vh + 24.0, 1.0, 0.0,
+                                    0.75, 0.82, 0.95, 0.90)
         end
     elseif S.fg_bough_tex ~= 0 then
         local bw = sprite_width(S.fg_bough_tex)
