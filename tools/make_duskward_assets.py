@@ -11,6 +11,11 @@ Outputs:
   assets/art/duskward_ruin.png
   assets/art/duskward_rope.png
   assets/art/duskward_water.png
+  assets/art/duskward_cave.png
+  assets/art/duskward_hills.png
+  assets/art/duskward_fg_bough.png
+  assets/art/duskward_fg_grass.png
+  assets/art/duskward_fg_rock.png
 """
 from __future__ import annotations
 
@@ -687,6 +692,25 @@ def build_skeleton_sheet() -> None:
                 "lantern": {"rotate": rot_keys([(0, 172.0), (0.45, 180.0), (0.9, 172.0)])},
             },
         },
+        "climb": {
+            "loop": True,
+            "bones": {
+                "pelvis": {"translate": tr_keys([(0, 0.0, -34.0), (0.4, 0.0, -35.5), (0.8, 0.0, -34.0)])},
+                "torso": {"rotate": rot_keys([(0, 4.0), (0.4, 2.0), (0.8, 4.0)])},
+                "head": {"rotate": rot_keys([(0, -10.0), (0.4, -12.0), (0.8, -10.0)])},
+                "cloak_upper": {"rotate": rot_keys([(0, 120.0), (0.4, 128.0), (0.8, 120.0)])},
+                "cloak_lower": {"rotate": rot_keys([(0, -4.0), (0.4, 6.0), (0.8, -4.0)])},
+                "arm_front_upper": {"rotate": rot_keys([(0, -150.0), (0.4, -110.0), (0.8, -150.0)])},
+                "arm_front_lower": {"rotate": rot_keys([(0, 10.0), (0.4, 26.0), (0.8, 10.0)])},
+                "arm_back_upper": {"rotate": rot_keys([(0, -110.0), (0.4, -150.0), (0.8, -110.0)])},
+                "arm_back_lower": {"rotate": rot_keys([(0, 26.0), (0.4, 10.0), (0.8, 26.0)])},
+                "leg_front_upper": {"rotate": rot_keys([(0, 50.0), (0.4, 96.0), (0.8, 50.0)])},
+                "leg_front_lower": {"rotate": rot_keys([(0, 60.0), (0.4, 10.0), (0.8, 60.0)])},
+                "leg_back_upper": {"rotate": rot_keys([(0, 96.0), (0.4, 50.0), (0.8, 96.0)])},
+                "leg_back_lower": {"rotate": rot_keys([(0, 10.0), (0.4, 60.0), (0.8, 10.0)])},
+                "lantern": {"rotate": rot_keys([(0, 150.0), (0.4, 160.0), (0.8, 150.0)])},
+            },
+        },
         "swim": {
             "loop": True,
             "bones": {
@@ -766,20 +790,29 @@ def build_bg(w: int, h: int, path: Path, cover_mode: bool = False) -> None:
     r_moon = int(min(w, h) * 0.068)
     d.ellipse((mx - r_moon, my - r_moon, mx + r_moon, my + r_moon), fill=(228, 240, 252, 235))
 
-    # Distant misty mountain ridges
+    # Distant misty mountain ridges. Every harmonic is an integer multiple of
+    # the tile width, so the ridge height and slope match exactly at x = 0 and
+    # x = w and the backdrop tiles horizontally without a vertical seam.
+    def periodic(x: float, harmonics) -> float:
+        total = 0.0
+        for k, amp, phase in harmonics:
+            total += amp * math.sin(2.0 * math.pi * k * x / w + phase)
+        return total
+
     ridge1 = [(0, h)]
-    for x in range(0, w + 16, 16):
-        y = int(h * 0.60 - math.sin(x * 0.008) * h * 0.07 - math.cos(x * 0.019) * h * 0.035)
-        ridge1.append((x, y))
+    for x in range(0, w + 1, 4):
+        y = h * 0.60 + periodic(x, [(3, h * 0.060, 0.7), (7, h * 0.030, 2.1), (13, h * 0.012, 4.0)])
+        ridge1.append((x, int(round(y))))
     ridge1.append((w, h))
     d.polygon(ridge1, fill=(22, 33, 52, 215))
 
     # Midground forest treeline ridge
     ridge2 = [(0, h)]
-    for x in range(0, w + 8, 8):
-        spire = abs(math.sin(x * 0.055)) * h * 0.05 + abs(math.sin(x * 0.13 + 1.2)) * h * 0.025
-        y = int(h * 0.72 - math.sin(x * 0.012 + 0.8) * h * 0.04 - spire)
-        ridge2.append((x, y))
+    for x in range(0, w + 1, 4):
+        xx = float(x)
+        spire = abs(periodic(xx, [(21, 1.0, 0.0)])) * h * 0.045 + abs(periodic(xx, [(47, 1.0, 1.2)])) * h * 0.022
+        y = h * 0.72 + periodic(xx, [(5, h * 0.035, 0.8), (11, h * 0.014, 3.3)]) - spire
+        ridge2.append((x, int(round(y))))
     ridge2.append((w, h))
     d.polygon(ridge2, fill=(15, 23, 38, 235))
 
@@ -915,6 +948,272 @@ def build_water(path: Path) -> None:
     im.save(path)
 
 
+
+# ---------------------------------------------------------------------------
+# Parallax / scenery art for the layered side-scroller backdrop.
+# ---------------------------------------------------------------------------
+def _noise1d(x: float, seed: float) -> float:
+    """Smooth deterministic pseudo-noise in [-1, 1]."""
+    return (math.sin(x * 0.0131 + seed) * 0.55 + math.sin(x * 0.0377 + seed * 2.3) * 0.30
+            + math.sin(x * 0.0911 + seed * 0.7) * 0.15)
+
+
+def _periodic_noise(x: float, w: float, seed: float, ks=(2, 5, 9, 17)) -> float:
+    total = 0.0
+    amp = 1.0
+    norm = 0.0
+    for i, k in enumerate(ks):
+        total += amp * math.sin(2.0 * math.pi * k * x / w + seed * (i + 1) * 1.37)
+        norm += amp
+        amp *= 0.55
+    return total / norm
+
+
+def _rock_texture(base, light, dark, size, seed: int, cracks: int = 26) -> Image.Image:
+    """Opaque shaded rock with soft blotches and cracks."""
+    import random
+    rnd = random.Random(seed)
+    w, h = size
+    rock = Image.new("RGBA", (w, h), base)
+    blot = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(blot, "RGBA")
+    for _ in range(int(w * h / 9000)):
+        bx = rnd.uniform(0, w)
+        by = rnd.uniform(0, h)
+        br = rnd.uniform(18, 90)
+        col = light if rnd.random() < 0.5 else dark
+        bd.ellipse((bx - br, by - br * 0.6, bx + br, by + br * 0.6), fill=col[:3] + (rnd.randint(28, 70),))
+    blot = blot.filter(ImageFilter.GaussianBlur(radius=14))
+    rock.alpha_composite(blot)
+    cd = ImageDraw.Draw(rock, "RGBA")
+    for _ in range(cracks):
+        x = rnd.uniform(0, w)
+        y = rnd.uniform(0, h)
+        pts = [(x, y)]
+        for _ in range(rnd.randint(3, 6)):
+            x += rnd.uniform(-40, 40)
+            y += rnd.uniform(12, 46)
+            pts.append((x, y))
+        cd.line(pts, fill=dark[:3] + (120,), width=rnd.randint(2, 3))
+    return rock
+
+
+def build_cave(path: Path) -> None:
+    """Organic rocky cavern: mountain mass with sloped sides and an arched
+    interior. World placement: image (0, 0) == world (600, -260), 1 px = 1 unit.
+    The rope anchor (1085, 128) sits just under the arch crown."""
+    from PIL import ImageChops
+    SS = 2
+    W, H = 1000, 1720  # world x 600..1600, y -1200..520
+    ox, oy = 600.0, -1200.0
+
+    def P(x, y):
+        return ((x - ox) * SS, (y - oy) * SS)
+
+    big = (W * SS, H * SS)
+    top = -1200.0
+
+    # Hand-placed rocky outline (no spline smoothing, which bowed the silhouette
+    # into a vase). Left slope climbs from the glade, right slope descends to the terrace.
+    outer_px = [
+        (636.0, 520.0), (632.0, 484.0), (646.0, 462.0), (668.0, 440.0), (676.0, 404.0),
+        (700.0, 372.0), (716.0, 330.0), (742.0, 300.0), (752.0, 262.0), (778.0, 226.0),
+        (790.0, 184.0), (812.0, 150.0), (820.0, 108.0), (838.0, 70.0), (846.0, 24.0),
+        (858.0, -20.0), (854.0, -80.0), (866.0, -150.0), (860.0, -240.0), (868.0, -330.0),
+        (858.0, -430.0), (864.0, top),
+        (1448.0, top), (1454.0, -430.0), (1446.0, -330.0), (1456.0, -240.0), (1450.0, -150.0),
+        (1462.0, -80.0), (1458.0, -20.0), (1472.0, 24.0), (1480.0, 70.0), (1498.0, 108.0),
+        (1506.0, 150.0), (1526.0, 184.0), (1536.0, 226.0), (1554.0, 262.0), (1562.0, 300.0),
+        (1576.0, 330.0), (1582.0, 372.0), (1592.0, 404.0), (1596.0, 440.0), (1600.0, 462.0),
+        (1596.0, 484.0), (1600.0, 520.0),
+    ]
+    rough = [P(x, y) for x, y in outer_px]
+    outer_mask = Image.new("L", big, 0)
+    ImageDraw.Draw(outer_mask).polygon(rough, fill=255)
+
+    inner_world = [
+        (782.0, 520.0), (784.0, 440.0), (790.0, 372.0), (800.0, 310.0), (816.0, 256.0),
+        (840.0, 212.0), (872.0, 178.0), (912.0, 152.0), (960.0, 134.0), (1014.0, 124.0),
+        (1085.0, 119.0), (1156.0, 123.0), (1214.0, 132.0), (1268.0, 148.0), (1314.0, 172.0),
+        (1350.0, 206.0), (1376.0, 250.0), (1394.0, 304.0), (1404.0, 366.0), (1410.0, 432.0),
+        (1412.0, 520.0),
+    ]
+    inner = smooth_poly([P(x, y) for x, y in inner_world], steps=10, closed=False)
+    inner_poly = inner + [P(1412.0, 520.0), P(782.0, 520.0)]
+    inner_mask = Image.new("L", big, 0)
+    ImageDraw.Draw(inner_mask).polygon(inner_poly, fill=255)
+
+    stal = Image.new("L", big, 0)
+    sd = ImageDraw.Draw(stal)
+    crown = {}
+    for (x, y) in inner:
+        crown[int(round(x))] = y
+    for wx, ww, wh in [(846.0, 26.0, 40.0), (905.0, 18.0, 30.0), (962.0, 24.0, 52.0),
+                       (1012.0, 14.0, 24.0), (1168.0, 20.0, 36.0), (1218.0, 28.0, 58.0),
+                       (1276.0, 16.0, 28.0), (1330.0, 24.0, 44.0), (1372.0, 18.0, 30.0)]:
+        cx, _ = P(wx, 0.0)
+        cy = crown.get(int(round(cx)), P(0, 140.0)[1]) - 4 * SS
+        hw = ww * 0.5 * SS
+        hgt = wh * SS
+        sd.polygon([(cx - hw, cy), (cx + hw, cy), (cx + hw * 0.45, cy + hgt * 0.55),
+                    (cx + hw * 0.12, cy + hgt), (cx - hw * 0.18, cy + hgt * 0.62),
+                    (cx - hw * 0.55, cy + hgt * 0.35)], fill=255)
+
+    rock_mask = ImageChops.subtract(outer_mask, inner_mask)
+    rock_mask = ImageChops.lighter(rock_mask, stal)
+
+    rock = _rock_texture((24, 32, 50, 255), (52, 68, 98, 255), (10, 14, 24, 255), big, 7, cracks=40)
+    rock.putalpha(rock_mask)
+
+    interior = _rock_texture((12, 17, 29, 255), (30, 40, 62, 255), (5, 8, 14, 255), big, 11, cracks=30)
+    shade = Image.new("RGBA", big, (0, 0, 0, 0))
+    shd = ImageDraw.Draw(shade, "RGBA")
+    for y in range(big[1]):
+        wy = y / SS + oy
+        t = min(1.0, max(0.0, (wy - 110.0) / 380.0))
+        shd.line([(0, y), (big[0], y)], fill=(0, 0, 0, int(110 * (1.0 - t))))
+    interior.alpha_composite(shade)
+    # Soft ambient occlusion where the back wall meets the arch rim.
+    ao = inner_mask.filter(ImageFilter.GaussianBlur(radius=10 * SS))
+    ao_layer = Image.new("RGBA", big, (0, 0, 0, 120))
+    ao_inv = ImageChops.invert(ao)
+    interior.paste(Image.new("RGBA", big, (2, 3, 6, 255)), (0, 0), ImageChops.multiply(ao_inv, inner_mask).point(lambda v: int(v * 0.55)))
+    interior.putalpha(inner_mask)
+
+    out = Image.new("RGBA", big, (0, 0, 0, 0))
+    out.alpha_composite(interior)
+    out.alpha_composite(rock)
+
+    rim = Image.new("RGBA", big, (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rim, "RGBA")
+    rd.line(rough + [rough[0]], fill=(118, 156, 196, 150), width=3)
+    rd.line(inner, fill=(104, 140, 180, 190), width=4)
+    rim_mask = ImageChops.lighter(rock_mask, inner_mask)
+    rim.putalpha(ImageChops.multiply(rim.split()[3], rim_mask))
+    out.alpha_composite(rim)
+
+    ad = ImageDraw.Draw(out, "RGBA")
+    ax, ay = P(1085.0, 128.0)
+    ad.rounded_rectangle((ax - 15 * SS, ay - 22 * SS, ax + 15 * SS, ay - 4 * SS), radius=3 * SS,
+                         fill=(40, 50, 70, 255), outline=(92, 120, 156, 200), width=SS)
+    ad.ellipse((ax - 6 * SS, ay - 10 * SS, ax + 6 * SS, ay + 3 * SS), outline=(120, 146, 178, 255), width=2 * SS)
+
+    out = out.resize((W, H), Image.Resampling.LANCZOS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.save(path)
+
+
+def _pine(d: ImageDraw.ImageDraw, x: float, base: float, hgt: float, wid: float, fill) -> None:
+    d.rectangle((x - wid * 0.05, base - hgt * 0.18, x + wid * 0.05, base + 2), fill=fill)
+    for t in range(5):
+        ty = base - hgt * (0.12 + t * 0.17)
+        tw = wid * 0.5 * (1.0 - t * 0.15)
+        d.polygon([(x, ty - hgt * 0.30), (x - tw, ty + hgt * 0.06), (x + tw, ty + hgt * 0.06)], fill=fill)
+
+
+def build_hills(path: Path) -> None:
+    """Tileable mid-far parallax band: misted hills with distant pine silhouettes."""
+    w, h = 1024, 360
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    hill = []
+    for x in range(0, w + 1, 4):
+        y = 150.0 + _periodic_noise(x, w, 0.9, (2, 3, 7, 13)) * 46.0
+        hill.append((x, y))
+    crest = dict((int(x), y) for x, y in hill)
+
+    pines = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(pines, "RGBA")
+    spots = [40, 96, 150, 232, 300, 344, 420, 470, 560, 612, 690, 742, 812, 870, 950, 996]
+    for i, sx in enumerate(spots):
+        base = crest.get(int(sx // 4 * 4), 150.0) + 14.0
+        hgt = 110.0 + (i * 37 % 70)
+        wid = 44.0 + (i * 23 % 26)
+        for dx in (-w, 0, w):
+            _pine(pd, sx + dx, base, hgt, wid, (20, 30, 48, 255))
+    im.alpha_composite(pines)
+
+    hd = ImageDraw.Draw(im, "RGBA")
+    hd.polygon(hill + [(w, h), (0, h)], fill=(17, 26, 42, 255))
+    hill2 = []
+    for x in range(0, w + 1, 4):
+        y = 236.0 + _periodic_noise(x, w, 2.7, (3, 4, 8, 15)) * 34.0
+        hill2.append((x, y))
+    hd.polygon(hill2 + [(w, h), (0, h)], fill=(12, 18, 31, 255))
+
+    mist = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    md = ImageDraw.Draw(mist, "RGBA")
+    for y in range(h):
+        t = min(1.0, max(0.0, (y - 150.0) / 210.0))
+        md.line([(0, y), (w, y)], fill=(70, 98, 130, int(70 * t)))
+    im.alpha_composite(mist)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
+def build_fg_bough(path: Path) -> None:
+    """Foreground silhouette: a dark pine bough hanging in from a top corner."""
+    w, h = 512, 320
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    col = (6, 9, 16, 255)
+    d.polygon([(w, 10), (w, 44), (330, 96), (190, 150), (60, 214), (40, 196), (180, 128), (320, 72)], fill=col)
+    for (bx, by, ln, ang) in [(430, 60, 120, 2.2), (360, 86, 140, 2.3), (290, 112, 130, 2.35),
+                             (220, 140, 120, 2.4), (150, 170, 110, 2.45), (90, 196, 90, 2.5)]:
+        ex = bx + math.cos(ang) * ln
+        ey = by + math.sin(ang) * ln
+        d.line([(bx, by), (ex, ey)], fill=col, width=7)
+        for k in range(7):
+            t = 0.15 + k * 0.12
+            nx = bx + (ex - bx) * t
+            ny = by + (ey - by) * t
+            s = 26 - k * 2
+            d.polygon([(nx, ny), (nx - s * 0.9, ny + s * 0.2), (nx - s * 0.3, ny + s * 0.9)], fill=col)
+            d.polygon([(nx, ny), (nx + s * 0.2, ny + s * 1.0), (nx + s * 0.8, ny + s * 0.5)], fill=col)
+    im = im.filter(ImageFilter.GaussianBlur(radius=1.2))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
+def build_fg_grass(path: Path) -> None:
+    """Foreground silhouette: grass tufts / reeds along the bottom edge (tileable)."""
+    import random
+    w, h = 512, 160
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im, "RGBA")
+    col = (5, 8, 14, 255)
+    d.rectangle((0, h - 14, w, h), fill=col)
+    rnd = random.Random(5)
+    x = 0.0
+    while x < w:
+        blades = rnd.randint(4, 8)
+        bh = rnd.uniform(50, 130)
+        for b in range(blades):
+            lean = rnd.uniform(-26, 26)
+            hh = bh * rnd.uniform(0.55, 1.0)
+            bx = x + b * 3.0
+            for dx in (-w, 0, w):
+                d.polygon([(bx + dx - 2.2, h), (bx + dx + 2.2, h), (bx + dx + lean, h - hh)], fill=col)
+        x += rnd.uniform(26, 58)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
+def build_fg_rock(path: Path) -> None:
+    """Foreground silhouette: jagged cave rock framing a screen edge."""
+    w, h = 220, 640
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    pts = [(0, 0)]
+    for i in range(0, h + 1, 16):
+        x = 120.0 + _noise1d(i, 4.2) * 46.0 - (30.0 if 200 < i < 420 else 0.0)
+        pts.append((x, i))
+    pts.append((0, h))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.polygon(smooth_poly(pts, steps=4, closed=True), fill=(5, 8, 14, 255))
+    im = im.filter(ImageFilter.GaussianBlur(radius=1.0))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path)
+
+
 def main() -> None:
     build_skeleton_sheet()
     art = ROOT / "assets" / "art"
@@ -925,6 +1224,11 @@ def main() -> None:
     build_ruin(art / "duskward_ruin.png")
     build_rope(art / "duskward_rope.png")
     build_water(art / "duskward_water.png")
+    build_cave(art / "duskward_cave.png")
+    build_hills(art / "duskward_hills.png")
+    build_fg_bough(art / "duskward_fg_bough.png")
+    build_fg_grass(art / "duskward_fg_grass.png")
+    build_fg_rock(art / "duskward_fg_rock.png")
     print("Generated all DUSKWARD assets successfully.")
 
 

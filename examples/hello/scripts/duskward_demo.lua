@@ -18,20 +18,20 @@
 -- sever tethers; DUSKWARD_TEST=2 / LIMBO_TEST=2 drives right and logs
 -- "duskward: walk PASS".
 
-local WORLD_W = 3160.0
+local WORLD_W = 4320.0
 local GROUND_Y = 490.0
 local CHASM_X0 = 920.0
 local CHASM_X1 = 1250.0
 local STEP_X0 = 1660.0
 local STEP_X1 = 1920.0
 local STEP_Y = 352.0
-local WATER_X0 = 2020.0
-local WATER_X1 = 2560.0
+local WATER_X0 = 3180.0
+local WATER_X1 = 3720.0
 local WATER_Y = 485.0
 local RIVER_BED_Y = 585.0
-local FAR_SHORE_X0 = 2610.0
+local FAR_SHORE_X0 = 3770.0
 local FAR_SHORE_Y = 465.0
-local PORTAL_X = 2890.0
+local PORTAL_X = 4050.0
 local PORTAL_Y = 412.0
 local PORTAL_R = 46.0
 
@@ -46,6 +46,42 @@ local CRATE_SPAWN_X = 1435.0
 local CRATE_HX = 26.0
 local CRATE_HY = 26.0
 local CRATE_GRAB_DIST = 54.0
+
+-- Limbo-style mechanisms on the stone terrace (trap, pressure plate, gate, ladder).
+local TRAP_X = 1492.0
+local TRAP_HALF = 22.0
+local PLATE_X = 1568.0
+local PLATE_HALF = 30.0
+local GATE_X = 1622.0
+local GATE_HALF = 11.0
+local GATE_TOP = 196.0
+local LADDER_X = 1646.0
+local LADDER_TOP = 352.0
+local LADDER_BOT = 490.0
+local LEDGE_X = 1660.0
+
+-- Boulder slope, then a gap crossed by a moving platform.
+local SLOPE_X0 = 2040.0
+local SLOPE_Y0 = 352.0
+local SLOPE_X1 = 2680.0
+local SLOPE_Y1 = 500.0
+local SLOPE_TRIGGER_X = 2150.0
+local BOULDER_R = 34.0
+local BOULDER_X = 2076.0
+local GAP_X0 = 2800.0
+local GAP_X1 = 3020.0
+local PLAT_HX = 62.0
+local PLAT_HY = 11.0
+local PLAT_X0 = 2864.0
+local PLAT_X1 = 2956.0
+local PLAT_TOP = 500.0
+local LAND_Y = 490.0
+
+local CHECKPOINTS = {
+    {x = 1290.0, gy = 490.0},
+    {x = 1850.0, gy = 352.0},
+    {x = 3050.0, gy = 490.0}
+}
 
 local TAG_ROPE = 1
 local TAG_PLANK = 2
@@ -76,14 +112,14 @@ local CLIFF_RESPAWN_DUR = 1.15
 local TERRAIN_RECTS = {
     {x0 = -60.0,  x1 = 920.0,  top = 490.0, bot = 960.0, kind = "ground"},
     {x0 = 1250.0, x1 = 1660.0, top = 490.0, bot = 960.0, kind = "ground"},
-    {x0 = 1660.0, x1 = 1920.0, top = 352.0, bot = 960.0, kind = "step"},
-    {x0 = 1920.0, x1 = 1970.0, top = 415.0, bot = 960.0, kind = "bank"},
-    {x0 = 1970.0, x1 = 2020.0, top = 475.0, bot = 960.0, kind = "bank"},
-    {x0 = 2020.0, x1 = 2070.0, top = 535.0, bot = 960.0, kind = "bank"},
-    {x0 = 2020.0, x1 = 2560.0, top = 585.0, bot = 960.0, kind = "riverbed"},
-    {x0 = 2510.0, x1 = 2560.0, top = 535.0, bot = 960.0, kind = "bank"},
-    {x0 = 2560.0, x1 = 2610.0, top = 495.0, bot = 960.0, kind = "bank"},
-    {x0 = 2610.0, x1 = 3220.0, top = 465.0, bot = 960.0, kind = "shore"}
+    {x0 = 1660.0, x1 = 2040.0, top = 352.0, bot = 960.0, kind = "step"},
+    {x0 = 2680.0, x1 = 2800.0, top = 500.0, bot = 960.0, kind = "ground"},
+    {x0 = 3020.0, x1 = 3130.0, top = 490.0, bot = 960.0, kind = "ground"},
+    {x0 = 3130.0, x1 = 3180.0, top = 535.0, bot = 960.0, kind = "bank"},
+    {x0 = 3180.0, x1 = 3720.0, top = 585.0, bot = 960.0, kind = "riverbed"},
+    {x0 = 3670.0, x1 = 3720.0, top = 535.0, bot = 960.0, kind = "bank"},
+    {x0 = 3720.0, x1 = 3770.0, top = 495.0, bot = 960.0, kind = "bank"},
+    {x0 = 3770.0, x1 = 4380.0, top = 465.0, bot = 960.0, kind = "shore"}
 }
 
 -- Cave ceiling rock formations overhanging the chasm so the rope mounts to rock.
@@ -105,24 +141,26 @@ local CAVE_STALACTITES = {
     {x = 1315.0, w = 20.0, h = 34.0, y = 144.0}
 }
 
--- Static scenery layouts (constant tables; never mutated).
+-- Static scenery layouts (constant tables; never mutated). gy = ground line the
+-- piece stands on. Placed only on dry land: never inside the cave mountain
+-- (x 630..1600) and never in the river basin (x 1920..2610).
 local FAR_TREES = {
-    {x = 70.0, s = 0.85}, {x = 240.0, s = 1.05}, {x = 430.0, s = 0.78},
-    {x = 640.0, s = 1.12}, {x = 1540.0, s = 0.90}, {x = 1800.0, s = 1.02},
-    {x = 2120.0, s = 0.84}, {x = 2420.0, s = 0.96}, {x = 2740.0, s = 1.10},
-    {x = 3010.0, s = 0.92}
+    {x = 70.0, s = 0.85, gy = 490.0}, {x = 240.0, s = 1.05, gy = 490.0}, {x = 430.0, s = 0.78, gy = 490.0},
+    {x = 600.0, s = 1.00, gy = 490.0}, {x = 1660.0, s = 0.90, gy = 490.0}, {x = 1840.0, s = 0.80, gy = 352.0},
+    {x = 3840.0, s = 0.96, gy = 465.0}, {x = 3990.0, s = 0.80, gy = 465.0}, {x = 4220.0, s = 0.92, gy = 465.0},
+    {x = 3060.0, s = 0.72, gy = 490.0}
 }
 
 local MID_TREES = {
-    {x = 120.0, s = 0.95}, {x = 360.0, s = 1.08}, {x = 610.0, s = 0.88},
-    {x = 1490.0, s = 0.92}, {x = 2690.0, s = 1.04}, {x = 3040.0, s = 0.94}
+    {x = 120.0, s = 0.95, gy = 490.0}, {x = 360.0, s = 1.08, gy = 490.0}, {x = 560.0, s = 0.88, gy = 490.0},
+    {x = 1750.0, s = 0.92, gy = 352.0}, {x = 3920.0, s = 1.04, gy = 465.0}, {x = 4200.0, s = 0.94, gy = 465.0}
 }
 
 local RUINS = {
     {x = 180.0, s = 0.92, y = 490.0},
-    {x = 680.0, s = 0.96, y = 490.0},
-    {x = 1800.0, s = 0.85, y = 352.0},
-    {x = 2730.0, s = 0.94, y = 465.0}
+    {x = 500.0, s = 0.96, y = 490.0},
+    {x = 1700.0, s = 0.80, y = 352.0},
+    {x = 4140.0, s = 0.94, y = 465.0}
 }
 
 local SHRINE_LANTERNS = {
@@ -131,15 +169,16 @@ local SHRINE_LANTERNS = {
     {x = 875.0, y = 438.0, gy = 490.0},
     {x = 1300.0, y = 438.0, gy = 490.0},
     {x = 1715.0, y = 300.0, gy = 352.0},
-    {x = 2655.0, y = 413.0, gy = 465.0}
+    {x = 3815.0, y = 413.0, gy = 465.0}
 }
 
 local LIGHT_SHAFTS = {
     {x = 220.0, w = 135.0, a = 0.085},
     {x = 620.0, w = 160.0, a = 0.075},
     {x = 1510.0, w = 155.0, a = 0.075},
-    {x = 2280.0, w = 190.0, a = 0.070},
-    {x = 2790.0, w = 150.0, a = 0.080}
+    {x = 3440.0, w = 190.0, a = 0.070},
+    {x = 3950.0, w = 150.0, a = 0.080},
+    {x = 2360.0, w = 170.0, a = 0.070}
 }
 
 local FIREFLIES = {
@@ -148,9 +187,10 @@ local FIREFLIES = {
     {x = 650.0, y = 390.0, r = 22.0, sp = 1.3, ph = 2.9},
     {x = 1360.0, y = 370.0, r = 26.0, sp = 1.0, ph = 0.9},
     {x = 1780.0, y = 270.0, r = 24.0, sp = 1.15, ph = 2.1},
-    {x = 2160.0, y = 430.0, r = 30.0, sp = 0.95, ph = 4.1},
-    {x = 2410.0, y = 435.0, r = 28.0, sp = 1.1, ph = 1.4},
-    {x = 2720.0, y = 380.0, r = 26.0, sp = 0.9, ph = 3.2}
+    {x = 3320.0, y = 430.0, r = 30.0, sp = 0.95, ph = 4.1},
+    {x = 3570.0, y = 435.0, r = 28.0, sp = 1.1, ph = 1.4},
+    {x = 3880.0, y = 380.0, r = 26.0, sp = 0.9, ph = 3.2},
+    {x = 2400.0, y = 330.0, r = 26.0, sp = 1.0, ph = 2.4}
 }
 
 -- Ragdoll fallback geometry specs (shown cleanly after SEVER / ragdoll mode)
@@ -187,6 +227,11 @@ local function reset_state()
     S.white_tex = 0
     S.rope_tex = 0
     S.water_tex = 0
+    S.cave_tex = 0
+    S.hills_tex = 0
+    S.fg_bough_tex = 0
+    S.fg_grass_tex = 0
+    S.fg_rock_tex = 0
     S.glow_tex = 0
     S.circle_tex = 0
     S.skel_asset = 0
@@ -272,6 +317,25 @@ local function reset_state()
     S.prev_feet = GROUND_Y
     S.lean = 0.0
     S.swim_kick_t = 0.0
+    S.checkpoint = 0
+    S.checkpoint_x = SPAWN_X
+    S.checkpoint_gy = GROUND_Y
+    S.boulder = 0
+    S.boulder_live = 0
+    S.platform = 0
+    S.plat_prev_x = PLAT_X0
+    S.plat_prev_y = PLAT_TOP + PLAT_HY
+    S.gate_open = 0.0
+    S.plate_down = 0
+    S.trap_state = 0
+    S.climbing = 0
+    S.ledge = 0
+    S.ledge_t = 0.0
+    S.zoom = 1.0
+    S.step_sfx_t = 0.0
+    S.scrape_t = 0.0
+    S.was_water = 0
+    S.slope_body = 0
 end
 
 local function add_entity(tag, body, joint)
@@ -291,6 +355,11 @@ local function init_assets()
     S.white_tex = sprite_load("assets/white.png")
     S.rope_tex = sprite_load("assets/art/duskward_rope.png")
     S.water_tex = sprite_load("assets/art/duskward_water.png")
+    S.cave_tex = sprite_load("assets/art/duskward_cave.png")
+    S.hills_tex = sprite_load("assets/art/duskward_hills.png")
+    S.fg_bough_tex = sprite_load("assets/art/duskward_fg_bough.png")
+    S.fg_grass_tex = sprite_load("assets/art/duskward_fg_grass.png")
+    S.fg_rock_tex = sprite_load("assets/art/duskward_fg_rock.png")
     S.glow_tex = sprite_load("assets/art/glow.png")
     -- Anti-aliased white disc (shared with Slingshot Siege) for round touch controls.
     S.circle_tex = sprite_load("assets/art/slingshot_circle.png")
@@ -321,6 +390,13 @@ local function create_statics()
     if S.rope_anchor == 0 then
         S.rope_anchor = phys_create_circle(ROPE_AX, ROPE_AY, 6.0)
         phys_set_static(S.rope_anchor, true)
+    end
+    if S.slope_body == 0 then
+        -- Convex ramp for the rolling boulder (hero uses the matching support line).
+        S.slope_body = phys_create_poly(0.0, 0.0,
+            SLOPE_X0, SLOPE_Y0, SLOPE_X1, SLOPE_Y1, SLOPE_X1, 960.0, SLOPE_X0, 960.0)
+        phys_set_static(S.slope_body, true)
+        phys_set_friction(S.slope_body, 0.9)
     end
 end
 
@@ -441,6 +517,55 @@ local function destroy_entities(tag)
     end
 end
 
+local function slope_y(x)
+    local t = clamp((x - SLOPE_X0) / (SLOPE_X1 - SLOPE_X0), 0.0, 1.0)
+    return SLOPE_Y0 + (SLOPE_Y1 - SLOPE_Y0) * t
+end
+
+local function build_mechanisms()
+    local by = slope_y(BOULDER_X) - BOULDER_R - 1.0
+    S.boulder = phys_create_circle(BOULDER_X, by, BOULDER_R)
+    phys_set_density(S.boulder, 2.2)
+    phys_set_friction(S.boulder, 0.85)
+    phys_set_restitution(S.boulder, 0.02)
+    phys_set_kinematic(S.boulder, true)
+    S.boulder_live = 0
+    add_entity(TAG_PROP, S.boulder, 0)
+    -- kind 2: drawn as a boulder, not a standable crate.
+    local n = ent_count(TAG_PROP)
+    local e = ent_at(n - 1, TAG_PROP)
+    ent_set_num(e, 2, 2.0)
+    ent_set_num(e, 3, BOULDER_R)
+    ent_set_num(e, 4, BOULDER_R)
+    ent_set_num(e, 6, 0.42)
+
+    S.platform = phys_create_box(PLAT_X0, PLAT_TOP + PLAT_HY, PLAT_HX, PLAT_HY)
+    phys_set_kinematic(S.platform, true)
+    phys_set_friction(S.platform, 0.9)
+    add_entity(TAG_PROP, S.platform, 0)
+    n = ent_count(TAG_PROP)
+    e = ent_at(n - 1, TAG_PROP)
+    ent_set_num(e, 2, 1.0)
+    ent_set_num(e, 3, PLAT_HX)
+    ent_set_num(e, 4, PLAT_HY)
+    ent_set_num(e, 6, 0.62)
+    S.plat_prev_x = PLAT_X0
+    S.plat_prev_y = PLAT_TOP + PLAT_HY
+end
+
+local function reset_boulder()
+    if S.boulder == 0 then
+        return
+    end
+    local by = slope_y(BOULDER_X) - BOULDER_R - 1.0
+    phys_set_kinematic(S.boulder, true)
+    phys_set_pos(S.boulder, BOULDER_X, by)
+    phys_set_vel(S.boulder, 0.0, 0.0)
+    phys_set_rot(S.boulder, 0.0)
+    phys_set_ang_vel(S.boulder, 0.0)
+    S.boulder_live = 0
+end
+
 local function reset_scene()
     if S.j_neck ~= 0 then phys_joint_destroy(S.j_neck); S.j_neck = 0 end
     if S.j_shoulder_l ~= 0 then phys_joint_destroy(S.j_shoulder_l); S.j_shoulder_l = 0 end
@@ -470,9 +595,10 @@ local function reset_scene()
                          CRATE_HX, CRATE_HY, 0.55, 1.4, 0.56, true)
 
     -- Buoyant props floating in the lowland sunken river.
-    S.p_ball = add_prop(0, 2170.0, WATER_Y - 12.0, 14.0, 14.0, 0.25, 4.2, 0.90, false)
-    S.p_wood = add_prop(1, 2320.0, WATER_Y - 10.0, 28.0, 11.0, 0.48, 2.3, 0.52, false)
-    S.p_stone = add_prop(1, 2440.0, RIVER_BED_Y - 22.0, 16.0, 16.0, 2.40, 0.45, 0.36, false)
+    S.p_ball = add_prop(0, WATER_X0 + 150.0, WATER_Y - 12.0, 14.0, 14.0, 0.25, 4.2, 0.90, false)
+    S.p_wood = add_prop(1, WATER_X0 + 300.0, WATER_Y - 10.0, 28.0, 11.0, 0.48, 2.3, 0.52, false)
+    S.p_stone = add_prop(1, WATER_X0 + 420.0, RIVER_BED_Y - 22.0, 16.0, 16.0, 2.40, 0.45, 0.36, false)
+    build_mechanisms()
 
     S.alive = 1
     S.death_reason = ""
@@ -498,6 +624,14 @@ local function reset_scene()
     S.lean = 0.0
     S.swim_kick_t = 0.0
     S.splash_t = 0.0
+    S.climbing = 0
+    S.ledge = 0
+    S.ledge_t = 0.0
+    S.trap_state = 0
+    S.plate_down = 0
+    S.gate_open = 0.0
+    S.boulder_live = 0
+    S.was_water = 0
     if S.skel_hero ~= 0 then
         skel_set_clip(S.skel_hero, "idle")
         skel_set_speed(S.skel_hero, 1.0)
@@ -524,7 +658,7 @@ local function sever_hero(reason)
     end
     S.alive = 0
     S.death_reason = reason or "sever"
-    if S.death_reason == "cliff" then
+    if S.death_reason == "cliff" or S.death_reason == "trap" or S.death_reason == "boulder" then
         S.respawn_t = CLIFF_RESPAWN_DUR
     else
         S.respawn_t = 0.0
@@ -597,6 +731,10 @@ local function find_support(x, feet, prev_feet, vy)
         consider(r.top, inside, r.kind == "bank" or r.kind == "shore")
     end
 
+    if x + HERO_HALF_W * 0.65 >= SLOPE_X0 and x - HERO_HALF_W * 0.65 <= SLOPE_X1 then
+        consider(slope_y(x), true, true)
+    end
+
     local n = ent_count(TAG_PROP)
     for i = 0, n - 1 do
         local e = ent_at(i, TAG_PROP)
@@ -644,6 +782,20 @@ local function sync_limbs_velocity()
         end
     end
 end
+
+local function checkpoint_respawn()
+    local cx = S.checkpoint_x
+    local gy = S.checkpoint_gy
+    reset_scene()
+    teleport_hero(cx, gy - FOOT_OFF)
+    phys_set_vel(S.hd_torso, 0.0, 0.0)
+    sync_limbs_velocity()
+    S.prev_feet = gy
+    S.support_y = gy
+    S.on_ground = 1
+    S.cam_x = cx + 40.0
+end
+
 
 local function resolve_support()
     if S.alive == 0 or S.hd_torso == 0 or S.win_t > 0.0 then
@@ -830,6 +982,21 @@ local function drive(dir, sprint, dt)
 
     if push ~= 0.0 then
         S.face = push > 0.0 and 1.0 or -1.0
+    end
+
+    if S.on_ground == 1 and math.abs(vx) > 40.0 and S.climbing == 0 then
+        S.step_sfx_t = S.step_sfx_t - dt
+        if S.step_sfx_t <= 0.0 then
+            audio_play_pitched("wall", 0.16, 0.72 + (S.gait_phase % 1.0) * 0.12)
+            S.step_sfx_t = math.abs(vx) > RUN_ENTER_SPEED and 0.26 or 0.36
+        end
+    end
+    if S.crate_grabbed == 1 and math.abs(vx) > 20.0 then
+        S.scrape_t = S.scrape_t - dt
+        if S.scrape_t <= 0.0 then
+            audio_play_pitched("brick", 0.18, 0.55)
+            S.scrape_t = 0.42
+        end
     end
 
     if S.on_ground == 1 and math.abs(vx) > 15.0 then
@@ -1113,12 +1280,214 @@ local function poll_pointer_controls()
     return jump_pressed == 1, rope_pressed == 1, sever_pressed, reset_pressed
 end
 
+local function vertical_axis()
+    local v = 0.0
+    if input_key_down("w") or input_key_down("up") then
+        v = v - 1.0
+    end
+    if input_key_down("s") or input_key_down("down") then
+        v = v + 1.0
+    end
+    if v == 0.0 and S.stick_active == 1 and math.abs(S.stick_dy) > 14.0 then
+        v = S.stick_dy < 0.0 and -1.0 or 1.0
+    end
+    return v
+end
+
+local function near_ladder()
+    if S.hd_torso == 0 then
+        return false
+    end
+    local x = phys_x(S.hd_torso)
+    local feet = phys_y(S.hd_torso) + FOOT_OFF
+    return math.abs(x - LADDER_X) <= 26.0 and feet >= LADDER_TOP - 8.0 and feet <= LADDER_BOT + 12.0
+end
+
+local function gate_blocks(x, half)
+    if S.gate_open > 0.82 then
+        return false
+    end
+    return math.abs(x - GATE_X) < GATE_HALF + half
+end
+
+local function update_mechanisms(dt)
+    if S.platform ~= 0 then
+        local u = 0.5 + 0.5 * math.sin(S.time * 0.85)
+        local px = PLAT_X0 + (PLAT_X1 - PLAT_X0) * u
+        local py = PLAT_TOP + PLAT_HY
+        phys_set_pos(S.platform, px, py)
+        phys_set_vel(S.platform, 0.0, 0.0)
+        local dx = px - S.plat_prev_x
+        local dy = py - S.plat_prev_y
+        if S.alive == 1 and S.hd_torso ~= 0 and S.climbing == 0 and S.ledge == 0 then
+            local hx = phys_x(S.hd_torso)
+            local feet = phys_y(S.hd_torso) + FOOT_OFF
+            if math.abs(hx - S.plat_prev_x) <= PLAT_HX + 8.0 and math.abs(feet - PLAT_TOP) <= 8.0 and S.on_ground == 1 then
+                teleport_hero(hx + dx, phys_y(S.hd_torso) + dy)
+            end
+        end
+        S.plat_prev_x = px
+        S.plat_prev_y = py
+    end
+
+    -- Pressure plate: the puzzle crate weighs it down and raises the stone gate.
+    local pressed = 0
+    if S.p_crate ~= 0 then
+        local cx = phys_x(S.p_crate)
+        local cy = phys_y(S.p_crate)
+        if math.abs(cx - PLATE_X) <= PLATE_HALF + 6.0 and math.abs((cy + CRATE_HY) - GROUND_Y) <= 10.0 then
+            pressed = 1
+        end
+    end
+    if pressed == 1 and S.plate_down == 0 then
+        audio_play("click", 0.55)
+    end
+    S.plate_down = pressed
+    local target = pressed == 1 and 1.0 or 0.0
+    S.gate_open = S.gate_open + (target - S.gate_open) * clamp(dt * 3.2, 0.0, 1.0)
+
+    -- Bear trap: snaps on the hero, disarmed when the crate is pushed onto it.
+    if S.trap_state == 0 and S.p_crate ~= 0 then
+        local cx = phys_x(S.p_crate)
+        local cy = phys_y(S.p_crate)
+        if math.abs(cx - TRAP_X) <= TRAP_HALF + CRATE_HX * 0.55 and math.abs((cy + CRATE_HY) - GROUND_Y) <= 12.0 then
+            S.trap_state = 2
+            audio_play("wall", 0.45)
+        end
+    end
+    if S.alive == 1 and S.trap_state == 0 and S.hd_torso ~= 0 and S.climbing == 0 then
+        local hx = phys_x(S.hd_torso)
+        local feet = phys_y(S.hd_torso) + FOOT_OFF
+        if math.abs(hx - TRAP_X) <= TRAP_HALF and feet >= GROUND_Y - 14.0 and feet <= GROUND_Y + 8.0 then
+            S.trap_state = 1
+            sever_hero("trap")
+            audio_play("brick", 0.8)
+        end
+    end
+
+    -- Boulder chase.
+    if S.boulder ~= 0 then
+        if S.boulder_live == 0 and S.alive == 1 and S.hd_torso ~= 0 then
+            local hx = phys_x(S.hd_torso)
+            if hx >= SLOPE_TRIGGER_X and hx < SLOPE_X1 + 40.0 then
+                phys_set_kinematic(S.boulder, false)
+                phys_wake(S.boulder)
+                phys_set_vel(S.boulder, 40.0, 0.0)
+                S.boulder_live = 1
+                audio_play("launch", 0.45)
+            end
+        end
+        if S.boulder_live == 1 then
+            local bx = phys_x(S.boulder)
+            local by = phys_y(S.boulder)
+            if bx > SLOPE_X1 - 8.0 then
+                phys_set_vel(S.boulder, math.min(phys_vx(S.boulder), 30.0), phys_vy(S.boulder))
+            end
+            if by > 900.0 or bx > GAP_X0 - 10.0 then
+                reset_boulder()
+            end
+            if S.alive == 1 and S.hd_torso ~= 0 then
+                local dx = phys_x(S.hd_torso) - bx
+                local dy = phys_y(S.hd_torso) - by
+                if dx * dx + dy * dy <= (BOULDER_R + 16.0) * (BOULDER_R + 16.0) then
+                    sever_hero("boulder")
+                end
+            end
+        end
+    end
+
+    -- Checkpoints.
+    if S.alive == 1 and S.hd_torso ~= 0 then
+        local hx = phys_x(S.hd_torso)
+        for i = 1, #CHECKPOINTS do
+            if i > S.checkpoint and hx >= CHECKPOINTS[i].x then
+                S.checkpoint = i
+                S.checkpoint_x = CHECKPOINTS[i].x
+                S.checkpoint_gy = CHECKPOINTS[i].gy
+                audio_play("coin", 0.35)
+            end
+        end
+    end
+
+    -- Closed gate blocks hero and crate.
+    if S.alive == 1 and S.hd_torso ~= 0 and S.gate_open <= 0.82 then
+        local hx = phys_x(S.hd_torso)
+        if hx > GATE_X - 46.0 and hx < GATE_X and hx > GATE_X - GATE_HALF - HERO_HALF_W - 2.0 then
+            teleport_hero(GATE_X - GATE_HALF - HERO_HALF_W - 2.0, phys_y(S.hd_torso))
+            phys_set_vel(S.hd_torso, math.min(0.0, phys_vx(S.hd_torso)), phys_vy(S.hd_torso))
+        elseif hx >= GATE_X and hx < GATE_X + 46.0 and hx < GATE_X + GATE_HALF + HERO_HALF_W + 2.0 then
+            teleport_hero(GATE_X + GATE_HALF + HERO_HALF_W + 2.0, phys_y(S.hd_torso))
+            phys_set_vel(S.hd_torso, math.max(0.0, phys_vx(S.hd_torso)), phys_vy(S.hd_torso))
+        end
+    end
+    if S.p_crate ~= 0 and S.gate_open <= 0.82 then
+        local cx = phys_x(S.p_crate)
+        if cx > GATE_X - GATE_HALF - CRATE_HX - 1.0 and cx < GATE_X then
+            phys_set_pos(S.p_crate, GATE_X - GATE_HALF - CRATE_HX - 1.0, phys_y(S.p_crate))
+            phys_set_vel(S.p_crate, math.min(0.0, phys_vx(S.p_crate)), phys_vy(S.p_crate))
+        end
+    end
+
+    -- Ladder climb.
+    if S.climbing == 1 and S.alive == 1 and S.hd_torso ~= 0 then
+        local v = vertical_axis()
+        local feet = phys_y(S.hd_torso) + FOOT_OFF
+        feet = feet + v * 92.0 * dt
+        if feet <= LADDER_TOP + 1.0 then
+            S.climbing = 0
+            teleport_hero(LEDGE_X + 22.0, LADDER_TOP - FOOT_OFF)
+            phys_set_vel(S.hd_torso, 0.0, 0.0)
+            S.on_ground = 1
+            S.prev_feet = LADDER_TOP
+        elseif feet >= LADDER_BOT - 1.0 and v > 0.0 then
+            S.climbing = 0
+            teleport_hero(LADDER_X - 8.0, LADDER_BOT - FOOT_OFF)
+            phys_set_vel(S.hd_torso, 0.0, 0.0)
+            S.on_ground = 1
+        else
+            teleport_hero(LADDER_X, feet - FOOT_OFF)
+            phys_set_vel(S.hd_torso, 0.0, 0.0)
+            S.on_ground = 0
+        end
+        sync_limbs_velocity()
+    end
+
+    -- Ledge hang / mantle.
+    if S.ledge == 1 and S.alive == 1 and S.hd_torso ~= 0 then
+        S.ledge_t = S.ledge_t + dt
+        teleport_hero(LEDGE_X - 12.0, LEDGE_X * 0.0 + STEP_Y + 18.0)
+        phys_set_vel(S.hd_torso, 0.0, 0.0)
+        local v = vertical_axis()
+        if v < 0.0 or S.ledge_t > 0.55 then
+            S.ledge = 0
+            teleport_hero(LEDGE_X + 24.0, STEP_Y - FOOT_OFF)
+            S.on_ground = 1
+            S.prev_feet = STEP_Y
+            audio_play("paddle", 0.35)
+        elseif input_key_pressed("space") then
+            S.ledge = 0
+            phys_set_vel(S.hd_torso, -80.0, -280.0)
+        end
+        sync_limbs_velocity()
+    elseif S.alive == 1 and S.hd_torso ~= 0 and S.climbing == 0 and S.grabbed == 0 and S.on_ground == 0 then
+        local hx = phys_x(S.hd_torso)
+        local feet = phys_y(S.hd_torso) + FOOT_OFF
+        local vy = phys_vy(S.hd_torso)
+        if hx > LEDGE_X - 42.0 and hx < LEDGE_X + 10.0 and feet > STEP_Y + 6.0 and feet < STEP_Y + 78.0 and vy > -40.0 then
+            S.ledge = 1
+            S.ledge_t = 0.0
+            release_crate()
+            audio_play("paddle", 0.4)
+        end
+    end
+end
+
 local function update_world_events(dt)
     -- Auto-respawn after falling into the cliff chasm.
-    if S.alive == 0 and S.death_reason == "cliff" and S.respawn_t > 0.0 then
+    if S.alive == 0 and (S.death_reason == "cliff" or S.death_reason == "trap" or S.death_reason == "boulder") and S.respawn_t > 0.0 then
         S.respawn_t = S.respawn_t - dt
         if S.respawn_t <= 0.0 then
-            reset_scene()
+            checkpoint_respawn()
             return
         end
     end
@@ -1135,6 +1504,9 @@ local function update_world_events(dt)
             sync_limbs_velocity()
         end
         if S.win_t <= 0.0 then
+            S.checkpoint = 0
+            S.checkpoint_x = SPAWN_X
+            S.checkpoint_gy = GROUND_Y
             reset_scene()
         end
         return
@@ -1170,7 +1542,7 @@ local function update_world_events(dt)
             S.win_t = WIN_DUR
             phys_set_vel(S.hd_torso, 0.0, 0.0)
             sync_limbs_velocity()
-            audio_play("coin", 0.75)
+            audio_play("win", 0.75)
         end
     end
 end
@@ -1179,6 +1551,9 @@ local function update_controls(dt)
     local t_jump_p, t_rope_p, t_sever_p, t_reset_p = poll_pointer_controls()
 
     if input_key_pressed("r") or t_reset_p then
+        S.checkpoint = 0
+        S.checkpoint_x = SPAWN_X
+        S.checkpoint_gy = GROUND_Y
         reset_scene()
         return
     end
@@ -1252,7 +1627,22 @@ local function update_controls(dt)
         end
     end
 
+    -- Ladder: Up / W / joystick-up grabs the ladder instead of jumping.
+    if S.climbing == 0 and S.ledge == 0 and near_ladder() and vertical_axis() < 0.0 then
+        S.climbing = 1
+        release_crate()
+        release_rope()
+        S.on_ground = 0
+        audio_play("paddle", 0.3)
+    end
+    if S.climbing == 1 and (input_key_pressed("space")) then
+        S.climbing = 0
+    end
+
     local jump_key_p = input_key_pressed("space") or input_key_pressed("w") or input_key_pressed("up")
+    if S.climbing == 1 or S.ledge == 1 or (near_ladder() and vertical_axis() < 0.0) then
+        jump_key_p = false
+    end
     local jump_held = input_key_down("space") or input_key_down("w") or input_key_down("up") or S.t_jump == 1
     if jump_key_p or t_jump_p then
         S.jump_buf_t = JUMP_BUF_MAX
@@ -1260,7 +1650,7 @@ local function update_controls(dt)
         S.jump_buf_t = math.max(0.0, S.jump_buf_t - dt)
     end
 
-    if S.jump_buf_t > 0.0 then
+    if S.jump_buf_t > 0.0 and S.climbing == 0 and S.ledge == 0 then
         if S.coyote_t > 0.0 or S.grabbed == 1 or in_water() then
             local jump_dir = dir
             if jump_dir == 0.0 and S.stick_active == 1 and S.stick_axis ~= 0.0 then
@@ -1333,7 +1723,10 @@ local function update_skeleton_state()
     local target_clip = "idle"
     local speed = 1.0
 
-    if S.grabbed == 1 then
+    if S.climbing == 1 or S.ledge == 1 then
+        target_clip = "climb"
+        speed = 1.0
+    elseif S.grabbed == 1 then
         target_clip = "swing"
         speed = 0.85 + clamp(vx / 320.0, 0.0, 0.45)
     elseif in_water() and S.on_ground == 0 then
@@ -1387,7 +1780,6 @@ local function update_camera(dt)
         S.show_touch = 1
     end
 
-    camera_clear_bounds()
     camera_deadzone(0.0, 0.0)
     camera_smoothing(0.0)
 
@@ -1418,33 +1810,80 @@ local function update_camera(dt)
         S.cam_x = S.cam_x + (target_cx - S.cam_x) * k
         S.cam_y = S.cam_y + (target_cy - S.cam_y) * k
     end
+    -- Zone zoom: 1.0 in the start glade (keeps smoke framing), closer in the
+    -- cavern, slightly wider on the boulder slope and the open river valley.
+    local want_zoom = 1.0
+    if hx >= 760.0 and hx < 1260.0 then
+        want_zoom = 1.12
+    elseif hx >= 1260.0 and hx < 2040.0 then
+        want_zoom = 1.03
+    elseif hx >= 2040.0 and hx < WATER_X0 then
+        want_zoom = 0.90
+    elseif hx >= WATER_X0 and hx < FAR_SHORE_X0 then
+        want_zoom = 0.88
+    elseif hx >= FAR_SHORE_X0 then
+        want_zoom = 0.96
+    end
+    if S.frame <= 2 then
+        S.zoom = want_zoom
+    else
+        S.zoom = S.zoom + (want_zoom - S.zoom) * clamp(dt * 2.4, 0.0, 1.0)
+    end
+    camera_set_zoom(S.zoom)
+    camera_set_bounds(-80.0, -900.0, WORLD_W + 160.0, 2100.0)
     camera_set_position(S.cam_x - S.vw * 0.5, S.cam_y - S.vh * 0.5)
 end
 
 -- ---------------------------------------------------------------------------
 -- Rendering
 -- ---------------------------------------------------------------------------
+-- Visible world rectangle. camera_x/y is the visible top-left only at zoom 1;
+-- zoom scales around the view centre (camera position + viewport / 2).
+local function view_rect()
+    local z = camera_zoom()
+    if z == nil or z <= 0.01 then
+        z = 1.0
+    end
+    local vw = S.vw / z
+    local vh = S.vh / z
+    local left = camera_x() + S.vw * 0.5 - vw * 0.5
+    local top = camera_y() + S.vh * 0.5 - vh * 0.5
+    return left, top, vw, vh, z
+end
+
+-- Screen-locked HUD origin: maps logical screen (0,0) to world space at any zoom.
+local function hud_origin()
+    local left, top, _, _, z = view_rect()
+    return left, top, z
+end
+
+-- Tiled parallax strip. factor: 0 = locked to screen, 1 = locked to world.
+local function draw_parallax_strip(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw)
+    if tex == 0 then
+        return
+    end
+    local scroll = left * factor
+    local x = left - ((left - scroll) % tile_w) - tile_w
+    local end_x = left + vw + tile_w
+    while x < end_x do
+        sprite_draw_tinted(tex, x, y, tile_w, tile_h, r, g, b, a)
+        x = x + tile_w
+    end
+end
+
 local function draw_background()
-    local cx = camera_x()
-    local cy = camera_y()
+    local left, top, vw, vh = view_rect()
     draw_set_layer(0)
     draw_set_z(0.0)
 
-    draw_quad(cx - 20.0, cy - 20.0, S.vw + 40.0, S.vh + 40.0, 0.045, 0.068, 0.125, 1.0)
+    -- Far background (parallax ~0.16): twilight sky, moon and seamless ridges.
+    draw_quad(left - 40.0, top - 40.0, vw + 80.0, vh + 80.0, 0.045, 0.068, 0.125, 1.0)
 
     if S.bg_tex ~= 0 then
-        local sky_top = math.min(cy, GROUND_Y - 540.0)
-        local bg_h = math.max(540.0, (GROUND_Y + 95.0) - sky_top)
+        local sky_top = math.min(top, GROUND_Y - 540.0)
+        local bg_h = math.max(540.0, (GROUND_Y + 140.0) - sky_top)
         local bg_w = bg_h * (960.0 / 540.0)
-        local bg_y = sky_top
-        local para_x = cx * 0.22
-        local start_x = cx - ((para_x) % bg_w) - bg_w
-        local end_x = cx + S.vw + bg_w
-        local x = start_x
-        while x < end_x do
-            sprite_draw_tinted(S.bg_tex, x, bg_y, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0)
-            x = x + bg_w
-        end
+        draw_parallax_strip(S.bg_tex, 0.16, sky_top, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0, left, vw)
     end
 
     -- Soft diagonal volumetric moonlight shafts
@@ -1462,25 +1901,27 @@ local function draw_background()
         draw_set_blend(0)
     end
 
-    -- Layer 1: Far parallax pine silhouettes, cave back-wall, ruins
+    -- Mid-far background (parallax ~0.42): misted hills with distant pines.
+    -- The band is anchored well above the river so its pines stand on the far
+    -- hillside, never in the water; the cave rock drawn next occludes it.
     draw_set_layer(1)
+    if S.hills_tex ~= 0 then
+        local hills_bottom = 548.0
+        draw_parallax_strip(S.hills_tex, 0.42, hills_bottom - 360.0, 1024.0, 360.0,
+                            0.86, 0.92, 1.0, 0.92, left, vw)
+    end
+
+    -- Midground scenery (world locked): pines and ruins only on dry land,
+    -- kept clear of the cave mountain span and the river basin.
     if S.tree_tex ~= 0 then
         for i = 1, #FAR_TREES do
             local t = FAR_TREES[i]
             local tw = 160.0 * t.s
             local th = 320.0 * t.s
-            local tx = t.x + cx * 0.35 - 120.0
-            sprite_draw_tinted(S.tree_tex, tx - tw * 0.5, GROUND_Y - th + 16.0,
-                               tw, th, 0.42, 0.55, 0.72, 0.62)
+            sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 16.0,
+                               tw, th, 0.46, 0.58, 0.74, 0.66)
         end
     end
-
-    -- Dark twilight cave interior backdrop framing the chasm (x=790..1400).
-    draw_quad(790.0, cy - 40.0, 610.0, 820.0, 0.028, 0.042, 0.075, 0.72)
-    -- Distant cave rock pillars inside the cavern.
-    draw_quad(835.0, 120.0, 48.0, 640.0, 0.042, 0.060, 0.098, 0.75)
-    draw_quad(1065.0, 115.0, 42.0, 640.0, 0.036, 0.052, 0.088, 0.55)
-    draw_quad(1305.0, 120.0, 54.0, 640.0, 0.042, 0.060, 0.098, 0.75)
 
     if S.ruin_tex ~= 0 then
         for i = 1, #RUINS do
@@ -1497,43 +1938,31 @@ local function draw_background()
             local t = MID_TREES[i]
             local tw = 210.0 * t.s
             local th = 420.0 * t.s
-            sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, GROUND_Y - th + 18.0,
+            sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 18.0,
                                tw, th, 0.76, 0.84, 0.95, 0.90)
         end
+    end
+
+    -- Playable midground: organic rocky cave mountain with arched interior.
+    if S.cave_tex ~= 0 then
+        sprite_draw_tinted(S.cave_tex, 600.0, -1200.0, 1000.0, 1720.0, 1.0, 1.0, 1.0, 1.0)
     end
 
     -- Drifting twilight mist bands near ground
     if S.glow_tex ~= 0 then
         local drift = (S.time * 14.0) % 420.0
-        for i = -1, 8 do
+        for i = -1, 10 do
             local mx = i * 420.0 - drift
             sprite_draw_tinted(S.glow_tex, mx, GROUND_Y - 110.0, 520.0, 145.0,
-                               0.58, 0.74, 0.90, 0.14)
+                               0.58, 0.74, 0.90, 0.12)
         end
     end
 end
 
-local function draw_cave_ceiling()
-    local cy = camera_y()
-    local top_y = math.min(cy - 60.0, -180.0)
-    -- Solid dark cavern rock mass overhead.
-    for i = 1, #CAVE_CEILING_PIECES do
-        local p = CAVE_CEILING_PIECES[i]
-        local h = p.bot - top_y
-        draw_quad(p.x, top_y, p.w, h, 0.055, 0.075, 0.118, 1.0)
-        draw_quad(p.x + 6.0, p.bot - 26.0, p.w - 12.0, 26.0, 0.088, 0.118, 0.175, 1.0)
-        -- Cool moonlight rim along the underside rock lip.
-        draw_quad(p.x + 4.0, p.bot - 4.0, p.w - 8.0, 4.0, 0.30, 0.42, 0.58, 0.65)
+local function draw_pebble(x, y, r, cr, cg, cb, ca)
+    if S.circle_tex ~= 0 then
+        sprite_draw_tinted(S.circle_tex, x - r, y - r, r * 2.0, r * 2.0, cr, cg, cb, ca)
     end
-    -- Craggy stalactites hanging from the cave roof.
-    for i = 1, #CAVE_STALACTITES do
-        local st = CAVE_STALACTITES[i]
-        draw_quad(st.x - st.w * 0.5, st.y - 6.0, st.w, st.h * 0.55, 0.068, 0.092, 0.142, 1.0)
-        draw_quad(st.x - st.w * 0.28, st.y + st.h * 0.42, st.w * 0.56, st.h * 0.55, 0.052, 0.072, 0.115, 1.0)
-    end
-    -- Iron anchor bracket bolted into the cave ceiling for the hanging rope.
-    draw_quad(ROPE_AX - 16.0, ROPE_AY - 18.0, 32.0, 16.0, 0.16, 0.20, 0.28, 1.0)
-    draw_quad(ROPE_AX - 8.0, ROPE_AY - 4.0, 16.0, 12.0, 0.32, 0.40, 0.52, 1.0)
 end
 
 local function draw_ground_and_shrines()
@@ -1566,8 +1995,33 @@ local function draw_ground_and_shrines()
                 local ry = r.top + row * 34.0
                 draw_quad(r.x0 + 4.0, ry, w - 8.0, 2.0, 0.032, 0.045, 0.075, 0.85)
             end
-        elseif r.kind == "riverbed" or r.kind == "bank" then
-            draw_quad(r.x0, r.top, w, 6.0, 0.18, 0.28, 0.40, 0.85)
+        elseif r.kind == "riverbed" then
+            -- Solid stony riverbed under the water.
+            draw_quad(r.x0, r.top, w, h, 0.070, 0.092, 0.128, 1.0)
+            draw_quad(r.x0, r.top, w, 10.0, 0.12, 0.16, 0.21, 1.0)
+            local px = r.x0 + 14.0
+            local k = 0
+            while px < r.x1 - 10.0 do
+                local py = r.top + 16.0 + (k * 37 % 46)
+                local pr = 5.0 + (k * 13 % 6)
+                draw_pebble(px, py, pr, 0.13, 0.17, 0.23, 0.95)
+                draw_pebble(px - pr * 0.25, py - pr * 0.35, pr * 0.45, 0.22, 0.29, 0.38, 0.7)
+                px = px + 34.0 + (k * 17 % 22)
+                k = k + 1
+            end
+        elseif r.kind == "bank" then
+            -- Earthen riverbank with a mossy stone lip, blending into the turf.
+            draw_quad(r.x0, r.top, w, h, 0.060, 0.080, 0.118, 1.0)
+            if S.ground_tex ~= 0 then
+                sprite_draw_region(S.ground_tex, 0.0, 0.0, w, 128.0, r.x0, r.top - 8.0, w, 128.0)
+            end
+            draw_quad(r.x0, r.top, w, 4.0, 0.26, 0.36, 0.48, 0.70)
+            -- Rocky vertical face on the side that drops toward the river.
+            local face_x = r.x1 - 3.0
+            if r.x0 >= WATER_X1 - 80.0 then
+                face_x = r.x0
+            end
+            draw_quad(face_x, r.top, 3.0, 64.0, 0.16, 0.22, 0.30, 0.85)
         else
             -- Textured twilight turf / rocky ledge top.
             if S.ground_tex ~= 0 then
@@ -1587,7 +2041,6 @@ local function draw_ground_and_shrines()
     draw_quad(CHASM_X0 - 10.0, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.12, 0.16, 0.24, 1.0)
     draw_quad(CHASM_X1, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.12, 0.16, 0.24, 1.0)
 
-    draw_cave_ceiling()
 
     -- Roadside shrine lanterns along the path
     for i = 1, #SHRINE_LANTERNS do
@@ -1718,7 +2171,7 @@ local function draw_props()
         if b ~= 0 then
             local kind = ent_num(e, 2)
             local shade = ent_num(e, 6)
-            if kind == 0.0 then
+            if kind == 0.0 or kind == 2.0 then
                 local x = phys_smooth_x(b)
                 local y = phys_smooth_y(b)
                 if S.glow_tex ~= 0 then
@@ -1727,7 +2180,11 @@ local function draw_props()
                                        0.72, 0.88, 1.0, 0.24)
                     draw_set_blend(0)
                 end
-                draw_circle_body(b, ent_num(e, 3), 0.78, 0.88, 0.98)
+                if kind == 2.0 then
+                    draw_circle_body(b, ent_num(e, 3), 0.16, 0.19, 0.25)
+                else
+                    draw_circle_body(b, ent_num(e, 3), 0.78, 0.88, 0.98)
+                end
             else
                 local hx = ent_num(e, 3)
                 local hy = ent_num(e, 4)
@@ -1880,8 +2337,9 @@ end
 
 local function draw_water_and_atmosphere()
     draw_set_layer(4)
+    local _, vtop, _, vh = view_rect()
     local ww = WATER_X1 - WATER_X0
-    local wh = RIVER_BED_Y - WATER_Y + 24.0
+    local wh = math.max(RIVER_BED_Y, vtop + vh + 40.0) - WATER_Y
     if S.water_tex ~= 0 then
         sprite_draw_tinted(S.water_tex, WATER_X0, WATER_Y, ww, wh,
                            0.75, 0.90, 1.0, 0.74)
@@ -1928,8 +2386,10 @@ local function current_zone_name()
     local hx = S.hd_torso ~= 0 and phys_x(S.hd_torso) or SPAWN_X
     if hx < 790.0 then return "TWILIGHT GLADE" end
     if hx < 1260.0 then return "CAVERN CHASM" end
-    if hx < 1950.0 then return "STONE TERRACE" end
-    if hx < 2600.0 then return "SUNKEN RIVER" end
+    if hx < 2040.0 then return "STONE TERRACE" end
+    if hx < 2800.0 then return "BOULDER SLOPE" end
+    if hx < 3130.0 then return "MOVING PLATFORM" end
+    if hx < FAR_SHORE_X0 then return "SUNKEN RIVER" end
     return "VOID SHORE"
 end
 
@@ -1938,13 +2398,39 @@ local function draw_centered_label(label, x, y, sc, r, g, b, a)
     draw_text_shadow(label, x - tw * 0.5, y - sc * 11.0, sc, 1.5, 2.0, 0.02, 0.03, 0.06, 0.75, r, g, b, a)
 end
 
+-- HUD is authored in logical screen pixels. Under camera zoom the world-space
+-- draw calls are scaled about the view centre, so map screen pixels back.
+
+local function hud_begin()
+    local z = camera_zoom()
+    if z == nil or z <= 0.01 then
+        z = 1.0
+    end
+    S.hud_inv = 1.0 / z
+    S.hud_ox = camera_screen_to_world_x(0.0, 0.0)
+    S.hud_oy = camera_screen_to_world_y(0.0, 0.0)
+end
+
+local function hud_x(sx)
+    return S.hud_ox + sx * S.hud_inv
+end
+
+local function hud_y(sy)
+    return S.hud_oy + sy * S.hud_inv
+end
+
+local function hud_s(v)
+    return v * S.hud_inv
+end
+
 local function draw_joystick(cx, cy)
     local stick_cx, stick_cy, base_r = touch_pad_layout()
-    local bx = cx + stick_cx
-    local by = cy + stick_cy
+    local bx = hud_x(cx + stick_cx)
+    local by = hud_y(cy + stick_cy)
+    base_r = hud_s(base_r)
     local active = S.stick_active == 1
-    local kx = bx + S.knob_dx
-    local ky = by + S.knob_dy
+    local kx = bx + hud_s(S.knob_dx)
+    local ky = by + hud_s(S.knob_dy)
     local defl = math.sqrt(S.knob_dx * S.knob_dx + S.knob_dy * S.knob_dy) / (base_r * 0.72)
     defl = clamp(defl, 0.0, 1.0)
 
@@ -1978,9 +2464,10 @@ local function draw_joystick(cx, cy)
 end
 
 local function draw_round_button(cx, cy, bx, by, r, label, active, lit, ar, ag, ab)
-    local x = cx + bx
-    local y = cy + by
-    local u = ui_scale()
+    local x = hud_x(cx + bx)
+    local y = hud_y(cy + by)
+    r = hud_s(r)
+    local u = ui_scale() * S.hud_inv
     draw_disc(x, y + r * 0.08, r * 1.06, 0.01, 0.02, 0.05, 0.42)
     if active then
         draw_glow(x, y, r * 1.9, ar, ag, ab, 0.55)
@@ -2012,20 +2499,21 @@ local function draw_mobile_controls(cx, cy)
 end
 
 local function draw_hud()
-    local cx = camera_x()
-    local cy = camera_y()
+    hud_begin()
+    local cx = 0.0
+    local cy = 0.0
     draw_set_layer(6)
     draw_set_z(0.0)
 
     local u = ui_scale()
     local hud_h = 48.0 * u
     local top = S.sat
-    draw_quad(cx, cy, S.vw, top + hud_h, 0.055, 0.078, 0.125, 0.82)
-    draw_quad(cx, cy + top + hud_h - 2.0, S.vw, 2.0, 0.56, 0.76, 0.96, 0.70)
+    draw_quad(hud_x(cx), hud_y(cy), hud_s(S.vw), hud_s(top + hud_h), 0.055, 0.078, 0.125, 0.82)
+    draw_quad(hud_x(cx), hud_y(cy + top + hud_h - 2.0), hud_s(S.vw), hud_s(2.0), 0.56, 0.76, 0.96, 0.70)
 
     local lx = S.sal + 14.0 * u
-    draw_text("DUSKWARD", cx + lx, cy + top + 7.0 * u, 0.58 * u, 0.88, 0.94, 1.0, 1.0)
-    draw_text(current_zone_name(), cx + lx, cy + top + 28.0 * u, 0.36 * u, 0.68, 0.82, 0.94, 0.90)
+    draw_text("DUSKWARD", hud_x(cx + lx), hud_y(cy + top + 7.0 * u), hud_s(0.58 * u), 0.88, 0.94, 1.0, 1.0)
+    draw_text(current_zone_name(), hud_x(cx + lx), hud_y(cy + top + 28.0 * u), hud_s(0.36 * u), 0.68, 0.82, 0.94, 0.90)
 
     if S.vw >= 640.0 and S.portrait == 0 then
         local st = S.alive == 1 and string.upper(S.cur_clip) or "SEVERED"
@@ -2035,21 +2523,21 @@ local function draw_hud()
         elseif S.crate_grabbed == 1 then
             info = info .. "   PULLING CRATE"
         end
-        draw_text(info, cx + lx + 170.0, cy + top + 16.0, 0.40, 0.76, 0.86, 0.96, 0.86)
+        draw_text(info, hud_x(cx + lx + 170.0), hud_y(cy + top + 16.0), hud_s(0.40), 0.76, 0.86, 0.96, 0.86)
     end
 
     local hy, hh, sx, sw, rx, rw = hud_button_rects()
-    draw_quad(cx + sx, cy + hy, sw, hh, 0.20, 0.14, 0.18, 0.88)
-    draw_rect_outline(cx + sx, cy + hy, sw, hh, 0.76, 0.58, 0.70, 0.78)
-    draw_text("SEVER", cx + sx + 12.0 * u, cy + hy + 7.0 * u, 0.38 * u, 0.94, 0.88, 0.92, 1.0)
+    draw_quad(hud_x(cx + sx), hud_y(cy + hy), hud_s(sw), hud_s(hh), 0.20, 0.14, 0.18, 0.88)
+    draw_rect_outline(hud_x(cx + sx), hud_y(cy + hy), hud_s(sw), hud_s(hh), 0.76, 0.58, 0.70, 0.78)
+    draw_text("SEVER", hud_x(cx + sx + 12.0 * u), hud_y(cy + hy + 7.0 * u), hud_s(0.38 * u), 0.94, 0.88, 0.92, 1.0)
 
-    draw_quad(cx + rx, cy + hy, rw, hh, 0.12, 0.18, 0.28, 0.88)
-    draw_rect_outline(cx + rx, cy + hy, rw, hh, 0.58, 0.78, 0.96, 0.78)
-    draw_text("RESET", cx + rx + 12.0 * u, cy + hy + 7.0 * u, 0.38 * u, 0.88, 0.94, 1.0, 1.0)
+    draw_quad(hud_x(cx + rx), hud_y(cy + hy), hud_s(rw), hud_s(hh), 0.12, 0.18, 0.28, 0.88)
+    draw_rect_outline(hud_x(cx + rx), hud_y(cy + hy), hud_s(rw), hud_s(hh), 0.58, 0.78, 0.96, 0.78)
+    draw_text("RESET", hud_x(cx + rx + 12.0 * u), hud_y(cy + hy + 7.0 * u), hud_s(0.38 * u), 0.88, 0.94, 1.0, 1.0)
 
     if S.show_touch == 0 and S.vw >= 640.0 then
         draw_text("A/D MOVE   SHIFT RUN   SPACE JUMP   E GRAB ROPE/CRATE   K SEVER   R RESET",
-                  cx + S.sal + 14.0, cy + S.vh - S.sab - 24.0, 0.36,
+                  hud_x(cx + S.sal + 14.0), hud_y(cy + S.vh - S.sab - 24.0), hud_s(0.36),
                   0.70, 0.80, 0.90, 0.72)
     end
 
@@ -2074,36 +2562,205 @@ local function draw_hud()
     -- Death / Severed overlay banner
     if S.alive == 0 then
         local bw = math.min(S.vw - 32.0, 420.0)
-        local bx = cx + (S.vw - bw) * 0.5
-        local by = cy + S.vh * 0.34
-        draw_quad(bx, by, bw, 98.0, 0.05, 0.07, 0.12, 0.86)
-        draw_rect_outline(bx, by, bw, 98.0, 0.68, 0.78, 0.94, 0.85)
+        local bx = hud_x(cx + (S.vw - bw) * 0.5)
+        local by = hud_y(cy + S.vh * 0.34)
+        draw_quad(bx, by, hud_s(bw), hud_s(98.0), 0.05, 0.07, 0.12, 0.86)
+        draw_rect_outline(bx, by, hud_s(bw), hud_s(98.0), 0.68, 0.78, 0.94, 0.85)
         draw_set_z(1.0)
-        if S.death_reason == "cliff" then
-            draw_text("FALLEN", bx + bw * 0.5 - 56.0, by + 16.0, 0.85, 0.90, 0.94, 1.0, 1.0)
-            draw_text("Swallowed by the chasm - respawning...",
-                      bx + 44.0, by + 62.0, 0.38, 0.78, 0.86, 0.94, 0.92)
+        if S.death_reason == "cliff" or S.death_reason == "trap" or S.death_reason == "boulder" then
+            draw_text("FALLEN", bx + hud_s(bw * 0.5 - 56.0), by + hud_s(16.0), hud_s(0.85), 0.90, 0.94, 1.0, 1.0)
+            draw_text("Fallen - returning to the last checkpoint...",
+                      bx + hud_s(44.0), by + hud_s(62.0), hud_s(0.38), 0.78, 0.86, 0.94, 0.92)
         else
-            draw_text("SEVERED", bx + bw * 0.5 - 64.0, by + 16.0, 0.85, 0.92, 0.94, 1.0, 1.0)
+            draw_text("SEVERED", bx + hud_s(bw * 0.5 - 64.0), by + hud_s(16.0), hud_s(0.85), 0.92, 0.94, 1.0, 1.0)
             draw_text("Tethered ragdoll active - press R or RESET",
-                      bx + 24.0, by + 62.0, 0.38, 0.78, 0.86, 0.94, 0.92)
+                      bx + hud_s(24.0), by + hud_s(62.0), hud_s(0.38), 0.78, 0.86, 0.94, 0.92)
         end
         draw_set_z(0.0)
     elseif S.win_t > 0.0 then
         local bw = math.min(S.vw - 32.0, 420.0)
-        local bx = cx + (S.vw - bw) * 0.5
-        local by = cy + S.vh * 0.32
-        draw_quad(bx, by, bw, 88.0, 0.04, 0.06, 0.12, 0.86)
-        draw_rect_outline(bx, by, bw, 88.0, 0.68, 0.86, 1.0, 0.88)
+        local bx = hud_x(cx + (S.vw - bw) * 0.5)
+        local by = hud_y(cy + S.vh * 0.32)
+        draw_quad(bx, by, hud_s(bw), hud_s(88.0), 0.04, 0.06, 0.12, 0.86)
+        draw_rect_outline(bx, by, hud_s(bw), hud_s(88.0), 0.68, 0.86, 1.0, 0.88)
         draw_set_z(1.0)
-        draw_text("VOID REACHED", bx + bw * 0.5 - 92.0, by + 14.0, 0.72, 0.86, 0.94, 1.0, 1.0)
+        draw_text("VOID REACHED", bx + hud_s(bw * 0.5 - 92.0), by + hud_s(14.0), hud_s(0.72), 0.86, 0.94, 1.0, 1.0)
         draw_text("Journey complete - restoring the glade...",
-                  bx + 44.0, by + 56.0, 0.38, 0.74, 0.86, 0.98, 0.92)
+                  bx + hud_s(44.0), by + hud_s(56.0), hud_s(0.38), 0.74, 0.86, 0.98, 0.92)
         draw_set_z(0.0)
     end
 
     if S.show_touch == 1 then
         draw_mobile_controls(cx, cy)
+    end
+end
+
+
+-- Foreground parallax (faster than the world, ~1.22x): dark silhouettes kept at
+-- the top and bottom edges so they never hide gameplay. Drawn in front of the
+-- hero and water, behind the HUD.
+local FG_FACTOR = 1.22
+
+local function fg_x(world_x, left)
+    return world_x - left * (FG_FACTOR - 1.0)
+end
+
+local function draw_foreground()
+    local left, top, vw, vh = view_rect()
+    local right = left + vw
+    local bottom = top + vh
+    draw_set_layer(5)
+    local cam_mid = left + vw * 0.5
+
+    -- Bottom fringe: grass tufts on land, reeds near the river.
+    if S.fg_grass_tex ~= 0 then
+        local tile = 512.0
+        local scroll = left * FG_FACTOR
+        local x = left - ((left - scroll) % tile) - tile
+        while x < right + tile do
+            local world_at = x + left * (FG_FACTOR - 1.0)
+            local river = world_at > 3100.0 and world_at < 3800.0
+            local hgt = river and 92.0 or 70.0
+            sprite_draw_tinted(S.fg_grass_tex, x, bottom - hgt + 6.0, tile, hgt,
+                               0.55, 0.66, 0.82, river and 0.92 or 0.86)
+            x = x + tile
+        end
+    end
+
+    -- Top corners: hanging pine boughs outside the cave, cave rock ribs inside it.
+    local in_cave = cam_mid > 760.0 and cam_mid < 1500.0
+    if in_cave then
+        if S.fg_rock_tex ~= 0 then
+            sprite_draw_tinted(S.fg_rock_tex, left - 30.0, top - 10.0, 190.0, vh + 20.0, 0.7, 0.8, 0.95, 0.92)
+            sprite_draw_flip_tinted(S.fg_rock_tex, 0.0, 0.0, 0.0, 0.0, right - 160.0, top - 10.0, 190.0, vh + 20.0, 1.0, 0.0,
+                                    0.7, 0.8, 0.95, 0.92)
+        end
+    elseif S.fg_bough_tex ~= 0 then
+        local drift = (left * (FG_FACTOR - 1.0)) % 160.0
+        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, 0.0, 0.0, right - 330.0 + drift * 0.3, top - 16.0, 360.0, 220.0,
+                                0.0, 0.0, 0.75, 0.84, 0.96, 0.94)
+        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, 0.0, 0.0, left - 30.0 - drift * 0.3, top - 16.0, 300.0, 190.0,
+                                1.0, 0.0, 0.75, 0.84, 0.96, 0.90)
+    end
+end
+
+-- Atmosphere: drifting dust motes and a subtle dark vignette.
+local MOTES = 46
+
+local function draw_atmosphere_overlay()
+    local left, top, vw, vh = view_rect()
+    draw_set_layer(5)
+    if S.glow_tex ~= 0 then
+        draw_set_blend(1)
+        for i = 1, MOTES do
+            local span_x = vw + 160.0
+            local span_y = vh + 120.0
+            local bx = (i * 137.3) % span_x
+            local by = (i * 89.7) % span_y
+            local depth = 0.6 + (i % 5) * 0.12
+            local mx = left - 80.0 + ((bx - left * 0.08 * depth + S.time * (6.0 + i % 7)) % span_x)
+            local my = top - 60.0 + ((by + math.sin(S.time * 0.7 + i) * 14.0 + S.time * 3.0) % span_y)
+            local sz = 3.0 + (i % 4) * 1.6
+            local al = 0.16 + 0.12 * math.sin(S.time * 1.3 + i * 0.7)
+            sprite_draw_tinted(S.glow_tex, mx - sz * 2.0, my - sz * 2.0, sz * 4.0, sz * 4.0,
+                               0.78, 0.88, 1.0, al)
+        end
+        draw_set_blend(0)
+    end
+    -- Vignette: soft dark bands along the screen edges (Limbo framing).
+    if S.glow_tex ~= 0 then
+        local band_x = vw * 0.16
+        local band_y = vh * 0.18
+        sprite_draw_tinted(S.glow_tex, left - band_x, top - vh * 0.2, band_x * 2.0, vh * 1.4, 0.0, 0.0, 0.0, 0.55)
+        sprite_draw_tinted(S.glow_tex, left + vw - band_x, top - vh * 0.2, band_x * 2.0, vh * 1.4, 0.0, 0.0, 0.0, 0.55)
+        sprite_draw_tinted(S.glow_tex, left - vw * 0.1, top - band_y, vw * 1.2, band_y * 2.0, 0.0, 0.0, 0.0, 0.45)
+        sprite_draw_tinted(S.glow_tex, left - vw * 0.1, top + vh - band_y, vw * 1.2, band_y * 2.0, 0.0, 0.0, 0.0, 0.55)
+    end
+end
+
+local function draw_mechanisms()
+    draw_set_layer(3)
+    local bot_edge = GROUND_Y + 420.0
+
+    -- Stone slope ramp.
+    if S.white_tex ~= 0 then
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            SLOPE_X0, SLOPE_Y0, SLOPE_X1, SLOPE_Y1, SLOPE_X1, bot_edge, SLOPE_X0, bot_edge,
+            0.055, 0.075, 0.115, 1.0)
+    else
+        draw_quad(SLOPE_X0, SLOPE_Y1, SLOPE_X1 - SLOPE_X0, bot_edge - SLOPE_Y1, 0.055, 0.075, 0.115, 1.0)
+    end
+    draw_line(SLOPE_X0, SLOPE_Y0, SLOPE_X1, SLOPE_Y1, 0.34, 0.46, 0.62, 0.85)
+    draw_line(SLOPE_X0, SLOPE_Y0 + 8.0, SLOPE_X1, SLOPE_Y1 + 8.0, 0.16, 0.22, 0.32, 0.7)
+
+    -- Gap abyss between the slope landing and the far ledge.
+    draw_quad(GAP_X0, 500.0, GAP_X1 - GAP_X0, bot_edge - 500.0, 0.015, 0.022, 0.042, 0.96)
+
+    -- Bear trap.
+    local tx = TRAP_X
+    local ty = GROUND_Y
+    draw_quad(tx - TRAP_HALF - 4.0, ty - 7.0, TRAP_HALF * 2.0 + 8.0, 8.0, 0.20, 0.23, 0.30, 1.0)
+    if S.trap_state == 0 then
+        for i = -3, 3 do
+            local px = tx + i * 7.0
+            draw_quad(px, ty - 26.0, 4.0, 20.0, 0.62, 0.70, 0.82, 1.0)
+            draw_quad(px + 1.0, ty - 30.0, 3.0, 6.0, 0.78, 0.84, 0.94, 1.0)
+        end
+    else
+        draw_line(tx - TRAP_HALF, ty - 8.0, tx - 2.0, ty - 26.0, 0.78, 0.82, 0.90, 1.0)
+        draw_line(tx + TRAP_HALF, ty - 8.0, tx + 2.0, ty - 26.0, 0.78, 0.82, 0.90, 1.0)
+    end
+
+    -- Pressure plate.
+    local plate_y = GROUND_Y - (S.plate_down == 1 and 2.0 or 6.0)
+    draw_quad(PLATE_X - PLATE_HALF, plate_y, PLATE_HALF * 2.0, GROUND_Y - plate_y + 1.0,
+              S.plate_down == 1 and 0.42 or 0.28, S.plate_down == 1 and 0.55 or 0.36, 0.62, 1.0)
+
+    -- Stone gate, lowered into the floor when open.
+    local gate_h = (GROUND_Y - GATE_TOP) * (1.0 - S.gate_open)
+    if gate_h > 2.0 then
+        local gtop = GROUND_Y - gate_h
+        draw_quad(GATE_X - GATE_HALF - 5.0, gtop, GATE_HALF * 2.0 + 10.0, gate_h, 0.15, 0.19, 0.27, 1.0)
+        for gy = gtop + 22.0, GROUND_Y - 8.0, 26.0 do
+            draw_quad(GATE_X - GATE_HALF - 5.0, gy, GATE_HALF * 2.0 + 10.0, 2.0, 0.08, 0.10, 0.15, 0.9)
+        end
+        draw_quad(GATE_X - GATE_HALF, gtop, GATE_HALF * 2.0, 5.0, 0.36, 0.48, 0.64, 0.9)
+        draw_quad(GATE_X - 2.0, gtop + 8.0, 4.0, math.max(0.0, gate_h - 12.0), 0.22, 0.30, 0.42, 0.8)
+    end
+    draw_quad(GATE_X - GATE_HALF - 6.0, GATE_TOP - 8.0, 6.0, GROUND_Y - GATE_TOP + 8.0, 0.10, 0.13, 0.19, 1.0)
+    draw_quad(GATE_X + GATE_HALF, GATE_TOP - 8.0, 6.0, GROUND_Y - GATE_TOP + 8.0, 0.10, 0.13, 0.19, 1.0)
+
+    -- Ladder against the high step.
+    draw_line(LADDER_X - 9.0, LADDER_TOP - 6.0, LADDER_X - 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
+    draw_line(LADDER_X + 9.0, LADDER_TOP - 6.0, LADDER_X + 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
+    local ry = LADDER_TOP + 6.0
+    while ry < LADDER_BOT - 4.0 do
+        draw_line(LADDER_X - 9.0, ry, LADDER_X + 9.0, ry, 0.55, 0.44, 0.30, 1.0)
+        ry = ry + 16.0
+    end
+
+    -- Checkpoint lanterns.
+    for i = 1, #CHECKPOINTS do
+        local cp = CHECKPOINTS[i]
+        local lit = S.checkpoint >= i
+        draw_quad(cp.x - 3.0, cp.gy - 46.0, 6.0, 46.0, 0.12, 0.15, 0.20, 1.0)
+        draw_quad(cp.x - 9.0, cp.gy - 58.0, 18.0, 14.0, 0.16, 0.20, 0.27, 1.0)
+        local glow = lit and 0.85 or 0.28
+        if S.glow_tex ~= 0 then
+            draw_set_blend(1)
+            sprite_draw_tinted(S.glow_tex, cp.x - 34.0, cp.gy - 84.0, 68.0, 68.0,
+                               0.55, 0.86, 1.0, lit and 0.42 or 0.12)
+            draw_set_blend(0)
+        end
+        draw_quad(cp.x - 4.0, cp.gy - 55.0, 8.0, 9.0, 0.55, 0.86, 1.0, glow)
+    end
+
+    -- Boulder highlight.
+    if S.boulder ~= 0 then
+        local bx = phys_smooth_x(S.boulder)
+        local by = phys_smooth_y(S.boulder)
+        draw_circle_outline(bx, by, BOULDER_R, 28, 0.30, 0.36, 0.46, 0.9)
+        draw_line(bx - 12.0, by - 6.0, bx + 8.0, by + 4.0, 0.22, 0.26, 0.34, 0.8)
     end
 end
 
@@ -2113,9 +2770,12 @@ local function draw_all()
     draw_set_layer(3)
     draw_black_hole()
     draw_rope()
+    draw_mechanisms()
     draw_props()
     draw_hero()
     draw_water_and_atmosphere()
+    draw_foreground()
+    draw_atmosphere_overlay()
     draw_hud()
 end
 
@@ -2189,7 +2849,17 @@ function update(dt)
     run_headless_checks(sdt)
     update_world_events(sdt)
     update_controls(sdt)
+    update_mechanisms(sdt)
     apply_water(sdt)
+    if S.alive == 1 then
+        local wet = in_water() and 1 or 0
+        if wet == 1 and S.was_water == 0 then
+            audio_play("launch", 0.4)
+            S.splash_t = 0.45
+            S.splash_x = phys_x(S.hd_torso)
+        end
+        S.was_water = wet
+    end
     resolve_support()
     update_skeleton_state()
     update_camera(sdt)
