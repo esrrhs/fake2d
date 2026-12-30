@@ -1930,6 +1930,14 @@ local function draw_background()
 
     -- Playable midground: organic rocky cave mountain with arched interior.
     if S.cave_tex ~= 0 then
+        -- Tall (portrait) viewports can look above the cave texture's top edge
+        -- (world y = -1200). Continue the solid cross-section rock upward across
+        -- the mountain body so the sky never peeks out above the mountain.
+        local _, cave_top = view_rect()
+        if cave_top < -1198.0 then
+            draw_quad(606.0, cave_top - 40.0, 988.0, -1200.0 - (cave_top - 40.0) + 3.0,
+                      0.071, 0.098, 0.157, 1.0)
+        end
         sprite_draw_tinted(S.cave_tex, 600.0, -1200.0, 1000.0, 1720.0, 1.0, 1.0, 1.0, 1.0)
     end
 

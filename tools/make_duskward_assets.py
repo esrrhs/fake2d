@@ -1377,36 +1377,30 @@ def build_cave(path: Path) -> None:
     big = (W * SS, H * SS)
     top = -1200.0
 
-    # --- 1. Outer craggy mountain silhouette (multi-frequency rock fractures) ---
+    # --- 1. Mountain cross-section (大山剖面): the rock mass is SOLID from the
+    # left cliff face to the right cliff face, all the way from the ground up
+    # past the top of the image, so no sky can ever show above the cavern.
+    # Only the carved tunnel mouths at ground level open into the mountain. ---
+    def left_face_x(wy: float) -> float:
+        # Steep, rugged cliff: nearly vertical, slight batter toward the base.
+        batter = 16.0 * max(0.0, min(1.0, (wy - 250.0) / 270.0)) if wy > 250.0 else 0.0
+        crag = _fbm_rock(wy * 1.25, 2.3) * 13.0 + math.sin(wy * 0.052) * 5.0
+        ledge = -9.0 if (120.0 < wy < 165.0 or 300.0 < wy < 338.0) else 0.0
+        return max(601.0, 640.0 - batter + crag + ledge)
+
+    def right_face_x(wy: float) -> float:
+        batter = 16.0 * max(0.0, min(1.0, (wy - 250.0) / 270.0)) if wy > 250.0 else 0.0
+        crag = _fbm_rock(wy * 1.25, 8.7) * 13.0 + math.sin(wy * 0.049 + 1.2) * 5.0
+        ledge = 9.0 if (150.0 < wy < 196.0 or 318.0 < wy < 352.0) else 0.0
+        return min(1599.0, 1560.0 + batter + crag + ledge)
+
     outer_pts = []
-    # Left slope climbing from (612, 520) up to (848, -1200)
-    for step in range(86):
-        t = step / 85.0
-        wy = lerp(520.0, top, t)
-        if wy > 0.0:
-            # Organic terraced mountain slope
-            s = (520.0 - wy) / 520.0
-            base_x = lerp(612.0, 842.0, math.pow(s, 0.86))
-            crag = _fbm_rock(wy * 1.4, 2.3) * 24.0 + math.sin(wy * 0.075) * 9.0
-            # Stepped rocky outcrop ledges
-            ledge = -14.0 if (160 < wy < 210 or 330 < wy < 385) else 0.0
-            wx = max(602.0, base_x + crag + ledge)
-        else:
-            wx = 846.0 + _fbm_rock(wy * 0.7, 5.1) * 18.0
-        outer_pts.append(P(wx, wy))
-    # Right slope descending from (1452, -1200) down to (1598, 520)
-    for step in range(86):
-        t = step / 85.0
-        wy = lerp(top, 520.0, t)
-        if wy > 0.0:
-            s = (520.0 - wy) / 520.0
-            base_x = lerp(1596.0, 1456.0, math.pow(s, 0.88))
-            crag = _fbm_rock(wy * 1.4, 8.7) * 22.0 + math.sin(wy * 0.082 + 1.2) * 8.0
-            ledge = 12.0 if (190 < wy < 245 or 360 < wy < 410) else 0.0
-            wx = min(1599.0, base_x + crag + ledge)
-        else:
-            wx = 1454.0 + _fbm_rock(wy * 0.7, 11.4) * 18.0
-        outer_pts.append(P(wx, wy))
+    for step in range(150):
+        wy = lerp(520.0, top, step / 149.0)
+        outer_pts.append(P(left_face_x(wy), wy))
+    for step in range(150):
+        wy = lerp(top, 520.0, step / 149.0)
+        outer_pts.append(P(right_face_x(wy), wy))
 
     outer_mask = Image.new("L", big, 0)
     ImageDraw.Draw(outer_mask).polygon(outer_pts, fill=255)
@@ -1600,6 +1594,43 @@ def build_cave(path: Path) -> None:
         t = min(1.0, max(0.0, (wy - 170.0) / 310.0))
         mgd.line([(0, y), (big[0], y)], fill=(86, 122, 160, int(115 * t * t)))
     rock.paste(mouth_grad, (0, 0), inner_edge)
+
+    # Subtle sedimentary strata across the cut mountain mass (cross-section
+    # read), fading out toward the cavern so the ceiling stays readable.
+    strata = Image.new("RGBA", big, (0, 0, 0, 0))
+    srd = ImageDraw.Draw(strata, "RGBA")
+    srnd = random.Random(77)
+    sy = top + 40.0
+    band_i = 0
+    while sy < 520.0:
+        thick = srnd.uniform(10.0, 30.0)
+        tilt = srnd.uniform(-10.0, 10.0)
+        light = band_i % 3 == 0
+        col = (46, 62, 90, 46) if light else (6, 9, 16, 70)
+        pts_top = []
+        for i in range(0, W + 1, 20):
+            wx = ox + i
+            pts_top.append(P(wx, sy + tilt * (wx - 1100.0) / 1000.0 + _fbm_rock(wx * 1.3, band_i * 0.7) * 4.0))
+        pts_bot = [(x, y + thick * SS) for (x, y) in reversed(pts_top)]
+        srd.polygon(pts_top + pts_bot, fill=col)
+        # thin darker seam under each stratum
+        srd.line([(x, y + thick * SS) for (x, y) in pts_top], fill=(4, 6, 11, 80), width=SS)
+        sy += thick + srnd.uniform(14.0, 40.0)
+        band_i += 1
+    strata = strata.filter(ImageFilter.GaussianBlur(radius=1.6 * SS))
+    strata_fade = Image.new("L", big, 255)
+    sfd = ImageDraw.Draw(strata_fade)
+    for y in range(big[1]):
+        wy = y / SS + oy
+        # full strength high above the cavern, fading near the ceiling
+        f = 1.0 - max(0.0, min(1.0, (wy + 40.0) / 200.0))
+        sfd.line([(0, y), (big[0], y)], fill=int(255 * (0.25 + 0.75 * f)))
+    strata.putalpha(ImageChops.multiply(strata.split()[3], strata_fade))
+    rock.alpha_composite(strata)
+
+    # Directional moonlight on the two outer cliff faces (soft, no outline).
+    face_rim = ImageChops.lighter(left_rim, right_rim)
+    rock.paste(Image.new("RGBA", big, (96, 132, 170, 120)), (0, 0), face_rim)
 
     rock.putalpha(rock_mask)
 
