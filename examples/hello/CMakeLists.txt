@@ -82,6 +82,14 @@ if (FAKE2D_BUILD_TESTS)
             TIMEOUT 900
             ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
     endforeach ()
+    add_test(NAME fake2d-web-bridge-contract
+        COMMAND ${_prefix} $<TARGET_FILE:fake2d_engine_tests>
+                "--gtest_filter=WebBridge.*"
+                "--gtest_output=xml:${CMAKE_BINARY_DIR}/test-results/web-bridge.xml")
+    set_tests_properties(fake2d-web-bridge-contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120
+        ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
+
     # Extended seeded runs and the benchmark gate COUNTERS, never wall-clock thresholds.
     foreach (seed IN ITEMS 42 1492026)
         add_test(NAME "fake2d-ui-stress-${seed}"
