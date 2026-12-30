@@ -1895,22 +1895,30 @@ local function hud_origin()
     return left, top, z
 end
 
--- Tiled parallax strip (optionally clipped to [c0, c1] in world X).
-local function draw_parallax_strip(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw, c0, c1)
+-- Tiled parallax strip. factor: 0 = locked to screen, 1 = locked to world.
+-- Keep the numeric parameter list short: FakeLua JIT_WASM specializes numeric
+-- arguments combinatorially, so clip bounds live on S instead of extra params.
+local function draw_parallax_strip(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw)
+    if tex == 0 then
+        return
+    end
+    local scroll = left * factor
+    local x = left - ((left - scroll) % tile_w) - tile_w
+    local end_x = left + vw + tile_w
+    while x < end_x do
+        sprite_draw_tinted(tex, x, y, tile_w, tile_h, r, g, b, a)
+        x = x + tile_w
+    end
+end
+
+-- Same tiling, clipped to [S.cave_clip0, S.cave_clip1] in world X.
+local function draw_parallax_strip_clipped(tex, factor, y, tile_w, tile_h, r, g, b, a, left, vw)
     if tex == 0 then
         return
     end
     local x = left - ((left - left * factor) % tile_w) - tile_w
-    if c1 <= c0 then
-        local end_x = left + vw + tile_w
-        while x < end_x do
-            sprite_draw_tinted(tex, x, y, tile_w, tile_h, r, g, b, a)
-            x = x + tile_w
-        end
-        return
-    end
-    local v0 = math.max(c0, left - 20.0)
-    local v1 = math.min(c1, left + vw + 20.0)
+    local v0 = math.max(S.cave_clip0, left - 20.0)
+    local v1 = math.min(S.cave_clip1, left + vw + 20.0)
     local tw, th = sprite_width(tex), sprite_height(tex)
     while x < v1 do
         local cx0 = math.max(x, v0)
@@ -1935,7 +1943,7 @@ local function draw_background()
         local sky_top = math.min(top, GROUND_Y - 540.0)
         local bg_h = math.max(540.0, (GROUND_Y + 140.0) - sky_top)
         local bg_w = bg_h * (960.0 / 540.0)
-        draw_parallax_strip(S.bg_tex, 0.16, sky_top, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0, left, vw, 0.0, 0.0)
+        draw_parallax_strip(S.bg_tex, 0.16, sky_top, bg_w, bg_h, 0.94, 0.97, 1.0, 1.0, left, vw)
     end
 
     -- Soft diagonal volumetric moonlight shafts
@@ -1960,7 +1968,7 @@ local function draw_background()
     if S.hills_tex ~= 0 then
         local hills_bottom = 548.0
         draw_parallax_strip(S.hills_tex, 0.42, hills_bottom - 360.0, 1024.0, 360.0,
-                            0.86, 0.92, 1.0, 0.92, left, vw, 0.0, 0.0)
+                            0.86, 0.92, 1.0, 0.92, left, vw)
     end
 
     -- Midground scenery (world locked): pines and ruins only on dry land,
@@ -2013,11 +2021,13 @@ local function draw_background()
                 end
                 draw_set_blend(0)
             end
-            draw_parallax_strip(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw, 738.0, 2418.0)
+            S.cave_clip0 = 738.0
+            S.cave_clip1 = 2418.0
+            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
             if S.glow_tex ~= 0 then
                 sprite_draw_tinted(S.glow_tex, 1080.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
             end
-            draw_parallax_strip(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw, 738.0, 2418.0)
+            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
         end
 
         -- Tall (portrait) viewports can look above the cave texture's top edge
@@ -2591,7 +2601,11 @@ local function draw_joystick(cx, cy)
     draw_circle_outline(kx, ky, kr * 0.36, 32, 0.86, 0.92, 1.0, 0.30)
 end
 
-local function draw_round_button(cx, cy, bx, by, r, label, active, lit, ar, ag, ab)
+-- Numeric button placement/colour lives on S so JIT_WASM does not emit the
+-- 2^8 int/double specializations of an 8-number parameter list.
+local function draw_round_button(label, active, lit)
+    local cx, cy, bx, by, r = S.rb_cx, S.rb_cy, S.rb_bx, S.rb_by, S.rb_r
+    local ar, ag, ab = S.rb_ar, S.rb_ag, S.rb_ab
     local x = hud_x(cx + bx)
     local y = hud_y(cy + by)
     r = hud_s(r)
@@ -2619,11 +2633,13 @@ local function draw_mobile_controls(cx, cy)
     -- Contextual 2nd button (GRAB): hidden unless near/holding rope or crate.
     if show_grab_button() then
         local grab_active = (S.t_rope == 1 or S.grabbed == 1 or S.crate_grabbed == 1)
-        draw_round_button(cx, cy, rope_cx, rope_cy, rope_r, "GRAB", grab_active, true,
-                          0.68, 0.86, 1.0)
+        S.rb_cx, S.rb_cy, S.rb_bx, S.rb_by, S.rb_r = cx, cy, rope_cx, rope_cy, rope_r
+        S.rb_ar, S.rb_ag, S.rb_ab = 0.68, 0.86, 1.0
+        draw_round_button("GRAB", grab_active, true)
     end
-    draw_round_button(cx, cy, jump_cx, jump_cy, jump_r, "JUMP", S.t_jump == 1, false,
-                      0.54, 0.84, 0.96)
+    S.rb_cx, S.rb_cy, S.rb_bx, S.rb_by, S.rb_r = cx, cy, jump_cx, jump_cy, jump_r
+    S.rb_ar, S.rb_ag, S.rb_ab = 0.54, 0.84, 0.96
+    draw_round_button("JUMP", S.t_jump == 1, false)
 end
 
 local function draw_hud()
