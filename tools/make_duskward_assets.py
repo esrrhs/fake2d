@@ -1363,12 +1363,12 @@ def build_cave(path: Path) -> None:
     - Organic clustered stalactites & drooping cave roots/tendrils
     - Soft mask-shifted directional moonlight rim (ZERO 1px cartoon outlines!)
     World placement: image (0, 0) == world (600, -1200), 1 px = 1 unit.
-    Rope anchor at world (1085, 128)."""
+    Rope anchor at world (1700, -30)."""
     import random
     from PIL import ImageChops
 
     SS = 2
-    W, H = 1000, 1720  # world x 600..1600, y -1200..520
+    W, H = 2140, 1720  # world x 600..2740, y -1200..520
     ox, oy = 600.0, -1200.0
 
     def P(x: float, y: float):
@@ -1392,7 +1392,7 @@ def build_cave(path: Path) -> None:
         batter = 16.0 * max(0.0, min(1.0, (wy - 250.0) / 270.0)) if wy > 250.0 else 0.0
         crag = _fbm_rock(wy * 1.25, 8.7) * 13.0 + math.sin(wy * 0.049 + 1.2) * 5.0
         ledge = 9.0 if (150.0 < wy < 196.0 or 318.0 < wy < 352.0) else 0.0
-        return min(1599.0, 1560.0 + batter + crag + ledge)
+        return min(2738.0, 2700.0 + batter + crag + ledge)
 
     outer_pts = []
     for step in range(150):
@@ -1407,47 +1407,44 @@ def build_cave(path: Path) -> None:
 
     # --- 2. Organic fractured cavern vault (NO semicircle!) ---
     def vault_y(wx: float) -> float:
-        """Irregular fractured cavern ceiling: asymmetric overhanging rock brows
-        at both mouths and stepped fractured limestone roof across the chasm."""
-        u = max(-1.0, min(1.0, (wx - 1094.0) / 316.0))
-        # Flat-ish squircle cavern roof (power 4.2, NOT a semicircle!)
-        arch = 114.0 + 385.0 * math.pow(abs(u), 3.6)
-        # Multi-frequency organic rock fractures + stepped strata slabs
-        frac = _fbm_rock(wx * 1.65, 4.7) * 22.0 + math.sin(wx * 0.068 + 0.8) * 8.0
-        # Stepped shelf offsets so ceiling reads as fractured rock strata
+        """Long mountain cross-section ceiling:
+        low jagged entry tunnel -> grand high chamber over the chasm -> low exit passage."""
+        def ss(a, b, x):
+            t = max(0.0, min(1.0, (x - a) / (b - a)))
+            return t * t * (3.0 - 2.0 * t)
+
+        rise = ss(1120.0, 1460.0, wx)
+        fall = ss(2060.0, 2400.0, wx)
+        high = rise * (1.0 - fall)
+        base = 318.0 + (-100.0 - 318.0) * high
+        frac = _fbm_rock(wx * 1.35, 4.7) * (16.0 + 14.0 * high) + math.sin(wx * 0.052 + 0.8) * 7.0
         shelf = 0.0
-        if 860.0 < wx < 945.0:
-            shelf += 14.0
-        elif 1190.0 < wx < 1295.0:
+        if 900.0 < wx < 980.0 or 2260.0 < wx < 2340.0:
             shelf += 12.0
-        # Natural rock boss right at the rope piton x = 1085 so piton embeds in rock
-        piton_boss = 14.0 * math.exp(-((wx - 1085.0) / 28.0) ** 2)
-        # Damping near the ground mouths so walls meet the earth cleanly
-        damp = max(0.0, 1.0 - math.pow(abs(u), 4.0))
-        return arch + (frac + shelf) * damp + piton_boss
+        elif 1580.0 < wx < 1660.0 or 1840.0 < wx < 1940.0:
+            shelf -= 16.0
+        piton_boss = 16.0 * math.exp(-((wx - 1700.0) / 32.0) ** 2)
+        return base + frac + shelf + piton_boss
 
     # Build inner cavern polygon with jagged side-wall outcrops
     inner_pts = []
-    # Left wall rising from floor (y=520) up to ceiling transition (y~285)
     for step in range(18):
         t = step / 17.0
-        wy = lerp(520.0, 290.0, t)
-        wx = 776.0 + t * 24.0 + _fbm_rock(wy * 2.1, 1.7) * 14.0
+        wy = lerp(520.0, 318.0, t)
+        wx = 790.0 + t * 22.0 + _fbm_rock(wy * 2.1, 1.7) * 12.0
         inner_pts.append(P(wx, wy))
-    # Irregular fractured ceiling across x = 804..1384
-    for step in range(96):
-        t = step / 95.0
-        wx = lerp(804.0, 1384.0, t)
+    for step in range(220):
+        t = step / 219.0
+        wx = lerp(816.0, 2560.0, t)
         wy = vault_y(wx)
         inner_pts.append(P(wx, wy))
-    # Right wall descending from ceiling transition (y~285) down to floor (y=520)
     for step in range(18):
         t = step / 17.0
-        wy = lerp(290.0, 520.0, t)
-        wx = 1388.0 + t * 26.0 + _fbm_rock(wy * 2.1, 6.9) * 14.0
+        wy = lerp(318.0, 520.0, t)
+        wx = 2564.0 + t * 24.0 + _fbm_rock(wy * 2.1, 6.9) * 12.0
         inner_pts.append(P(wx, wy))
 
-    inner_poly = inner_pts + [P(1418.0, 520.0), P(774.0, 520.0)]
+    inner_poly = inner_pts + [P(2592.0, 520.0), P(786.0, 520.0)]
     inner_mask = Image.new("L", big, 0)
     ImageDraw.Draw(inner_mask).polygon(inner_poly, fill=255)
 
@@ -1472,16 +1469,15 @@ def build_cave(path: Path) -> None:
 
     stal_fg = Image.new("L", big, 0)
     fg_formations = [
-        # Left mouth cluster
-        (824.0, 32.0, 52.0, 1.1), (846.0, 20.0, 34.0, 2.3), (866.0, 26.0, 44.0, 3.7),
-        # Left-mid cluster
-        (916.0, 22.0, 36.0, 4.2), (938.0, 30.0, 62.0, 5.1), (958.0, 16.0, 28.0, 6.4),
-        (992.0, 20.0, 32.0, 7.3), (1026.0, 15.0, 24.0, 8.1),
-        # Right-mid cluster (keep 1055..1125 clear around rope piton)
-        (1148.0, 18.0, 28.0, 9.2), (1176.0, 28.0, 54.0, 10.4), (1198.0, 16.0, 26.0, 11.1),
-        (1234.0, 32.0, 64.0, 12.3), (1258.0, 20.0, 36.0, 13.7), (1288.0, 18.0, 30.0, 14.5),
-        # Right mouth cluster
-        (1324.0, 28.0, 48.0, 15.2), (1346.0, 20.0, 36.0, 16.1), (1368.0, 24.0, 42.0, 17.4),
+        (850.0, 26.0, 36.0, 1.1), (890.0, 18.0, 26.0, 2.3), (940.0, 22.0, 32.0, 3.7),
+        (1000.0, 20.0, 28.0, 4.2), (1060.0, 24.0, 34.0, 5.1),
+        (1280.0, 34.0, 70.0, 6.4), (1340.0, 26.0, 52.0, 7.3), (1410.0, 40.0, 96.0, 8.1),
+        (1470.0, 24.0, 48.0, 9.2), (1530.0, 36.0, 88.0, 10.4), (1590.0, 22.0, 44.0, 11.1),
+        (1640.0, 18.0, 36.0, 12.3),
+        (1760.0, 20.0, 40.0, 13.7), (1820.0, 38.0, 92.0, 14.5), (1880.0, 24.0, 50.0, 15.2),
+        (1940.0, 34.0, 80.0, 16.1), (2010.0, 28.0, 64.0, 17.4), (2080.0, 22.0, 46.0, 18.2),
+        (2280.0, 24.0, 34.0, 19.1), (2340.0, 20.0, 28.0, 20.2), (2410.0, 26.0, 36.0, 21.3),
+        (2480.0, 22.0, 30.0, 22.4), (2530.0, 18.0, 26.0, 23.5),
     ]
     add_stalactite_cluster(stal_fg, fg_formations)
 
@@ -1494,8 +1490,8 @@ def build_cave(path: Path) -> None:
     # Distant recessed stone pillars / buttresses inside the cavern for depth
     pillars = Image.new("RGBA", big, (0, 0, 0, 0))
     pd = ImageDraw.Draw(pillars, "RGBA")
-    for px0, pw in [(870, 58), (1015, 48), (1185, 64), (1310, 52)]:
-        pts = [P(px0, 95), P(px0 + pw, 95),
+    for px0, pw in [(980, 58), (1320, 70), (1560, 54), (1860, 76), (2140, 60), (2420, 52)]:
+        pts = [P(px0, -70), P(px0 + pw, -70),
                P(px0 + pw + 12, 320), P(px0 + pw + 22, 520),
                P(px0 - 18, 520), P(px0 - 10, 310)]
         pd.polygon(pts, fill=(6, 9, 17, 150))
@@ -1515,11 +1511,11 @@ def build_cave(path: Path) -> None:
     spill = Image.new("RGBA", big, (0, 0, 0, 0))
     spd = ImageDraw.Draw(spill, "RGBA")
     # Left entrance moonlit mist
-    lx0, ly0 = P(805.0, 415.0)
+    lx0, ly0 = P(830.0, 415.0)
     spd.ellipse((lx0 - 135 * SS, ly0 - 155 * SS, lx0 + 165 * SS, ly0 + 120 * SS),
                 fill=(66, 98, 136, 68))
     # Right exit moonlit mist
-    rx0, ry0 = P(1385.0, 410.0)
+    rx0, ry0 = P(2560.0, 410.0)
     spd.ellipse((rx0 - 165 * SS, ry0 - 155 * SS, rx0 + 135 * SS, ry0 + 120 * SS),
                 fill=(66, 98, 136, 68))
     spill = spill.filter(ImageFilter.GaussianBlur(radius=42 * SS))
@@ -1529,18 +1525,19 @@ def build_cave(path: Path) -> None:
     mid_rib_pts = []
     for step in range(88):
         t = step / 87.0
-        wx = lerp(788.0, 1400.0, t)
+        wx = lerp(810.0, 2560.0, t)
         inset = 22.0 + 18.0 * (0.5 + 0.5 * math.sin(wx * 0.027 + 2.1))
         wy = vault_y(wx) + inset
         mid_rib_pts.append(P(wx, wy))
-    mid_rib_poly = [P(760.0, 90.0), P(1430.0, 90.0), P(1430.0, 520.0), P(1378.0, 520.0)]         + list(reversed(mid_rib_pts)) + [P(810.0, 520.0), P(760.0, 520.0)]
+    mid_rib_poly = [P(780.0, -420.0), P(2600.0, -420.0), P(2600.0, 520.0), P(2550.0, 520.0)]         + list(reversed(mid_rib_pts)) + [P(810.0, 520.0), P(760.0, 520.0)]
     mid_rib_mask = Image.new("L", big, 0)
     ImageDraw.Draw(mid_rib_mask).polygon(mid_rib_poly, fill=255)
     # Secondary recessed stalactites in the mid-layer
     mid_stals = [
-        (884.0, 26.0, 46.0, 21.1), (976.0, 24.0, 42.0, 22.4),
-        (1132.0, 22.0, 38.0, 23.8), (1216.0, 30.0, 56.0, 24.5),
-        (1306.0, 26.0, 44.0, 25.2),
+        (910.0, 22.0, 30.0, 21.1), (1040.0, 20.0, 28.0, 22.4),
+        (1380.0, 30.0, 70.0, 23.8), (1500.0, 26.0, 58.0, 24.5),
+        (1790.0, 32.0, 76.0, 25.2), (1970.0, 28.0, 64.0, 26.1),
+        (2120.0, 24.0, 50.0, 27.2), (2440.0, 20.0, 28.0, 28.3),
     ]
     add_stalactite_cluster(mid_rib_mask, mid_stals)
     mid_rib_mask = ImageChops.multiply(mid_rib_mask, inner_mask)
@@ -1643,7 +1640,7 @@ def build_cave(path: Path) -> None:
     roots = Image.new("RGBA", big, (0, 0, 0, 0))
     rtd = ImageDraw.Draw(roots, "RGBA")
     rnd = random.Random(31)
-    for rx_w in [835, 858, 892, 926, 968, 1005, 1160, 1208, 1248, 1296, 1336, 1362]:
+    for rx_w in [860, 920, 990, 1080, 1300, 1400, 1490, 1570, 1780, 1870, 1960, 2050, 2140, 2320, 2410, 2500]:
         ry0 = vault_y(rx_w) - 2.0
         n_strands = rnd.randint(1, 3)
         for _ in range(n_strands):
@@ -1660,9 +1657,9 @@ def build_cave(path: Path) -> None:
     roots = roots.filter(ImageFilter.GaussianBlur(radius=0.6))
     out.alpha_composite(roots)
 
-    # Weathered dark iron piton ring embedded in the ceiling rock boss at (1085, 128)
+    # Weathered dark iron piton ring embedded in the ceiling rock boss at (1700, -30)
     ad = ImageDraw.Draw(out, "RGBA")
-    ax, ay = P(1085.0, 128.0)
+    ax, ay = P(1700.0, -30.0)
     ad.polygon([
         (ax - 11 * SS, ay - 18 * SS), (ax + 11 * SS, ay - 18 * SS),
         (ax + 8 * SS, ay - 5 * SS), (ax - 8 * SS, ay - 5 * SS),
@@ -1803,6 +1800,51 @@ def build_fg_rock(path: Path) -> None:
     im.save(path)
 
 
+
+def build_cave_portal(path: Path) -> None:
+    """Foreground tunnel-mouth lip (left entrance; flip for the right exit).
+    Dark rock jamb on the outer side plus a jagged overhang, with the opening
+    itself transparent so the cavern interior and the hero stay visible until
+    the hero walks behind the lip: a train entering a mountain tunnel."""
+    SS = 2
+    W, H = 300, 560
+    big = (W * SS, H * SS)
+    mask = Image.new("L", big, 0)
+    d = ImageDraw.Draw(mask)
+
+    # Outer jamb: solid rock column on the left, jagged inner edge.
+    jamb = []
+    for i in range(70):
+        y = i / 69.0 * H
+        edge = 92.0 + _fbm_rock(y * 1.9, 3.3) * 18.0 + math.sin(y * 0.055) * 8.0
+        if 250 < y < 300:
+            edge += 14.0
+        jamb.append((edge * SS, y * SS))
+    d.polygon([(0, 0), (W * SS, 0)] + [(x, y) for x, y in jamb] + [(0, H * SS)], fill=0)
+    d.polygon([(0, 0)] + jamb + [(0, H * SS)], fill=255)
+
+    # Overhang brow across the top of the mouth, tapering to the right.
+    brow = [(0, 0)]
+    for i in range(40):
+        t = i / 39.0
+        x = 90.0 + t * 200.0
+        under = 78.0 * (1.0 - t) ** 1.5 + 16.0 + _fbm_rock(x * 1.8, 6.1) * 10.0
+        brow.append((x * SS, under * SS))
+    brow.append((W * SS, 0))
+    d.polygon(brow, fill=255)
+
+    from PIL import ImageChops
+    rock = _rock_texture((12, 17, 28, 255), (30, 42, 64, 255), (5, 8, 14, 255), big, 23, cracks=22)
+    # Soft moonlit rim on the inner lip so the portal edge reads against the dark mouth.
+    inner = ImageChops.subtract(mask.filter(ImageFilter.MaxFilter(7)), mask)
+    inner = inner.filter(ImageFilter.GaussianBlur(radius=2.2 * SS))
+    rock.paste(Image.new("RGBA", big, (78, 110, 146, 110)), (0, 0), inner)
+    rock.putalpha(mask)
+    rock = rock.resize((W, H), Image.Resampling.LANCZOS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rock.save(path)
+
+
 def main() -> None:
     build_skeleton_sheet()
     art = ROOT / "assets" / "art"
@@ -1815,6 +1857,7 @@ def main() -> None:
     build_water(art / "duskward_water.png")
     build_river_basin(art / "duskward_river_basin.png", art / "duskward_river_banks_fg.png")
     build_cave(art / "duskward_cave.png")
+    build_cave_portal(art / "duskward_cave_portal.png")
     build_hills(art / "duskward_hills.png")
     build_fg_bough(art / "duskward_fg_bough.png")
     build_fg_grass(art / "duskward_fg_grass.png")
