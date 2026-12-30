@@ -40,6 +40,7 @@ std::string g_requested_demo;
 bool g_storage_ready = false;
 Engine *g_session_engine = nullptr;
 bool g_is_touch_device = false;
+bool g_last_text_focused = false;
 float g_safe_top_css = 0.0f;
 float g_safe_right_css = 0.0f;
 float g_safe_bottom_css = 0.0f;
@@ -134,6 +135,29 @@ EMSCRIPTEN_KEEPALIVE void fake2d_web_set_touch_device(int is_touch) {
     }
 }
 
+EMSCRIPTEN_KEEPALIVE void fake2d_web_text_input(const char *utf8) {
+    if (fake2d::web::g_session_engine != nullptr && utf8 != nullptr && utf8[0] != '\0') {
+        fake2d::web::g_session_engine->GetInput().PushTextUtf8(utf8);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void fake2d_web_ime_composition(const char *utf8) {
+    if (fake2d::web::g_session_engine != nullptr) {
+        if (utf8 != nullptr && utf8[0] != '\0') {
+            fake2d::web::g_session_engine->GetInput().SetComposition(utf8);
+        } else {
+            fake2d::web::g_session_engine->GetInput().ClearComposition();
+        }
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE int fake2d_web_has_focused_text_input() {
+    if (fake2d::web::g_session_engine == nullptr) {
+        return 0;
+    }
+    return fake2d::web::g_session_engine->GetUI().FocusedTextInput().empty() ? 0 : 1;
+}
+
 }  // extern "C"
 
 namespace fake2d::web {
@@ -178,6 +202,19 @@ void NotifyPage(const char *flag) {
     // clang-format on
 }
 
+void SyncTextFocusToPage(Engine *engine) {
+    const bool focused = (engine != nullptr) && !engine->GetUI().FocusedTextInput().empty();
+    if (focused == g_last_text_focused) {
+        return;
+    }
+    g_last_text_focused = focused;
+    // clang-format off
+    MAIN_THREAD_EM_ASM({
+        if (Module.__fake2dTextFocus) Module.__fake2dTextFocus($0);
+    }, focused ? 1 : 0);
+    // clang-format on
+}
+
 bool StartSession(Host *host, const std::string &flag) {
     std::vector<std::string> args = host->base_args;
     if (flag.empty()) {
@@ -217,6 +254,7 @@ bool AdvanceSession(Host *host) {
     const std::string requested = TakeRequestedDemo();
     DestroyDemoSession(&host->hooks);
     g_session_engine = nullptr;
+    SyncTextFocusToPage(nullptr);
 
     std::string next;
     if (!requested.empty()) {
@@ -256,6 +294,7 @@ void HostTick(void *arg) {
         return;
     }
     if (engine->StepFrame(host->hooks.max_frames)) {
+        SyncTextFocusToPage(engine);
         const double now = emscripten_get_now();
         if (now - host->last_sync > 5000.0) {
             host->last_sync = now;
@@ -345,6 +384,7 @@ int StartBrowserHost(int argc, char **argv) {
         }
         host->active = true;
         g_session_engine = host->hooks.engine;
+        ApplyCachedMobileState(g_session_engine);
         NotifyPage("app");
         std::fprintf(stderr, "fake2d web: session started: app\n");
         emscripten_set_main_loop_arg(&HostTick, host, 0, 0);

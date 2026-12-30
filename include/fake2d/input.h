@@ -169,6 +169,8 @@ public:
     void SetComposition(std::string_view utf8);
     /// Clear the composition preview (commit / cancel / focus loss).
     void ClearComposition();
+    /// Queue UTF-8 committed text (decoded to Unicode codepoints) for the next frame.
+    void PushTextUtf8(std::string_view utf8);
 
     // --- viewport coordinate transform & touch input -------------------------
     /// Sync the active ViewportLayout so window/canvas pointer and touch

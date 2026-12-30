@@ -40,6 +40,12 @@
       background: #ffffff;
     }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
+    #ime-input {
+      position: absolute; left: 0; top: 0; width: 1px; height: 20px;
+      opacity: 0; border: 0; padding: 0; margin: 0; background: transparent;
+      color: transparent; caret-color: transparent; pointer-events: none;
+      font-size: 16px; line-height: 20px; z-index: 1;
+    }
     #stage { flex: 0 0 auto; aspect-ratio: 16 / 9; background: #0b0e14; }
     #stage:fullscreen, #stage:-webkit-full-screen { max-width: none; aspect-ratio: auto; width: 100vw; height: 100vh; border-radius: 0; border: 0; }
     body.pseudo-fullscreen { padding: 0 !important; overflow: hidden; }
@@ -190,6 +196,7 @@
 
   <div id="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <input id="ime-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true">
     <div id="loading">
       <div id="loading-card">
         <div id="loading-head"><div id="loading-text">正在加载…</div><div id="loading-pct">0%</div></div>
@@ -1253,6 +1260,157 @@ self.onmessage = async (ev) => {
     syncTouchDeviceFlag();
 
 
+    // --- Keyboard hardening: canvas focus recovery, hidden IME input & keyCode 229/0 fallback ---
+    const imeInput = document.getElementById('ime-input');
+    let textInputFocused = false;
+    let imeComposing = false;
+
+    function focusCanvas() {
+      try { canvas.focus({ preventScroll: true }); } catch (e) { try { canvas.focus(); } catch (e2) {} }
+    }
+    function focusImeInput() {
+      if (!imeInput) return;
+      try { imeInput.focus({ preventScroll: true }); } catch (e) { try { imeInput.focus(); } catch (e2) {} }
+    }
+    function isEditableElement(el) {
+      if (!el || el === document.body || el === document.documentElement) return false;
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      return !!el.isContentEditable;
+    }
+    function sendTextInput(text) {
+      if (!text || !Module || !Module._fake2d_web_text_input) return;
+      try { Module.ccall('fake2d_web_text_input', null, ['string'], [text]); } catch (e) {}
+    }
+    function sendImeComposition(text) {
+      if (!Module || !Module._fake2d_web_ime_composition) return;
+      try { Module.ccall('fake2d_web_ime_composition', null, ['string'], [text || '']); } catch (e) {}
+    }
+    function hasFocusedEngineTextInput() {
+      if (!Module || !Module._fake2d_web_has_focused_text_input) return textInputFocused;
+      try { return Module.ccall('fake2d_web_has_focused_text_input', 'number', [], []) !== 0; } catch (e) { return textInputFocused; }
+    }
+    function syncImeFocusOnGesture() {
+      if (hasFocusedEngineTextInput()) {
+        textInputFocused = true;
+        focusImeInput();
+      }
+    }
+
+    if (imeInput) {
+      imeInput.addEventListener('compositionstart', () => {
+        imeComposing = true;
+      });
+      imeInput.addEventListener('compositionupdate', (e) => {
+        imeComposing = true;
+        sendImeComposition((e && typeof e.data === 'string') ? e.data : imeInput.value);
+      });
+      imeInput.addEventListener('compositionend', (e) => {
+        imeComposing = false;
+        sendImeComposition('');
+        const committed = (e && typeof e.data === 'string' && e.data.length > 0) ? e.data : imeInput.value;
+        imeInput.value = '';
+        if (committed) sendTextInput(committed);
+      });
+      imeInput.addEventListener('input', () => {
+        if (imeComposing) return;
+        const v = imeInput.value;
+        if (v) {
+          imeInput.value = '';
+          sendTextInput(v);
+        }
+      });
+      imeInput.addEventListener('paste', (e) => {
+        const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+        if (text) {
+          e.preventDefault();
+          sendTextInput(text);
+        }
+      });
+      // Prevent GLFW's window keypress listener from double-inserting printable ASCII.
+      imeInput.addEventListener('keypress', (e) => {
+        e.stopPropagation();
+      });
+      // While the OS IME candidate window is open, keep navigation/editing keys inside the IME.
+      imeInput.addEventListener('keydown', (e) => {
+        const kc = e.keyCode || e.which || 0;
+        if (imeComposing || e.isComposing || kc === 229) {
+          e.stopPropagation();
+        }
+      });
+      imeInput.addEventListener('blur', () => {
+        if (imeComposing) {
+          imeComposing = false;
+          sendImeComposition('');
+        }
+        imeInput.value = '';
+      });
+    }
+
+    canvas.addEventListener('pointerdown', () => {
+      if (!hasFocusedEngineTextInput()) focusCanvas();
+    });
+    canvas.addEventListener('mousedown', () => {
+      if (!hasFocusedEngineTextInput()) focusCanvas();
+    });
+    canvas.addEventListener('pointerup', () => syncImeFocusOnGesture());
+    canvas.addEventListener('touchend', () => syncImeFocusOnGesture(), { passive: true });
+    canvas.addEventListener('click', () => syncImeFocusOnGesture());
+
+    // Toolbar buttons keep focus after a click in some browsers; hand it back to the canvas.
+    for (const id of ['btn-gamepad', 'btn-fullscreen', 'btn-exit-fs']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.addEventListener('click', () => { try { btn.blur(); } catch (e) {} focusCanvas(); });
+    }
+
+    // Windows + Chinese IME reports keydown/keyup with keyCode 229 (or 0). Emscripten's
+    // GLFW3 port maps keys by keyCode only and silently drops those events, so the game
+    // never sees them. Fall back to the physical event.code and feed the engine through
+    // fake2d_web_virtual_key. Editable fields (including #ime-input) and normal keyCodes
+    // are left untouched.
+    const imeCodeToKey = (() => {
+      const m = {
+        Space: 'space', Enter: 'enter', NumpadEnter: 'enter', Escape: 'escape', Tab: 'tab',
+        Backspace: 'backspace', Insert: 'insert', Delete: 'delete', Home: 'home', End: 'end',
+        PageUp: 'page_up', PageDown: 'page_down', CapsLock: 'caps_lock',
+        ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+        ShiftLeft: 'left_shift', ShiftRight: 'right_shift',
+        Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+        Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/',
+      };
+      for (let i = 0; i < 26; i++) {
+        const ch = String.fromCharCode(97 + i);
+        m['Key' + ch.toUpperCase()] = ch;
+      }
+      for (let d = 0; d <= 9; d++) { m['Digit' + d] = String(d); m['Numpad' + d] = String(d); }
+      for (let f = 1; f <= 12; f++) m['F' + f] = 'f' + f;
+      return m;
+    })();
+    const imeFallbackDown = new Map();
+    function releaseImeFallbackKeys() {
+      for (const name of imeFallbackDown.values()) sendVirtualKey(name, false);
+      imeFallbackDown.clear();
+    }
+    window.addEventListener('keydown', (e) => {
+      const kc = e.keyCode || e.which || 0;
+      if (kc !== 229 && kc !== 0) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
+      const name = imeCodeToKey[e.code];
+      if (!name) return;
+      if (imeFallbackDown.has(e.code)) return;
+      imeFallbackDown.set(e.code, name);
+      sendVirtualKey(name, true);
+    }, true);
+    window.addEventListener('keyup', (e) => {
+      if (!imeFallbackDown.has(e.code)) return;
+      const name = imeFallbackDown.get(e.code);
+      imeFallbackDown.delete(e.code);
+      sendVirtualKey(name, false);
+    }, true);
+    window.addEventListener('blur', releaseImeFallbackKeys);
+
     // Audio unlock: browsers start AudioContext suspended until a user gesture.
     function unlockAudio() {
       const contexts = [];
@@ -1307,6 +1465,19 @@ self.onmessage = async (ev) => {
           Module.removeRunDependency('fake2d-idbfs');
         });
       }],
+      __fake2dTextFocus: (focused) => {
+        textInputFocused = !!focused;
+        if (textInputFocused) {
+          focusImeInput();
+        } else {
+          if (imeInput) {
+            imeComposing = false;
+            imeInput.value = '';
+            try { imeInput.blur(); } catch (e) {}
+          }
+          focusCanvas();
+        }
+      },
       onRuntimeInitialized: () => {
         engineReadySeen = true;
         setProgress(35, '引擎初始化…', '');

@@ -15,6 +15,7 @@
 #include "fake2d/steam.h"
 #include "fake2d/tilemap.h"
 #include "fake2d/ui.h"
+#include "fake2d/web_bridge.h"
 
 #include <cstdint>
 #include <cmath>
@@ -5951,6 +5952,116 @@ void RegisterWindowApi(fakelua::State *state, Engine *engine) {
         }));
 }
 
+
+void RegisterWebBridgeApi(fakelua::State *state) {
+    // ---- WebSocket (browser WebSocket on Web, no-op stubs on native) -------
+    fakelua::RegisterNativeFunction(
+        state, "ws_connect", false,
+        std::function<std::int64_t(fakelua::State *, std::string_view)>(
+            [](fakelua::State *, std::string_view url) -> std::int64_t {
+                return web_bridge::WsConnect(url);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_send", false,
+        std::function<bool(fakelua::State *, double, std::string_view)>(
+            [](fakelua::State *, double handle, std::string_view text) -> bool {
+                return web_bridge::WsSend(static_cast<std::int64_t>(std::llround(handle)), text);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_poll", false,
+        std::function<std::string(fakelua::State *, double)>(
+            [](fakelua::State *, double handle) -> std::string {
+                return web_bridge::WsPoll(static_cast<std::int64_t>(std::llround(handle)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_poll_event", false,
+        std::function<std::string(fakelua::State *, double)>(
+            [](fakelua::State *, double handle) -> std::string {
+                return web_bridge::WsPollEvent(static_cast<std::int64_t>(std::llround(handle)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_pending_count", false,
+        std::function<std::int64_t(fakelua::State *, double)>(
+            [](fakelua::State *, double handle) -> std::int64_t {
+                return web_bridge::WsPendingCount(static_cast<std::int64_t>(std::llround(handle)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_state", false,
+        std::function<std::int64_t(fakelua::State *, double)>(
+            [](fakelua::State *, double handle) -> std::int64_t {
+                return web_bridge::WsState(static_cast<std::int64_t>(std::llround(handle)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_close", false,
+        std::function<void(fakelua::State *, double)>(
+            [](fakelua::State *, double handle) {
+                web_bridge::WsClose(static_cast<std::int64_t>(std::llround(handle)));
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "ws_set_keepalive", false,
+        std::function<bool(fakelua::State *, double, double, std::string_view)>(
+            [](fakelua::State *, double handle, double interval_ms,
+               std::string_view payload) -> bool {
+                return web_bridge::WsSetKeepalive(
+                    static_cast<std::int64_t>(std::llround(handle)),
+                    static_cast<std::int64_t>(std::llround(interval_ms)), payload);
+            }));
+
+    // ---- Browser location & localStorage (no-op stubs on native) -----------
+    fakelua::RegisterNativeFunction(
+        state, "web_is_browser", false,
+        std::function<bool(fakelua::State *)>(
+            [](fakelua::State *) -> bool { return web_bridge::IsBrowser(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_href", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetHref(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_protocol", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetProtocol(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_host", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetHost(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_hostname", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetHostname(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_pathname", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetPathname(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_get_search", false,
+        std::function<std::string(fakelua::State *)>(
+            [](fakelua::State *) -> std::string { return web_bridge::GetSearch(); }));
+    fakelua::RegisterNativeFunction(
+        state, "web_storage_get", false,
+        std::function<std::string(fakelua::State *, std::string_view)>(
+            [](fakelua::State *, std::string_view key) -> std::string {
+                return web_bridge::StorageGet(key);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "web_storage_has", false,
+        std::function<bool(fakelua::State *, std::string_view)>(
+            [](fakelua::State *, std::string_view key) -> bool {
+                return web_bridge::StorageHas(key);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "web_storage_set", false,
+        std::function<bool(fakelua::State *, std::string_view, std::string_view)>(
+            [](fakelua::State *, std::string_view key, std::string_view value) -> bool {
+                return web_bridge::StorageSet(key, value);
+            }));
+    fakelua::RegisterNativeFunction(
+        state, "web_storage_remove", false,
+        std::function<bool(fakelua::State *, std::string_view)>(
+            [](fakelua::State *, std::string_view key) -> bool {
+                return web_bridge::StorageRemove(key);
+            }));
+}
+
 void RegisterDebugApi(fakelua::State *state) {
     fakelua::RegisterNativeFunction(
         state, "log_number", false,
@@ -6000,6 +6111,7 @@ void RegisterScriptApi(fakelua::State *state, Engine *engine) {
     RegisterWindowApi(state, engine);
     RegisterLightingApi(state, engine);
     RegisterSkeletonApi(state, engine);
+    RegisterWebBridgeApi(state);
     RegisterDebugApi(state);
 }
 
