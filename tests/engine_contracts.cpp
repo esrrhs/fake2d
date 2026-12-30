@@ -1,3 +1,4 @@
+#include "fake2d/web_bridge.h"
 #include "../examples/hello/demo_support.h"
 #include <filesystem>
 #include <fstream>
@@ -8619,3 +8620,37 @@ class UIStress : public EngineContracts, public testing::WithParamInterface<std:
 TEST_P(UIStress, states) { EXPECT_EQ(RunUIStress(*engine,GetParam(),300),0); }
 INSTANTIATE_TEST_SUITE_P(Seeds, UIStress, testing::Values(42u,1492026u),
     [](const testing::TestParamInfo<std::uint32_t> &p) { return "Seed"+std::to_string(p.param); });
+
+TEST(WebBridge, NativeStubsAndUtf8Input) {
+    EXPECT_FALSE(fake2d::web_bridge::IsBrowser());
+    EXPECT_EQ(fake2d::web_bridge::WsConnect("ws://127.0.0.1:8081"), 0);
+    EXPECT_FALSE(fake2d::web_bridge::WsSend(1, "hello"));
+    EXPECT_TRUE(fake2d::web_bridge::WsPoll(1).empty());
+    EXPECT_TRUE(fake2d::web_bridge::WsPollEvent(1).empty());
+    EXPECT_EQ(fake2d::web_bridge::WsPendingCount(1), 0);
+    EXPECT_EQ(fake2d::web_bridge::WsState(1), fake2d::web_bridge::kWsClosed);
+    EXPECT_FALSE(fake2d::web_bridge::WsSetKeepalive(1, 5000, "ping"));
+    fake2d::web_bridge::WsClose(1);
+
+    EXPECT_TRUE(fake2d::web_bridge::GetHref().empty());
+    EXPECT_TRUE(fake2d::web_bridge::GetProtocol().empty());
+    EXPECT_TRUE(fake2d::web_bridge::GetHost().empty());
+    EXPECT_TRUE(fake2d::web_bridge::GetHostname().empty());
+    EXPECT_TRUE(fake2d::web_bridge::GetPathname().empty());
+    EXPECT_TRUE(fake2d::web_bridge::GetSearch().empty());
+    EXPECT_TRUE(fake2d::web_bridge::StorageGet("k").empty());
+    EXPECT_FALSE(fake2d::web_bridge::StorageHas("k"));
+    EXPECT_FALSE(fake2d::web_bridge::StorageSet("k", "v"));
+    EXPECT_FALSE(fake2d::web_bridge::StorageRemove("k"));
+
+    // UTF-8 decoding into Input text queue (ASCII + 2-byte + 3-byte CJK + 4-byte emoji)
+    fake2d::Input input;
+    input.PushTextUtf8("A\xC3\xA9\xE4\xB8\xAD\xF0\x9F\x90\x9F\n");
+    input.NewFrame(nullptr);
+    const auto &cps = input.TextCodepoints();
+    ASSERT_EQ(cps.size(), 4u);
+    EXPECT_EQ(cps[0], 0x41u);      // 'A'
+    EXPECT_EQ(cps[1], 0xE9u);      // 'é'
+    EXPECT_EQ(cps[2], 0x4E2Du);    // '中'
+    EXPECT_EQ(cps[3], 0x1F41Fu);   // '🐟'
+}

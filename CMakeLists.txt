@@ -350,6 +350,18 @@ if (FAKE2D_BUILD_TESTS)
     set_tests_properties(fake2d-web-shader-dialect PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
+    add_executable(fake2d_web_bridge_tests tests/web_bridge_tests.cpp tests/gtest_main.cpp)
+    set_target_properties(fake2d_web_bridge_tests PROPERTIES ENABLE_EXPORTS ON)
+    target_include_directories(fake2d_web_bridge_tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(fake2d_web_bridge_tests PRIVATE GTest::gtest fake2d::fake2d)
+    if (FAKE2D_COVERAGE)
+        target_compile_options(fake2d_web_bridge_tests PRIVATE --coverage -O0 -g)
+    endif ()
+    add_test(NAME fake2d-web-bridge
+        COMMAND ${_regression_prefix} $<TARGET_FILE:fake2d_web_bridge_tests>)
+    set_tests_properties(fake2d-web-bridge PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" TIMEOUT 120
+        ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1")
 endif ()
 
 if (FAKE2D_BUILD_EXAMPLES)

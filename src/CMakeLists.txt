@@ -40,6 +40,7 @@ set(FAKE2D_SOURCES
     platform/input.cpp
     platform/input_recording.cpp
     platform/steam.cpp
+    platform/web_bridge.cpp
     audio/audio.cpp
     physics/physics_world.cpp
     gameplay/character.cpp

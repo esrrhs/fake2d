@@ -359,6 +359,11 @@ void Input::NewFrame(void *native_window) {
         // Nothing to poll, but the AI overlay still has to land: a CGL
         // headless run has no window either, and that is exactly where the
         // attract driver does most of its work.
+        if (!text_pending_.empty()) {
+            text_input_.clear();
+            text_input_.swap(text_pending_);
+            text_pending_.clear();
+        }
         ApplyAiOverlay(true);
         return;
     }
@@ -627,6 +632,43 @@ void Input::SetComposition(std::string_view utf8) {
 
 void Input::ClearComposition() {
     composition_.clear();
+}
+
+void Input::PushTextUtf8(std::string_view utf8) {
+    const auto *p = reinterpret_cast<const unsigned char *>(utf8.data());
+    const std::size_t n = utf8.size();
+    std::size_t i = 0;
+    while (i < n) {
+        const unsigned char c = p[i];
+        unsigned int cp = 0;
+        if (c < 0x80u) {
+            cp = c;
+            i += 1;
+        } else if ((c & 0xE0u) == 0xC0u && i + 1 < n && (p[i + 1] & 0xC0u) == 0x80u) {
+            cp = ((static_cast<unsigned int>(c & 0x1Fu) << 6) |
+                  static_cast<unsigned int>(p[i + 1] & 0x3Fu));
+            i += 2;
+        } else if ((c & 0xF0u) == 0xE0u && i + 2 < n && (p[i + 1] & 0xC0u) == 0x80u &&
+                   (p[i + 2] & 0xC0u) == 0x80u) {
+            cp = ((static_cast<unsigned int>(c & 0x0Fu) << 12) |
+                  (static_cast<unsigned int>(p[i + 1] & 0x3Fu) << 6) |
+                  static_cast<unsigned int>(p[i + 2] & 0x3Fu));
+            i += 3;
+        } else if ((c & 0xF8u) == 0xF0u && i + 3 < n && (p[i + 1] & 0xC0u) == 0x80u &&
+                   (p[i + 2] & 0xC0u) == 0x80u && (p[i + 3] & 0xC0u) == 0x80u) {
+            cp = ((static_cast<unsigned int>(c & 0x07u) << 18) |
+                  (static_cast<unsigned int>(p[i + 1] & 0x3Fu) << 12) |
+                  (static_cast<unsigned int>(p[i + 2] & 0x3Fu) << 6) |
+                  static_cast<unsigned int>(p[i + 3] & 0x3Fu));
+            i += 4;
+        } else {
+            i += 1;
+            continue;
+        }
+        if (cp >= 0x20u && cp != 0x7Fu) {
+            text_pending_.push_back(cp);
+        }
+    }
 }
 
 std::string_view TouchPhaseName(TouchPhase phase) {
