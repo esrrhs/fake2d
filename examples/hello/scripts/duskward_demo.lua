@@ -122,25 +122,6 @@ local TERRAIN_RECTS = {
     {x0 = 3770.0, x1 = 4380.0, top = 465.0, bot = 960.0, kind = "shore"}
 }
 
--- Cave ceiling rock formations overhanging the chasm so the rope mounts to rock.
-local CAVE_CEILING_PIECES = {
-    {x = 790.0,  w = 130.0, bot = 152.0},
-    {x = 895.0,  w = 150.0, bot = 134.0},
-    {x = 1015.0, w = 155.0, bot = 130.0},
-    {x = 1140.0, w = 150.0, bot = 136.0},
-    {x = 1260.0, w = 145.0, bot = 148.0},
-    {x = 1370.0, w = 90.0,  bot = 118.0}
-}
-
-local CAVE_STALACTITES = {
-    {x = 855.0,  w = 24.0, h = 44.0, y = 144.0},
-    {x = 945.0,  w = 20.0, h = 38.0, y = 132.0},
-    {x = 1025.0, w = 18.0, h = 30.0, y = 128.0},
-    {x = 1145.0, w = 22.0, h = 36.0, y = 134.0},
-    {x = 1225.0, w = 26.0, h = 46.0, y = 138.0},
-    {x = 1315.0, w = 20.0, h = 34.0, y = 144.0}
-}
-
 -- Static scenery layouts (constant tables; never mutated). gy = ground line the
 -- piece stands on. Placed only on dry land: never inside the cave mountain
 -- (x 630..1600) and never in the river basin (x 1920..2610).
@@ -227,6 +208,8 @@ local function reset_state()
     S.white_tex = 0
     S.rope_tex = 0
     S.water_tex = 0
+    S.river_basin_tex = 0
+    S.river_banks_fg_tex = 0
     S.cave_tex = 0
     S.hills_tex = 0
     S.fg_bough_tex = 0
@@ -355,6 +338,8 @@ local function init_assets()
     S.white_tex = sprite_load("assets/white.png")
     S.rope_tex = sprite_load("assets/art/duskward_rope.png")
     S.water_tex = sprite_load("assets/art/duskward_water.png")
+    S.river_basin_tex = sprite_load("assets/art/duskward_river_basin.png")
+    S.river_banks_fg_tex = sprite_load("assets/art/duskward_river_banks_fg.png")
     S.cave_tex = sprite_load("assets/art/duskward_cave.png")
     S.hills_tex = sprite_load("assets/art/duskward_hills.png")
     S.fg_bough_tex = sprite_load("assets/art/duskward_fg_bough.png")
@@ -1959,12 +1944,6 @@ local function draw_background()
     end
 end
 
-local function draw_pebble(x, y, r, cr, cg, cb, ca)
-    if S.circle_tex ~= 0 then
-        sprite_draw_tinted(S.circle_tex, x - r, y - r, r * 2.0, r * 2.0, cr, cg, cb, ca)
-    end
-end
-
 local function draw_ground_and_shrines()
     local cy = camera_y()
     draw_set_layer(2)
@@ -1980,61 +1959,56 @@ local function draw_ground_and_shrines()
                            0.28, 0.42, 0.62, 0.20)
     end
 
-    -- Draw every solid terrain block (start ground, terrace, high step, river banks, far shore).
+    -- Draw every solid terrain block (start ground, terrace, high step, far shore).
+    -- The sunken river basin (x 3020..3880) is rendered as an organic carved valley
+    -- with sloped rocky banks & riverbed below, so skip boxy 90-degree bank/bed quads.
     for i = 1, #TERRAIN_RECTS do
         local r = TERRAIN_RECTS[i]
-        local w = r.x1 - r.x0
-        local h = bot_edge - r.top
-        draw_quad(r.x0, r.top, w, h, 0.048, 0.068, 0.110, 1.0)
-        if r.kind == "step" then
-            -- Dressed twilight stonework on the high step.
-            draw_quad(r.x0 + 2.0, r.top + 4.0, w - 4.0, 134.0, 0.078, 0.106, 0.160, 1.0)
-            draw_quad(r.x0, r.top, w, 6.0, 0.34, 0.46, 0.62, 0.78)
-            draw_quad(r.x0, r.top, 5.0, 140.0, 0.26, 0.36, 0.50, 0.65)
-            for row = 1, 3 do
-                local ry = r.top + row * 34.0
-                draw_quad(r.x0 + 4.0, ry, w - 8.0, 2.0, 0.032, 0.045, 0.075, 0.85)
+        if r.kind ~= "riverbed" and r.kind ~= "bank" then
+            local rx0 = r.x0
+            local rx1 = r.x1
+            -- Trim the edges where the organic carved river basin takes over seamlessly.
+            if rx0 == 3020.0 and rx1 == 3130.0 then
+                rx1 = 3106.0
+            elseif rx0 == 3770.0 and rx1 == 4380.0 then
+                rx0 = 3786.0
             end
-        elseif r.kind == "riverbed" then
-            -- Solid stony riverbed under the water.
-            draw_quad(r.x0, r.top, w, h, 0.070, 0.092, 0.128, 1.0)
-            draw_quad(r.x0, r.top, w, 10.0, 0.12, 0.16, 0.21, 1.0)
-            local px = r.x0 + 14.0
-            local k = 0
-            while px < r.x1 - 10.0 do
-                local py = r.top + 16.0 + (k * 37 % 46)
-                local pr = 5.0 + (k * 13 % 6)
-                draw_pebble(px, py, pr, 0.13, 0.17, 0.23, 0.95)
-                draw_pebble(px - pr * 0.25, py - pr * 0.35, pr * 0.45, 0.22, 0.29, 0.38, 0.7)
-                px = px + 34.0 + (k * 17 % 22)
-                k = k + 1
-            end
-        elseif r.kind == "bank" then
-            -- Earthen riverbank with a mossy stone lip, blending into the turf.
-            draw_quad(r.x0, r.top, w, h, 0.060, 0.080, 0.118, 1.0)
-            if S.ground_tex ~= 0 then
-                sprite_draw_region(S.ground_tex, 0.0, 0.0, w, 128.0, r.x0, r.top - 8.0, w, 128.0)
-            end
-            draw_quad(r.x0, r.top, w, 4.0, 0.26, 0.36, 0.48, 0.70)
-            -- Rocky vertical face on the side that drops toward the river.
-            local face_x = r.x1 - 3.0
-            if r.x0 >= WATER_X1 - 80.0 then
-                face_x = r.x0
-            end
-            draw_quad(face_x, r.top, 3.0, 64.0, 0.16, 0.22, 0.30, 0.85)
-        else
-            -- Textured twilight turf / rocky ledge top.
-            if S.ground_tex ~= 0 then
-                local tx = r.x0
-                while tx < r.x1 do
-                    local seg_w = math.min(512.0, r.x1 - tx)
-                    sprite_draw_tinted(S.ground_tex, tx, r.top - 8.0, seg_w, 128.0,
-                                       0.95, 0.98, 1.0, 1.0)
-                    tx = tx + 512.0
+            local w = rx1 - rx0
+            local h = bot_edge - r.top
+            if w > 0.0 then
+                draw_quad(rx0, r.top, w, h, 0.048, 0.068, 0.110, 1.0)
+                if r.kind == "step" then
+                    -- Dressed twilight stonework on the high step.
+                    draw_quad(rx0 + 2.0, r.top + 4.0, w - 4.0, 134.0, 0.078, 0.106, 0.160, 1.0)
+                    draw_quad(rx0, r.top, w, 6.0, 0.34, 0.46, 0.62, 0.78)
+                    draw_quad(rx0, r.top, 5.0, 140.0, 0.26, 0.36, 0.50, 0.65)
+                    for row = 1, 3 do
+                        local ry = r.top + row * 34.0
+                        draw_quad(rx0 + 4.0, ry, w - 8.0, 2.0, 0.032, 0.045, 0.075, 0.85)
+                    end
+                else
+                    -- Textured twilight turf / rocky ledge top.
+                    if S.ground_tex ~= 0 then
+                        local tx = rx0
+                        while tx < rx1 do
+                            local seg_w = math.min(512.0, rx1 - tx)
+                            sprite_draw_tinted(S.ground_tex, tx, r.top - 8.0, seg_w, 128.0,
+                                               0.95, 0.98, 1.0, 1.0)
+                            tx = tx + 512.0
+                        end
+                    end
+                    draw_quad(rx0, r.top, w, 4.0, 0.30, 0.42, 0.58, 0.55)
                 end
             end
-            draw_quad(r.x0, r.top, w, 4.0, 0.30, 0.42, 0.58, 0.55)
         end
+    end
+
+    -- Organic carved river valley (sloped earthen/rocky banks + submerged riverbed).
+    if S.river_basin_tex ~= 0 then
+        draw_quad(3020.0, 696.0, 860.0, math.max(40.0, bot_edge - 696.0), 0.036, 0.052, 0.088, 1.0)
+        sprite_draw_tinted(S.river_basin_tex, 3020.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
+    else
+        draw_quad(3180.0, 585.0, 540.0, bot_edge - 585.0, 0.070, 0.092, 0.128, 1.0)
     end
 
     -- Rugged cliff wall edges framing the chasm.
@@ -2335,28 +2309,58 @@ local function draw_hero()
     end
 end
 
+local function draw_water_surface(vis_x0, vis_x1)
+    -- Continuous, smooth moonlit water surface (zero dashed bars)
+    local t = S.time * 2.1
+    local px = vis_x0 + 8.0
+    local py = WATER_Y + math.sin(px * 0.024 + t) * 1.7
+    local x = px + 14.0
+    while x <= vis_x1 - 8.0 do
+        local wy = WATER_Y + math.sin(x * 0.024 + t) * 1.7
+        draw_line(px, py, x, wy, 0.62, 0.82, 0.96, 0.58)
+        draw_line(px, py + 6.5, x, wy + 6.5, 0.06, 0.14, 0.24, 0.26)
+        px = x
+        py = wy
+        x = x + 14.0
+    end
+end
+
+local function draw_water_glints()
+    if S.glow_tex == 0 then return end
+    draw_set_blend(1)
+    for i = 1, 5 do
+        local gx = 3190.0 + ((i * 118.0 + S.time * (9.0 + i * 1.5)) % 480.0)
+        local gw = 68.0 + (i % 3) * 26.0
+        local ga = 0.13 + 0.07 * math.sin(S.time * 2.1 + i * 1.7)
+        sprite_draw_tinted(S.glow_tex, gx - gw * 0.5, WATER_Y - 6.0, gw, 12.0, 0.72, 0.90, 1.0, ga)
+    end
+    for i = 1, 8 do
+        local ux = 3210.0 + ((i * 97.0 + S.time * (5.5 + i)) % 450.0)
+        local uy = WATER_Y + 24.0 + ((i * 31.0) % 68.0)
+        sprite_draw_tinted(S.glow_tex, ux - 5.0, uy - 5.0, 10.0, 10.0, 0.58, 0.82, 0.96, 0.11)
+    end
+    local sa = 0.16 + 0.06 * math.sin(S.time * 2.0)
+    sprite_draw_tinted(S.glow_tex, 3102.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
+    sprite_draw_tinted(S.glow_tex, 3726.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
+    draw_set_blend(0)
+end
+
 local function draw_water_and_atmosphere()
     draw_set_layer(4)
-    local _, vtop, _, vh = view_rect()
-    local ww = WATER_X1 - WATER_X0
-    local wh = math.max(RIVER_BED_Y, vtop + vh + 40.0) - WATER_Y
+    local vis_x0 = 3104.0
+    local vis_x1 = 3784.0
+    local ww = vis_x1 - vis_x0
+    local wh = (RIVER_BED_Y + 36.0) - WATER_Y
     if S.water_tex ~= 0 then
-        sprite_draw_tinted(S.water_tex, WATER_X0, WATER_Y, ww, wh,
-                           0.75, 0.90, 1.0, 0.74)
+        sprite_draw_tinted(S.water_tex, vis_x0, WATER_Y, ww, wh,
+                           0.86, 0.95, 1.0, 0.82)
     else
-        draw_quad(WATER_X0, WATER_Y, ww, wh, 0.10, 0.24, 0.36, 0.68)
+        draw_quad(vis_x0, WATER_Y, ww, wh, 0.10, 0.24, 0.36, 0.72)
     end
-
-    -- Animated moonlit river surface ripples
-    local n_ripples = math.floor(ww / 58.0)
-    for i = 0, n_ripples do
-        local rx = WATER_X0 + i * 58.0
-        local wave = math.sin(S.time * 2.4 + i * 0.9) * 2.4
-        local rw = math.min(48.0, WATER_X1 - rx)
-        if rw > 6.0 then
-            draw_quad(rx, WATER_Y + wave - 1.5, rw, 3.0, 0.66, 0.84, 0.96, 0.68)
-            draw_quad(rx + 8.0, WATER_Y + wave + 5.0, rw * 0.65, 2.0, 0.44, 0.66, 0.82, 0.38)
-        end
+    draw_water_surface(vis_x0, vis_x1)
+    draw_water_glints()
+    if S.river_banks_fg_tex ~= 0 then
+        sprite_draw_tinted(S.river_banks_fg_tex, 3020.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
     end
 
     if S.splash_t > 0.0 and S.glow_tex ~= 0 then
@@ -2631,16 +2635,20 @@ local function draw_foreground()
     local in_cave = cam_mid > 760.0 and cam_mid < 1500.0
     if in_cave then
         if S.fg_rock_tex ~= 0 then
-            sprite_draw_tinted(S.fg_rock_tex, left - 30.0, top - 10.0, 190.0, vh + 20.0, 0.7, 0.8, 0.95, 0.92)
-            sprite_draw_flip_tinted(S.fg_rock_tex, 0.0, 0.0, 0.0, 0.0, right - 160.0, top - 10.0, 190.0, vh + 20.0, 1.0, 0.0,
-                                    0.7, 0.8, 0.95, 0.92)
+            local rw = sprite_width(S.fg_rock_tex)
+            local rh = sprite_height(S.fg_rock_tex)
+            sprite_draw_tinted(S.fg_rock_tex, left - 14.0, top - 10.0, 136.0, vh + 20.0, 0.7, 0.8, 0.95, 0.88)
+            sprite_draw_flip_tinted(S.fg_rock_tex, 0.0, 0.0, rw, rh, right - 122.0, top - 10.0, 136.0, vh + 20.0, 1.0, 0.0,
+                                    0.7, 0.8, 0.95, 0.88)
         end
     elseif S.fg_bough_tex ~= 0 then
+        local bw = sprite_width(S.fg_bough_tex)
+        local bh = sprite_height(S.fg_bough_tex)
         local drift = (left * (FG_FACTOR - 1.0)) % 160.0
-        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, 0.0, 0.0, right - 330.0 + drift * 0.3, top - 16.0, 360.0, 220.0,
-                                0.0, 0.0, 0.75, 0.84, 0.96, 0.94)
-        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, 0.0, 0.0, left - 30.0 - drift * 0.3, top - 16.0, 300.0, 190.0,
-                                1.0, 0.0, 0.75, 0.84, 0.96, 0.90)
+        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, bw, bh, right - 330.0 + drift * 0.3, top - 16.0, 360.0, 220.0,
+                                0.0, 0.0, 0.75, 0.84, 0.96, 0.90)
+        sprite_draw_flip_tinted(S.fg_bough_tex, 0.0, 0.0, bw, bh, left - 30.0 - drift * 0.3, top - 16.0, 300.0, 190.0,
+                                1.0, 0.0, 0.75, 0.84, 0.96, 0.86)
     end
 end
 
