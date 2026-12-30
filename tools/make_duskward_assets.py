@@ -458,14 +458,6 @@ def draw_lantern(im, d):
     d.ellipse((204, cy - 9, 222, cy + 9), fill=BRASS)
 
 
-def draw_shadow_base(im, d):
-    glow = Image.new("RGBA", (SC, SC), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow, "RGBA")
-    gd.ellipse((20, SC // 2 - 28, SC - 20, SC // 2 + 28), fill=(5, 8, 14, 155))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=14))
-    im.alpha_composite(glow)
-
-
 def build_skeleton_sheet() -> None:
     sheet = Image.new("RGBA", (CELL * 8, CELL * 2), (0, 0, 0, 0))
     parts = [
@@ -480,7 +472,6 @@ def build_skeleton_sheet() -> None:
         ("leg_upper", 0, 1, draw_leg_upper),
         ("leg_lower", 1, 1, draw_leg_lower),
         ("lantern", 2, 1, draw_lantern),
-        ("shadow_base", 3, 1, draw_shadow_base),
     ]
     for _name, gx, gy, fn in parts:
         sheet.paste(make_cell(fn), (gx * CELL, gy * CELL))
@@ -514,7 +505,6 @@ def build_skeleton_sheet() -> None:
     ]
 
     attachments = [
-        {"name": "shadow_base", "region": "shadow_base", "w": 54, "h": 18, "ox": 0, "oy": -2},
         {"name": "cloak_upper", "region": "cloak_upper", "w": 38, "h": 32, "ox": 8, "oy": 0},
         {"name": "cloak_lower", "region": "cloak_lower", "w": 42, "h": 34, "ox": 10, "oy": 0},
         {"name": "arm_upper", "region": "arm_upper", "w": 26, "h": 26, "ox": 6.5, "oy": 0},
@@ -530,7 +520,6 @@ def build_skeleton_sheet() -> None:
 
     # Slot draw order (back to front)
     slots = [
-        {"name": "shadow_slot", "bone": "root", "attachment": "shadow_base"},
         {"name": "cloak_lower_slot", "bone": "cloak_lower", "attachment": "cloak_lower"},
         {"name": "cloak_upper_slot", "bone": "cloak_upper", "attachment": "cloak_upper"},
         {"name": "arm_back_upper_slot", "bone": "arm_back_upper", "attachment": "arm_upper", "color": "b4bed2ff"},
@@ -682,39 +671,39 @@ def build_skeleton_sheet() -> None:
         "swing": {
             "loop": True,
             "bones": {
-                "pelvis": {"translate": tr_keys([(0, 0.0, -36.0), (0.45, 0.0, -35.0), (0.9, 0.0, -36.0)])},
-                "torso": {"rotate": rot_keys([(0, -6.0), (0.45, 8.0), (0.9, -6.0)])},
-                "head": {"rotate": rot_keys([(0, -8.0), (0.45, 2.0), (0.9, -8.0)])},
-                "cloak_upper": {"rotate": rot_keys([(0, 126.0), (0.45, 134.0), (0.9, 126.0)])},
-                "cloak_lower": {"rotate": rot_keys([(0, 6.0), (0.45, 14.0), (0.9, 6.0)])},
-                "arm_front_upper": {"rotate": rot_keys([(0, -20.0), (0.45, -12.0), (0.9, -20.0)])},
-                "arm_front_lower": {"rotate": rot_keys([(0, -8.0), (0.45, -4.0), (0.9, -8.0)])},
-                "arm_back_upper": {"rotate": rot_keys([(0, -6.0), (0.45, 4.0), (0.9, -6.0)])},
-                "arm_back_lower": {"rotate": rot_keys([(0, -14.0), (0.45, -8.0), (0.9, -14.0)])},
-                "leg_front_upper": {"rotate": rot_keys([(0, 112.0), (0.45, 128.0), (0.9, 112.0)])},
-                "leg_front_lower": {"rotate": rot_keys([(0, 40.0), (0.45, 52.0), (0.9, 40.0)])},
-                "leg_back_upper": {"rotate": rot_keys([(0, 126.0), (0.45, 140.0), (0.9, 126.0)])},
-                "leg_back_lower": {"rotate": rot_keys([(0, 34.0), (0.45, 46.0), (0.9, 34.0)])},
-                "lantern": {"rotate": rot_keys([(0, 30.0), (0.45, 40.0), (0.9, 30.0)])},
+                "pelvis": {"translate": tr_keys([(0, 0.0, -35.0), (0.45, 0.0, -34.0), (0.9, 0.0, -35.0)])},
+                "torso": {"rotate": rot_keys([(0, -7.0), (0.45, 5.0), (0.9, -7.0)])},
+                "head": {"rotate": rot_keys([(0, -8.0), (0.45, 0.0), (0.9, -8.0)])},
+                "cloak_upper": {"rotate": rot_keys([(0, 134.0), (0.45, 146.0), (0.9, 134.0)])},
+                "cloak_lower": {"rotate": rot_keys([(0, 12.0), (0.45, 24.0), (0.9, 12.0)])},
+                "arm_front_upper": {"rotate": rot_keys([(0, -108.0), (0.45, -100.0), (0.9, -108.0)])},
+                "arm_front_lower": {"rotate": rot_keys([(0, 22.0), (0.45, 18.0), (0.9, 22.0)])},
+                "arm_back_upper": {"rotate": rot_keys([(0, -96.0), (0.45, -88.0), (0.9, -96.0)])},
+                "arm_back_lower": {"rotate": rot_keys([(0, 14.0), (0.45, 10.0), (0.9, 14.0)])},
+                "leg_front_upper": {"rotate": rot_keys([(0, 108.0), (0.45, 124.0), (0.9, 108.0)])},
+                "leg_front_lower": {"rotate": rot_keys([(0, 36.0), (0.45, 48.0), (0.9, 36.0)])},
+                "leg_back_upper": {"rotate": rot_keys([(0, 122.0), (0.45, 138.0), (0.9, 122.0)])},
+                "leg_back_lower": {"rotate": rot_keys([(0, 30.0), (0.45, 44.0), (0.9, 30.0)])},
+                "lantern": {"rotate": rot_keys([(0, 172.0), (0.45, 180.0), (0.9, 172.0)])},
             },
         },
         "swim": {
             "loop": True,
             "bones": {
-                "pelvis": {"translate": tr_keys([(0, 0.0, -64.0), (0.48, 0.0, -67.0), (0.96, 0.0, -64.0)])},
-                "torso": {"rotate": rot_keys([(0, 8.0), (0.48, 4.0), (0.96, 8.0)])},
-                "head": {"rotate": rot_keys([(0, -8.0), (0.48, -5.0), (0.96, -8.0)])},
-                "cloak_upper": {"rotate": rot_keys([(0, 122.0), (0.48, 130.0), (0.96, 122.0)])},
-                "cloak_lower": {"rotate": rot_keys([(0, 10.0), (0.48, 18.0), (0.96, 10.0)])},
-                "leg_front_upper": {"rotate": rot_keys([(0, 66.0), (0.48, 104.0), (0.96, 66.0)])},
-                "leg_front_lower": {"rotate": rot_keys([(0, 40.0), (0.48, 20.0), (0.96, 40.0)])},
-                "leg_back_upper": {"rotate": rot_keys([(0, 108.0), (0.48, 76.0), (0.96, 108.0)])},
-                "leg_back_lower": {"rotate": rot_keys([(0, 20.0), (0.48, 44.0), (0.96, 20.0)])},
-                "arm_back_upper": {"rotate": rot_keys([(0, 70.0), (0.48, 96.0), (0.96, 70.0)])},
-                "arm_back_lower": {"rotate": rot_keys([(0, -30.0), (0.48, -16.0), (0.96, -30.0)])},
-                "arm_front_upper": {"rotate": rot_keys([(0, 50.0), (0.48, 30.0), (0.96, 50.0)])},
-                "arm_front_lower": {"rotate": rot_keys([(0, -40.0), (0.48, -50.0), (0.96, -40.0)])},
-                "lantern": {"rotate": rot_keys([(0, 60.0), (0.48, 66.0), (0.96, 60.0)])},
+                "pelvis": {"translate": tr_keys([(0, 0.0, -35.0), (0.24, 0.0, -37.0), (0.48, 0.0, -35.0), (0.72, 0.0, -37.0), (0.96, 0.0, -35.0)])},
+                "torso": {"rotate": rot_keys([(0, 68.0), (0.24, 72.0), (0.48, 68.0), (0.72, 72.0), (0.96, 68.0)])},
+                "head": {"rotate": rot_keys([(0, -48.0), (0.24, -52.0), (0.48, -48.0), (0.72, -52.0), (0.96, -48.0)])},
+                "cloak_upper": {"rotate": rot_keys([(0, 98.0), (0.24, 106.0), (0.48, 98.0), (0.72, 104.0), (0.96, 98.0)])},
+                "cloak_lower": {"rotate": rot_keys([(0, 6.0), (0.24, 16.0), (0.48, 8.0), (0.72, 18.0), (0.96, 6.0)])},
+                "leg_front_upper": {"rotate": rot_keys([(0, 152.0), (0.24, 174.0), (0.48, 152.0), (0.72, 174.0), (0.96, 152.0)])},
+                "leg_front_lower": {"rotate": rot_keys([(0, 20.0), (0.24, 6.0), (0.48, 20.0), (0.72, 6.0), (0.96, 20.0)])},
+                "leg_back_upper": {"rotate": rot_keys([(0, 174.0), (0.24, 152.0), (0.48, 174.0), (0.72, 152.0), (0.96, 174.0)])},
+                "leg_back_lower": {"rotate": rot_keys([(0, 6.0), (0.24, 20.0), (0.48, 6.0), (0.72, 20.0), (0.96, 6.0)])},
+                "arm_front_upper": {"rotate": rot_keys([(0, -76.0), (0.24, 14.0), (0.48, 76.0), (0.72, -96.0), (0.96, -76.0)])},
+                "arm_front_lower": {"rotate": rot_keys([(0, -10.0), (0.24, 38.0), (0.48, 14.0), (0.72, -32.0), (0.96, -10.0)])},
+                "arm_back_upper": {"rotate": rot_keys([(0, 76.0), (0.24, -96.0), (0.48, -76.0), (0.72, 14.0), (0.96, 76.0)])},
+                "arm_back_lower": {"rotate": rot_keys([(0, 14.0), (0.24, -32.0), (0.48, -10.0), (0.72, 38.0), (0.96, 14.0)])},
+                "lantern": {"rotate": rot_keys([(0, 48.0), (0.24, 30.0), (0.48, 18.0), (0.72, 62.0), (0.96, 48.0)])},
             },
         },
     }
