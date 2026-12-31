@@ -1788,8 +1788,8 @@ def _cavern_layer(path: Path, near: bool) -> None:
     """Limbo / Hollow Knight style subterranean cavern, seamless in X and
     continuous from the vault down into the abyss.
 
-    Far layer: hazy, softly lit cool blue-slate rock wall with blurred distant
-    columns, shallow recesses and faint strata, veiled by cavern mist.
+    Far layer: hazy, softly lit cool blue-slate cavern with blurred distant
+    columns and shallow recesses, veiled by smooth cavern mist.
     Near layer: dark, soft-edged silhouettes of the vault, stalactites and
     hanging rock curtains standing in front of that haze.
     """
@@ -1827,14 +1827,10 @@ def _cavern_layer(path: Path, near: bool) -> None:
         broad = fbm([(260, 220, .5), (120, 110, .3), (50, 48, .2)], 31)
         grain = fbm([(14, 26, .5), (6, 11, .3), (3, 5, .2)], 91)
         fine = fbm([(3, 4, .6), (2, 2, .4)], 57)
-        warp = (fbm([(200, 90, .6), (70, 40, .4)], 13) - .5) * .05
+        warp = (fbm([(320, 120, .6), (140, 60, .4)], 13) - .5) * .04
 
-        v = 40. + (broad - .5) * 17. + (grain - .5) * 6. + (fine - .5) * 2.6
-
-        # Faint sedimentary strata, irregular and softened by distance.
-        tilt = 0.03 * np.sin(TAU * u + 0.3) + 0.015 * np.sin(TAU * 3. * u + 1.1)
-        strata_phase = (wy / 58.) + tilt * 30. + (broad - .5) * 2.2
-        v += 2.6 * np.sin(TAU * strata_phase) + 1.1 * np.sin(TAU * strata_phase * 2.3 + 0.6)
+        # Smooth mist with very subtle, non-periodic organic grain.
+        v = 40. + (broad - .5) * 12. + (grain - .5) * 2.6 + (fine - .5) * 1.6
 
         # Distant rock buttresses: broad, soft vertical swellings.
         for cx, wdt, amp in [(0.08, 0.06, 1.0), (0.30, 0.08, 0.8), (0.52, 0.055, 0.9),
@@ -1870,7 +1866,7 @@ def _cavern_layer(path: Path, near: bool) -> None:
 
         # Atmospheric perspective.
         v *= 0.78 + 0.22 * smooth(-520., -140., wy)
-        haze = np.exp(-((wy - (260. + 60. * np.sin(TAU * u + 0.7))) / 240.) ** 2)
+        haze = np.exp(-((wy - 260.) / 240.) ** 2)
         haze *= 0.7 + 0.3 * broad
         v = v * (1. - 0.14 * haze) + 58. * (0.14 * haze)
         shafts = np.zeros((H, W), dtype=np.float32)
@@ -1958,7 +1954,7 @@ def _cavern_layer(path: Path, near: bool) -> None:
 
 
 def build_cave_bg_far(path: Path) -> None:
-    """Distant hazy cavern wall: soft columns, recesses, strata and mist."""
+    """Distant hazy cavern wall: soft columns, recesses and mist."""
     _cavern_layer(path, near=False)
 
 
