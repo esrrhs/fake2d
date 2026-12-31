@@ -2488,39 +2488,24 @@ local function draw_parallax_strip_clipped(tex, factor, y, tile_w, tile_h, r, g,
     end
 end
 
--- Continues a cavern parallax strip below y = 520 (where the art ends): the
--- bottom rows of the texture are repeated downward in short bands, each tinted
--- darker than the last, so the stone pillars descend into the chasm gloom.
-local function draw_cave_depth_pillars(tex, factor, r, g, b, a, left, vw, deep_bot)
-    if tex == 0 then
-        return
+-- Both caverns use one continuous mountain wall from the vault into the abyss.
+-- Depth shading is baked into the same textures, so there is no break at the rim.
+local function draw_cave_mountain(left, vw)
+    local _, top, _, vh = view_rect()
+    local c0, c1 = S.cave_clip0, S.cave_clip1
+    local bottom = math.max(1080.0, top + vh + 200.0)
+    if top < -520.0 then
+        draw_quad(c0, top - 40.0, c1 - c0, -480.0 - top + 1.0, 0.075, 0.082, 0.096, 1.0)
     end
-    local tw, th = sprite_width(tex), sprite_height(tex)
-    local src_h = th * 0.10
-    local scroll = left * factor
-    local x0 = left - ((left - scroll) % 1024.0) - 1024.0
-    local v0 = math.max(S.cave_clip0, left - 20.0)
-    local v1 = math.min(S.cave_clip1, left + vw + 20.0)
-    local band = 36.0
-    local y = 518.0
-    local i = 0
-    while y < deep_bot do
-        local fade = math.max(0.18, 1.0 - i * 0.075)
-        local x = x0
-        while x < v1 do
-            local cx0 = math.max(x, v0)
-            local cx1 = math.min(x + 1024.0, v1)
-            if cx1 > cx0 then
-                sprite_draw_flip_tinted(tex, ((cx0 - x) / 1024.0) * tw, th - src_h,
-                                        ((cx1 - cx0) / 1024.0) * tw, src_h,
-                                        cx0, y, cx1 - cx0, band + 1.0, 0.0, 0.0,
-                                        r * fade, g * fade, b * fade, a)
-            end
-            x = x + 1024.0
-        end
-        y = y + band
-        i = i + 1
+    if S.cave_bg_far_tex == 0 then
+        draw_quad(c0, -520.0, c1 - c0, 1600.0, 0.09, 0.10, 0.12, 1.0)
     end
+    if bottom > 1080.0 then
+        draw_quad(c0, 1079.0, c1 - c0, bottom - 1079.0, 0.008, 0.009, 0.012, 1.0)
+    end
+    -- Specify each full layer once; horizontal clipping only trims cave mouths.
+    draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -520.0, 1280.0, 1600.0, 1.0, 1.0, 1.0, 1.0, left, vw)
+    draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -520.0, 1280.0, 1600.0, 1.0, 1.0, 1.0, 1.0, left, vw)
 end
 
 local function draw_first_cave_shell()
@@ -2644,41 +2629,13 @@ local function draw_background()
         end
     end
 
-    -- Playable midground: Limbo / Hollow Knight multi-layer parallax cavern
-    -- (0.25x far mist & volumetric light shafts -> 0.45x distant pillars ->
-    --  0.70x mid-near rock columns -> 1.0x darkest near-black solid mountain shell).
+    -- Playable midground: distant stratified mountain wall, nearer craggy
+    -- buttresses, and the darkest near-black solid mountain shell in front.
     if S.cave_tex ~= 0 then
         if left + vw > 1118.0 and left < 3078.0 then
-            draw_quad(1138.0, -138.0, 1920.0, 658.0, 0.115, 0.162, 0.238, 1.0)
-            draw_quad(CHASM_X0 - 30.0, GROUND_Y - 30.0, CHASM_X1 - CHASM_X0 + 60.0,
-                      math.max(1400.0, top + vh + 400.0), 0.115, 0.162, 0.238, 1.0)
-            if S.glow_tex ~= 0 then
-                local p25 = (left + vw * 0.5 - 2100.0) * 0.30
-                sprite_draw_tinted(S.glow_tex, 1580.0 + p25, -90.0, 1040.0, 560.0, 0.29, 0.41, 0.58, 0.62)
-                draw_set_blend(1)
-                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
-                for i = 1, #CAV_SHAFTS do
-                    local sh = CAV_SHAFTS[i]
-                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x + p25, -120.0,
-                                               sh.w, 640.0, 0.22, sh.w * 0.5, 320.0, 0.56, 0.74, 0.94, sh.a)
-                end
-                draw_set_blend(0)
-            end
             S.cave_clip0 = 1138.0
             S.cave_clip1 = 3058.0
-            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, 1580.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
-            end
-            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
-            -- The cavern backdrop art ends at y = 520. Continue the misty
-            -- interior and its parallax pillars down into the cliff chasm so
-            -- the abyss shows depth instead of a seam or outdoor sky.
-            local _, deep_top, _, deep_vh = view_rect()
-            local deep_bot = math.max(GROUND_Y + 900.0, deep_top + deep_vh + 200.0)
-            draw_quad(1138.0, 516.0, 1920.0, deep_bot - 516.0, 0.115, 0.162, 0.238, 1.0)
-            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, deep_bot)
-            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, deep_bot)
+            draw_cave_mountain(left, vw)
         end
 
 
@@ -2696,34 +2653,11 @@ local function draw_background()
         -- Second cavern encloses the ferry gorge between the boulder slope
         -- and the open moonlit river valley.
         if left + vw > 7960.0 and left < 10050.0 then
-            local fc = CAV_SHAFTS.ferry
             local f0, f1 = 8048.6, 9956.3
-            local fw = f1 - f0
-            local _, ftop, _, fvh = view_rect()
-            local fbot = math.max(GROUND_Y + 900.0, ftop + fvh + 200.0)
-            draw_quad(f0, -138.0, fw, fbot + 138.0, 0.115, 0.162, 0.238, 1.0)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, f0, -110.0, fw, 650.0, 0.29, 0.41, 0.58, 0.62)
-                sprite_draw_tinted(S.glow_tex, f0, 480.0, fw, 420.0, 0.27, 0.38, 0.54, 0.28)
-                draw_set_blend(1)
-                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
-                for i = 1, #fc.shafts do
-                    local sh = fc.shafts[i]
-                    local pulse = sh.a * (0.90 + 0.10 * math.sin(S.time * 0.6 + i))
-                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x, -120.0,
-                                               sh.w, 760.0, 0.22, sh.w * 0.5, 380.0, 0.56, 0.74, 0.94, pulse)
-                end
-                draw_set_blend(0)
-            end
+            local _, ftop = view_rect()
             S.cave_clip0 = f0
             S.cave_clip1 = f1
-            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
-            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, fbot)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, f0 + 40.0, 220.0, fw - 80.0, 430.0, 0.30, 0.43, 0.60, 0.18)
-            end
-            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
-            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, fbot)
+            draw_cave_mountain(left, vw)
 
                 draw_ferry_cave_shell()
             if ftop < -1198.0 then
@@ -2741,8 +2675,33 @@ local function draw_background()
         local last = math.ceil((left + vw + drift) / 420.0)
         for i = first, last do
             local mx = i * 420.0 - drift
-            sprite_draw_tinted(S.glow_tex, mx, GROUND_Y - 110.0, 520.0, 145.0,
-                               0.58, 0.74, 0.90, 0.12)
+            local me = mx + 520.0
+            if S.cave_tex == 0 or me <= 1138.0
+               or (mx >= 3058.0 and me <= 8048.6) or mx >= 9956.3 then
+                sprite_draw_tinted(S.glow_tex, mx, GROUND_Y - 110.0, 520.0, 145.0,
+                                   0.58, 0.74, 0.90, 0.12)
+            else
+                -- Outdoor ground mist stops at the mountain mouths. The caves
+                -- carry their own faint mist within the continuous rock artwork.
+                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
+                for part = 1, 3 do
+                    local a0, a1 = mx, me
+                    if part == 1 then
+                        a1 = math.min(me, 1138.0)
+                    elseif part == 2 then
+                        a0 = math.max(mx, 3058.0)
+                        a1 = math.min(me, 8048.6)
+                    else
+                        a0 = math.max(mx, 9956.3)
+                    end
+                    if a1 > a0 then
+                        sprite_draw_flip_tinted(S.glow_tex, (a0 - mx) / 520.0 * gw, 0.0,
+                            (a1 - a0) / 520.0 * gw, gh,
+                            a0, GROUND_Y - 110.0, a1 - a0, 145.0, 0.0, 0.0,
+                            0.58, 0.74, 0.90, 0.12)
+                    end
+                end
+            end
         end
     end
 end
@@ -3040,9 +2999,13 @@ end
 local function draw_all_abyss_backdrops()
     local left, top, vw, vh = view_rect()
     local bottom = math.max(S.ns_bottom, top + vh + 120.0)
-    draw_abyss_backdrop(CHASM_X0, CHASM_X1, GROUND_Y - 2.0, bottom, false)
+    -- Cave chasms already show the continuous mountain wall and its deep fade.
+    -- Only the outdoor boulder pit needs a separate abyss backdrop.
+    if S.cave_tex == 0 then
+        draw_abyss_backdrop(CHASM_X0, CHASM_X1, GROUND_Y - 2.0, bottom, false)
+        draw_abyss_backdrop(GAP_X0, GAP_X1, GROUND_Y - 2.0, bottom, false)
+    end
     draw_abyss_backdrop(BOULDER_PIT_X0, BOULDER_PIT_X1, GROUND_Y - 2.0, bottom, true)
-    draw_abyss_backdrop(GAP_X0, GAP_X1, GROUND_Y - 2.0, bottom, false)
 end
 
 local function draw_abyss_surroundings()
