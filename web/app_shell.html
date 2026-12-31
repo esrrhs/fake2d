@@ -373,11 +373,25 @@ self.onmessage = async (ev) => {
     if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
 
     // ── FakeLua JIT_WASM ──────────────────────────────────────────────
-    // Default web mode: each session script is compiled to C by FakeLua,
+    // Optional web mode: each session script is compiled to C by FakeLua,
     // turned into a guest wasm image by clang.wasm in a Worker, and attached
     // to the shared memory/table. ?jit=interp keeps the interpreter.
+    // Web default is the FakeLua interpreter (instant start, no clang.wasm).
+    // ?jit=wasm (also 1 / jit) selects JIT_WASM; ?jit=interp (also 0) forces
+    // the interpreter. ?args=--jit / ?args=--interp are honoured when ?jit is absent.
+    function jitWantedFromUrl() {
+      const j = (params.get('jit') || '').toLowerCase();
+      if (j === 'wasm' || j === '1' || j === 'jit' || j === 'jit_wasm') return true;
+      if (j === 'interp' || j === '0' || j === 'interpreter') return false;
+      let wanted = false;
+      for (const a of urlArgs) {
+        if (a === '--jit') wanted = true;
+        else if (a === '--interp') wanted = false;
+      }
+      return wanted;
+    }
     const JIT = {
-      wanted: (params.get('jit') || '').toLowerCase() !== 'interp',
+      wanted: jitWantedFromUrl(),
       fakeluaRef: 'e50dc85f38cfb3803b0e2d876c1484012575c167',
       clangVersion: '0.3.0',
       compileArgs: '-mrelocation-model pic -pic-level 2 -DFAKELUA_JIT_TYPE=3; wasm-ld --shared --no-entry --allow-undefined --export-dynamic; opt=2',
@@ -385,7 +399,11 @@ self.onmessage = async (ev) => {
       compileTimeoutMs: 240000,
       toolchainTimeoutMs: 180000,
     };
-    if (!JIT.wanted) urlArgs.push('--interp');
+    if (!JIT.wanted) {
+      if (!urlArgs.includes('--interp')) urlArgs.push('--interp');
+    } else if (!urlArgs.includes('--jit')) {
+      urlArgs.push('--jit');
+    }
 
     const jitUi = {
       pct: 0,
@@ -1407,7 +1425,7 @@ self.onmessage = async (ev) => {
       onRuntimeInitialized: () => {
         engineReadySeen = true;
         setProgress(35, '引擎初始化…', '');
-        if (!JIT.wanted) setProgress(40, '解释器模式（?jit=interp）');
+        if (!JIT.wanted) setProgress(40, '解释器模式');
         else if (toolchainState === 'ready') setProgress(70, 'clang.wasm 工具链已就绪');
         canvas.focus();
       },

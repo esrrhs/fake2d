@@ -65,8 +65,8 @@ local SLOPE_X0 = 3180.0
 local SLOPE_Y0 = 352.0
 local SLOPE_X1 = 3820.0
 local SLOPE_Y1 = 500.0
-local SLOPE_TRIGGER_X = 3290.0
-local BOULDER_R = 34.0
+local SLOPE_TRIGGER_X = 3312.0
+local BOULDER_R = 41.0
 local BOULDER_X = 3216.0
 local GAP_X0 = 3940.0
 local GAP_X1 = 4160.0
@@ -314,6 +314,27 @@ local function reset_state()
     S.checkpoint_gy = GROUND_Y
     S.boulder = 0
     S.boulder_live = 0
+    S.boulder_landed = 0
+    S.boulder_speed = 0.0
+    S.boulder_dust_t = 0.0
+    S.boulder_dust_x = 0.0
+    S.md_ox = 0.0
+    S.md_oy = 0.0
+    S.md_c = 1.0
+    S.md_s = 0.0
+    S.md_flip = 1.0
+    S.md_x0 = 0.0
+    S.md_y0 = 0.0
+    S.md_x1 = 0.0
+    S.md_y1 = 0.0
+    S.md_cx0 = 0.0
+    S.md_cy0 = 0.0
+    S.md_cx1 = 0.0
+    S.md_cy1 = 0.0
+    S.md_w = 1.0
+    S.md_k = 3
+    S.md_phase = 0.0
+    S.md_on = false
     S.platform = 0
     S.plat_prev_x = PLAT_X0
     S.plat_prev_y = PLAT_TOP + PLAT_HY
@@ -520,13 +541,17 @@ local function slope_y(x)
 end
 
 local function build_mechanisms()
-    local by = slope_y(BOULDER_X) - BOULDER_R - 1.0
+    -- Hangs high above the path so the hero can walk underneath.
+    local by = slope_y(BOULDER_X) - 205.0
     S.boulder = phys_create_circle(BOULDER_X, by, BOULDER_R)
-    phys_set_density(S.boulder, 2.2)
+    phys_set_density(S.boulder, 2.6)
     phys_set_friction(S.boulder, 0.85)
     phys_set_restitution(S.boulder, 0.02)
     phys_set_kinematic(S.boulder, true)
     S.boulder_live = 0
+    S.boulder_landed = 0
+    S.boulder_speed = 0.0
+    S.boulder_dust_t = 0.0
     add_entity(TAG_PROP, S.boulder, 0)
     -- kind 2: drawn as a boulder, not a standable crate.
     local n = ent_count(TAG_PROP)
@@ -554,13 +579,15 @@ local function reset_boulder()
     if S.boulder == 0 then
         return
     end
-    local by = slope_y(BOULDER_X) - BOULDER_R - 1.0
+    local by = slope_y(BOULDER_X) - 205.0
     phys_set_kinematic(S.boulder, true)
     phys_set_pos(S.boulder, BOULDER_X, by)
     phys_set_vel(S.boulder, 0.0, 0.0)
     phys_set_rot(S.boulder, 0.0)
     phys_set_ang_vel(S.boulder, 0.0)
     S.boulder_live = 0
+    S.boulder_landed = 0
+    S.boulder_speed = 0.0
 end
 
 local function reset_scene()
@@ -660,6 +687,7 @@ local function sever_hero(reason)
     else
         S.respawn_t = 0.0
     end
+    reset_boulder()
     release_rope()
     release_crate()
     if S.j_neck ~= 0 then phys_joint_destroy(S.j_neck); S.j_neck = 0 end
@@ -846,8 +874,10 @@ local function resolve_support()
     S.support_y = support
     local swimming = in_water() and support > WATER_Y + 18.0
     if swimming then
-        -- Water: buoyancy carries the hero near the surface; only stop at riverbed/bank.
-        if support < 9000.0 and feet >= support - 1.0 and vy >= 0.0 then
+        -- Water: the hero floats at the surface; only the shallow bank steps
+        -- (top <= 540) can be stood on while wading out. The riverbed and the
+        -- submerged stone never turn swimming into underwater walking.
+        if support < 9000.0 and support <= 540.0 and feet >= support - 1.0 and vy >= 0.0 then
             phys_set_pos(S.hd_torso, x, support - FOOT_OFF)
             phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), 0.0)
             S.on_ground = 1
@@ -1397,28 +1427,63 @@ local function update_mechanisms(dt)
         end
     end
 
-    -- Boulder chase.
+    -- Boulder chase: drops from above only after the hero has walked past.
+    if S.boulder_dust_t > 0.0 then
+        S.boulder_dust_t = math.max(0.0, S.boulder_dust_t - dt)
+    end
     if S.boulder ~= 0 then
         if S.boulder_live == 0 and S.alive == 1 and S.hd_torso ~= 0 then
             local hx = phys_x(S.hd_torso)
             if hx >= SLOPE_TRIGGER_X and hx < SLOPE_X1 + 40.0 then
                 phys_set_kinematic(S.boulder, false)
                 phys_wake(S.boulder)
-                phys_set_vel(S.boulder, 40.0, 0.0)
+                phys_set_vel(S.boulder, 90.0, 180.0)
+                phys_set_ang_vel(S.boulder, 1.5)
                 S.boulder_live = 1
-                audio_play("launch", 0.45)
+                S.boulder_landed = 0
+                S.boulder_speed = 135.0
+                audio_play("launch", 0.65)
             end
         end
         if S.boulder_live == 1 then
             local bx = phys_x(S.boulder)
             local by = phys_y(S.boulder)
-            if bx > SLOPE_X1 - 8.0 then
-                phys_set_vel(S.boulder, math.min(phys_vx(S.boulder), 30.0), phys_vy(S.boulder))
+            local k = (SLOPE_Y1 - SLOPE_Y0) / (SLOPE_X1 - SLOPE_X0)
+            local rest_y = slope_y(bx) - BOULDER_R * math.sqrt(1.0 + k * k)
+            if bx >= SLOPE_X1 then
+                rest_y = SLOPE_Y1 - BOULDER_R
+            end
+            if S.boulder_landed == 0 and by >= math.min(rest_y, slope_y(bx) - BOULDER_R - 8.0) then
+                S.boulder_landed = 1
+                audio_play_pitched("brick", 0.85, 0.55)
+                audio_play("wall", 0.6)
+                camera_shake(0.18)
+                S.boulder_dust_t = 0.75
+                S.boulder_dust_x = bx
+            end
+            if S.boulder_landed == 1 and bx < GAP_X0 - 4.0 then
+                -- Running outpaces the boulder; walking or waiting lets it catch up.
+                S.boulder_speed = math.min(220.0, S.boulder_speed + 45.0 * dt)
+                local vx = S.boulder_speed
+                if bx > SLOPE_X1 then
+                    vx = math.max(170.0, vx - (bx - SLOPE_X1) * 0.4)
+                end
+                local vy = vx * k
+                if bx >= SLOPE_X1 then vy = 0.0 end
+                -- Correct small deviations without letting the boulder stall.
+                vy = vy + clamp((rest_y - by) * 12.0, -220.0, 220.0)
+                phys_set_vel(S.boulder, vx, vy)
+                phys_set_ang_vel(S.boulder, vx / BOULDER_R)
             end
             if by > 900.0 or bx > GAP_X0 - 10.0 then
-                reset_boulder()
+                if bx > GAP_X0 - 10.0 and by < 565.0 and bx < GAP_X0 + 70.0 then
+                    -- Let it visibly tumble off the edge into the gap before resetting.
+                    phys_set_vel(S.boulder, 170.0, phys_vy(S.boulder))
+                else
+                    reset_boulder()
+                end
             end
-            if S.alive == 1 and S.hd_torso ~= 0 then
+            if S.boulder_live == 1 and S.alive == 1 and S.hd_torso ~= 0 then
                 local dx = phys_x(S.hd_torso) - bx
                 local dy = phys_y(S.hd_torso) - by
                 if dx * dx + dy * dy <= (BOULDER_R + 16.0) * (BOULDER_R + 16.0) then
@@ -1730,10 +1795,51 @@ local function apply_buoyancy(body, buoy, dt)
     end
 end
 
+-- Live hero: swim at the surface. Plain buoyancy only balances the body weight
+-- once the torso is ~45 units under the waterline, so a walking hero sank to
+-- the riverbed. Instead every live part is steered toward a surface velocity
+-- (critically damped spring, scaled by dt so it is frame-rate independent),
+-- holding the torso a few units below WATER_Y with gentle bobbing.
+local SWIM_FLOAT_OFF = 7.0
+local function apply_hero_buoyancy(body, dt)
+    if body == 0 or S.hd_torso == 0 then
+        return
+    end
+    local tx = phys_x(S.hd_torso)
+    local ty = phys_y(S.hd_torso)
+    if tx < WATER_X0 - 6.0 or tx > WATER_X1 + 6.0 then
+        return
+    end
+    -- Submersion ramps in as the torso approaches the waterline, so wading
+    -- down the bank transitions smoothly into floating.
+    local sub = clamp((ty - (WATER_Y - 26.0)) / 26.0, 0.0, 1.0)
+    if sub <= 0.0 then
+        return
+    end
+    local vy = phys_vy(body)
+    local vx = phys_vx(body)
+    local want_vy = clamp((WATER_Y + SWIM_FLOAT_OFF - ty) * 4.0, -150.0, 170.0)
+    if vy < -40.0 and want_vy > vy then
+        -- Jumping / rising out of the water: do not pull the hero back down.
+        want_vy = vy
+    end
+    local k = clamp(dt * 30.0, 0.0, 1.0) * sub
+    local new_vy = vy + (want_vy - vy) * k
+    phys_set_vel(body, vx, new_vy)
+    if math.abs(vy) > 130.0 and ty < WATER_Y + 22.0 and S.splash_t <= 0.0 then
+        S.splash_t = 0.45
+        S.splash_x = tx
+    end
+end
+
 local function apply_water(dt)
     local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
     for i = 1, 6 do
-        apply_buoyancy(parts[i], 1.56, dt)
+        if S.alive == 1 then
+            apply_hero_buoyancy(parts[i], dt)
+        else
+            apply_buoyancy(parts[i], 1.56, dt)
+        end
     end
     local n = ent_count(TAG_PROP)
     for i = 0, n - 1 do
@@ -1800,6 +1906,32 @@ local function update_skeleton_state()
     skel_set_speed(S.skel_hero, speed)
 end
 
+local function smoothstep(e0, e1, x)
+    local t = clamp((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+end
+
+-- Trapezoid weight: 0 outside [a, d], ramps up over [a, b], 1 on [b, c],
+-- ramps down over [c, d]. Used for continuous zone framing.
+local function zone_weight(x, a, b, c, d)
+    if x <= a or x >= d then
+        return 0.0
+    end
+    if x < b then
+        return smoothstep(a, b, x)
+    end
+    if x > c then
+        return 1.0 - smoothstep(c, d, x)
+    end
+    return 1.0
+end
+
+local function exp_k(rate, dt)
+    return 1.0 - math.exp(-rate * dt)
+end
+
+local CAM_RAMP = 160.0
+
 local function update_camera(dt)
     S.vw = viewport_logical_w()
     S.vh = viewport_logical_h()
@@ -1817,55 +1949,81 @@ local function update_camera(dt)
 
     local hx = S.hd_torso ~= 0 and phys_smooth_x(S.hd_torso) or SPAWN_X
     local hy = S.hd_torso ~= 0 and phys_smooth_y(S.hd_torso) or SPAWN_Y
-    local lookahead = S.face * (S.portrait == 1 and 34.0 or 72.0)
+    -- Lookahead follows the movement direction through its own slow smoothing,
+    -- so a turnaround (or crate push/pull facing flips) never snaps the target.
+    local look_max = S.portrait == 1 and 34.0 or 72.0
+    if S.cam_lookahead == nil then
+        S.cam_lookahead = S.face * look_max
+    end
+    local vx = S.hd_torso ~= 0 and phys_vx(S.hd_torso) or 0.0
+    local want_look = S.cam_lookahead
+    if vx > 24.0 then
+        want_look = look_max
+    elseif vx < -24.0 then
+        want_look = -look_max
+    end
+    if S.frame <= 2 then
+        S.cam_lookahead = S.face * look_max
+    else
+        S.cam_lookahead = S.cam_lookahead + (want_look - S.cam_lookahead) * exp_k(2.0, dt)
+    end
     local min_cx = S.vw * 0.5
     local max_cx = math.max(min_cx, WORLD_W - S.vw * 0.5)
-    local target_cx = clamp(hx + lookahead, min_cx, max_cx)
+    local target_cx = clamp(hx + S.cam_lookahead, min_cx, max_cx)
 
     -- Follow elevation softly across high step and sunken river basin.
     local ref_ground = GROUND_Y
-    if hx > STEP_X0 - 40.0 and hx < STEP_X1 + 60.0 and hy < 380.0 then
-        ref_ground = 430.0
-    elseif hx > WATER_X0 - 40.0 and hx < WATER_X1 + 80.0 then
-        ref_ground = 545.0
-    elseif hx >= FAR_SHORE_X0 - 40.0 then
-        ref_ground = FAR_SHORE_Y + 20.0
-    end
+    local step_w = zone_weight(hx, STEP_X0 - 40.0 - CAM_RAMP, STEP_X0 - 40.0,
+                               STEP_X1 + 60.0, STEP_X1 + 60.0 + CAM_RAMP)
+    step_w = step_w * (1.0 - smoothstep(370.0, 420.0, hy))
+    ref_ground = ref_ground + (430.0 - GROUND_Y) * step_w
+    local river_w = zone_weight(hx, WATER_X0 - 40.0 - CAM_RAMP, WATER_X0 - 40.0,
+                                WATER_X1 + 80.0, WATER_X1 + 80.0 + CAM_RAMP)
+    -- River framing only applies where the step framing does not.
+    river_w = river_w * (1.0 - step_w)
+    ref_ground = ref_ground + (545.0 - ref_ground) * river_w
+    -- (the river window reaches WATER_X1 + 80 = 4940, past FAR_SHORE_X0 - 40)
+    local shore_w = smoothstep(WATER_X1 + 80.0 - CAM_RAMP * 0.5, WATER_X1 + 80.0 + CAM_RAMP * 0.5, hx)
+    shore_w = shore_w * (1.0 - step_w)
+    ref_ground = ref_ground + (FAR_SHORE_Y + 20.0 - ref_ground) * shore_w
     local ground_frac = S.portrait == 1 and 0.78 or 0.86
     local target_cy = ref_ground - (ground_frac - 0.5) * S.vh
     -- Grand chamber: lift the framing so the high vault stays in view.
-    if hx >= 1280.0 and hx < 2140.0 and S.portrait == 0 then
-        target_cy = target_cy - 110.0
+    if S.portrait == 0 then
+        local chamber_w = zone_weight(hx, 1280.0 - CAM_RAMP * 0.5, 1280.0 + CAM_RAMP * 0.5,
+                                      2140.0 - CAM_RAMP * 0.5, 2140.0 + CAM_RAMP * 0.5)
+        target_cy = target_cy - 110.0 * chamber_w
     end
 
     if S.frame <= 2 then
         S.cam_x = target_cx
         S.cam_y = target_cy
     else
-        local k = clamp(dt * 6.5, 0.0, 1.0)
+        local k = exp_k(6.5, dt)
         S.cam_x = S.cam_x + (target_cx - S.cam_x) * k
         S.cam_y = S.cam_y + (target_cy - S.cam_y) * k
     end
     -- Zone zoom: 1.0 in the start glade (keeps smoke framing), closer in the
     -- cavern, slightly wider on the boulder slope and the open river valley.
+    -- Zone edges blend over CAM_RAMP so zoom never steps.
     local want_zoom = 1.0
-    if hx >= 1280.0 and hx < 2140.0 then
-        want_zoom = 0.68
-    elseif hx >= 760.0 and hx < 2720.0 then
-        want_zoom = 1.04
-    elseif hx >= 2720.0 and hx < 3180.0 then
-        want_zoom = 1.03
-    elseif hx >= 3180.0 and hx < WATER_X0 then
-        want_zoom = 0.90
-    elseif hx >= WATER_X0 and hx < FAR_SHORE_X0 then
-        want_zoom = 0.88
-    elseif hx >= FAR_SHORE_X0 then
-        want_zoom = 0.96
+    local function blend_zone(zoom, a, b, c, d)
+        want_zoom = want_zoom + (zoom - want_zoom) * zone_weight(hx, a, b, c, d)
     end
+    local h = CAM_RAMP * 0.5
+    blend_zone(1.04, 760.0 - h, 760.0 + h, 2720.0 - h, 2720.0 + h)
+    blend_zone(1.03, 2720.0 - h, 2720.0 + h, 3180.0 - h, 3180.0 + h)
+    blend_zone(0.90, 3180.0 - h, 3180.0 + h, WATER_X0 - h, WATER_X0 + h)
+    blend_zone(0.88, WATER_X0 - h, WATER_X0 + h, FAR_SHORE_X0 - h, FAR_SHORE_X0 + h)
+    if hx > FAR_SHORE_X0 - h then
+        want_zoom = want_zoom + (0.96 - want_zoom) * smoothstep(FAR_SHORE_X0 - h, FAR_SHORE_X0 + h, hx)
+    end
+    -- Grand chamber zoom overrides the cavern zoom, blended at its edges.
+    blend_zone(0.68, 1280.0 - h, 1280.0 + h, 2140.0 - h, 2140.0 + h)
     if S.frame <= 2 then
         S.zoom = want_zoom
     else
-        S.zoom = S.zoom + (want_zoom - S.zoom) * clamp(dt * 2.4, 0.0, 1.0)
+        S.zoom = S.zoom + (want_zoom - S.zoom) * exp_k(2.4, dt)
     end
     camera_set_zoom(S.zoom)
     camera_set_bounds(-80.0, -900.0, WORLD_W + 160.0, 2100.0)
@@ -1928,6 +2086,41 @@ local function draw_parallax_strip_clipped(tex, factor, y, tile_w, tile_h, r, g,
                                     cx0, y, cx1 - cx0, tile_h, 0.0, 0.0, r, g, b, a)
         end
         x = x + tile_w
+    end
+end
+
+-- Continues a cavern parallax strip below y = 520 (where the art ends): the
+-- bottom rows of the texture are repeated downward in short bands, each tinted
+-- darker than the last, so the stone pillars descend into the chasm gloom.
+local function draw_cave_depth_pillars(tex, factor, r, g, b, a, left, vw, deep_bot)
+    if tex == 0 then
+        return
+    end
+    local tw, th = sprite_width(tex), sprite_height(tex)
+    local src_h = th * 0.10
+    local scroll = left * factor
+    local x0 = left - ((left - scroll) % 1024.0) - 1024.0
+    local v0 = math.max(S.cave_clip0, left - 20.0)
+    local v1 = math.min(S.cave_clip1, left + vw + 20.0)
+    local band = 36.0
+    local y = 518.0
+    local i = 0
+    while y < deep_bot do
+        local fade = math.max(0.18, 1.0 - i * 0.075)
+        local x = x0
+        while x < v1 do
+            local cx0 = math.max(x, v0)
+            local cx1 = math.min(x + 1024.0, v1)
+            if cx1 > cx0 then
+                sprite_draw_flip_tinted(tex, ((cx0 - x) / 1024.0) * tw, th - src_h,
+                                        ((cx1 - cx0) / 1024.0) * tw, src_h,
+                                        cx0, y, cx1 - cx0, band + 1.0, 0.0, 0.0,
+                                        r * fade, g * fade, b * fade, a)
+            end
+            x = x + 1024.0
+        end
+        y = y + band
+        i = i + 1
     end
 end
 
@@ -2028,6 +2221,14 @@ local function draw_background()
                 sprite_draw_tinted(S.glow_tex, 1080.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
             end
             draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
+            -- The cavern backdrop art ends at y = 520. Continue the misty
+            -- interior and its parallax pillars down into the cliff chasm so
+            -- the abyss shows depth instead of a seam or outdoor sky.
+            local _, deep_top, _, deep_vh = view_rect()
+            local deep_bot = math.max(GROUND_Y + 900.0, deep_top + deep_vh + 200.0)
+            draw_quad(738.0, 516.0, 1680.0, deep_bot - 516.0, 0.115, 0.162, 0.238, 1.0)
+            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, deep_bot)
+            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, deep_bot)
         end
 
         -- Tall (portrait) viewports can look above the cave texture's top edge
@@ -2054,19 +2255,66 @@ local function draw_background()
     end
 end
 
+local function draw_chasm_lip(edge_x, side, bot_edge)
+    local top = ground_profile(edge_x - side * 2.0)
+    local step = 6.0
+    local y = top - 2.0
+    local depth = 0.0
+    while y < bot_edge + 20.0 do
+        -- Jagged inner edge: rock juts into the chasm, narrowing with depth
+        -- and breaking into irregular teeth.
+        local jag = 9.0 * math.sin(depth * 0.071 + side * 1.3) + 5.0 * math.sin(depth * 0.173 + side * 0.4)
+            + 3.0 * math.sin(depth * 0.41 + side)
+        local inset = 6.0 + jag - depth * 0.035
+        if depth < 14.0 then
+            inset = inset + (14.0 - depth) * 0.9  -- rounded, overhanging lip
+        end
+        inset = math.max(-4.0, inset)
+        local outer = edge_x + side * 70.0
+        local inner = edge_x - side * inset
+        local x = math.min(outer, inner)
+        local w = math.abs(inner - outer)
+        local shade = math.max(0.45, 1.0 - depth / 520.0)
+        draw_quad(x, y, w, step + 1.0, 0.030 * shade + 0.006, 0.040 * shade + 0.008, 0.066 * shade + 0.012, 1.0)
+        -- Faint moonlit rim on the broken edge facing the abyss.
+        local rim = side < 0.0 and inner - 2.5 or inner
+        draw_quad(rim, y, 2.5, step + 1.0, 0.20, 0.29, 0.42, 0.30 * shade)
+        y = y + step
+        depth = depth + step
+    end
+    -- Broken rocks on the lip top.
+    if side < 0.0 then
+        draw_quad(edge_x - 26.0, top - 6.0, 14.0, 7.0, 0.07, 0.09, 0.14, 1.0)
+        draw_quad(edge_x - 9.0, top - 3.0, 11.0, 4.0, 0.10, 0.13, 0.19, 1.0)
+    else
+        draw_quad(edge_x + 12.0, top - 6.0, 15.0, 7.0, 0.07, 0.09, 0.14, 1.0)
+        draw_quad(edge_x - 2.0, top - 3.0, 10.0, 4.0, 0.10, 0.13, 0.19, 1.0)
+    end
+end
+
 local function draw_ground_and_shrines()
     local cy = camera_y()
     draw_set_layer(2)
 
     local bot_edge = math.max(GROUND_Y + 260.0, cy + S.vh + 80.0)
 
-    -- Deep dark cliff abyss gradient between CHASM_X0 and CHASM_X1.
-    draw_quad(CHASM_X0, GROUND_Y - 4.0, CHASM_X1 - CHASM_X0, bot_edge - GROUND_Y + 40.0,
-              0.015, 0.022, 0.042, 0.96)
-    if S.glow_tex ~= 0 then
-        sprite_draw_tinted(S.glow_tex, CHASM_X0 - 30.0, GROUND_Y + 45.0,
-                           (CHASM_X1 - CHASM_X0) + 60.0, 160.0,
-                           0.28, 0.42, 0.62, 0.20)
+    -- Cliff chasm: open to the misty cavern parallax behind; only a soft
+    -- deepening gloom toward the bottom of the abyss.
+    do
+        local mist_top = GROUND_Y + 120.0
+        local mist_bot = bot_edge + 40.0
+        local bands = 14
+        local bh = (mist_bot - mist_top) / bands
+        for i = 0, bands - 1 do
+            local t = i / (bands - 1)
+            draw_quad(CHASM_X0 - 40.0, mist_top + i * bh, (CHASM_X1 - CHASM_X0) + 80.0, bh + 1.0,
+                      0.020, 0.030, 0.055, 0.62 * t * t)
+        end
+        if S.glow_tex ~= 0 then
+            sprite_draw_tinted(S.glow_tex, CHASM_X0 - 30.0, GROUND_Y + 60.0,
+                               (CHASM_X1 - CHASM_X0) + 60.0, 200.0,
+                               0.30, 0.44, 0.64, 0.16)
+        end
     end
 
     -- Draw every solid terrain block (start ground, terrace, high step, far shore).
@@ -2145,9 +2393,10 @@ local function draw_ground_and_shrines()
         draw_quad(4320.0, 585.0, 540.0, bot_edge - 585.0, 0.070, 0.092, 0.128, 1.0)
     end
 
-    -- Rugged cliff wall edges framing the chasm.
-    draw_quad(CHASM_X0 - 10.0, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
-    draw_quad(CHASM_X1, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
+    -- Organic jagged charcoal cliff lips framing the chasm. side = -1: left
+    -- lip (rock to the left of CHASM_X0), side = 1: right lip.
+    draw_chasm_lip(CHASM_X0, -1.0, bot_edge)
+    draw_chasm_lip(CHASM_X1, 1.0, bot_edge)
 
 
     -- Roadside shrine lanterns along the path
@@ -2279,7 +2528,9 @@ local function draw_props()
         if b ~= 0 then
             local kind = ent_num(e, 2)
             local shade = ent_num(e, 6)
-            if kind == 0.0 or kind == 2.0 then
+            if kind == 2.0 or b == S.platform then
+                -- Drawn with full detail by the mechanism renderer.
+            elseif kind == 0.0 then
                 local x = phys_smooth_x(b)
                 local y = phys_smooth_y(b)
                 if S.glow_tex ~= 0 then
@@ -2288,11 +2539,7 @@ local function draw_props()
                                        0.72, 0.88, 1.0, 0.24)
                     draw_set_blend(0)
                 end
-                if kind == 2.0 then
-                    draw_circle_body(b, ent_num(e, 3), 0.16, 0.19, 0.25)
-                else
-                    draw_circle_body(b, ent_num(e, 3), 0.78, 0.88, 0.98)
-                end
+                draw_circle_body(b, ent_num(e, 3), 0.78, 0.88, 0.98)
             else
                 local hx = ent_num(e, 3)
                 local hy = ent_num(e, 4)
@@ -2838,6 +3085,658 @@ local function draw_atmosphere_overlay()
     end
 end
 
+-- Drawing helpers for readable mechanisms. Shape data and transform live in
+-- tables so JIT_WASM does not specialize on many numeric arguments.
+local MD = {
+    pal = {
+        {0.025, 0.035, 0.060, 1.0},   -- 1 near-black outline
+        {0.105, 0.140, 0.205, 1.0},   -- 2 dark charcoal
+        {0.260, 0.340, 0.450, 1.0},   -- 3 steel
+        {0.760, 0.870, 0.980, 1.0},   -- 4 moonlit silver
+        {0.440, 0.550, 0.680, 1.0},   -- 5 pale steel
+        {0.180, 0.235, 0.325, 1.0},   -- 6 mid charcoal
+        {0.320, 0.410, 0.530, 1.0},   -- 7 facet
+        {0.880, 0.950, 1.000, 1.0},   -- 8 bright glint
+        {0.300, 0.400, 0.540, 0.35},  -- 9 translucent
+    },
+    open_jaw = {
+        {1, 0.0, -4.0, 12.0, -9.0, 12.0, 1},
+        {1, 12.0, -9.0, 24.0, -22.0, 11.0, 1},
+        {1, 24.0, -22.0, 31.0, -37.0, 9.0, 1},
+        {1, 0.0, -4.0, 12.0, -9.0, 7.0, 3},
+        {1, 12.0, -9.0, 24.0, -22.0, 6.5, 3},
+        {1, 24.0, -22.0, 31.0, -37.0, 5.0, 5},
+        {4, 5.0, -7.0, 14.0, -11.0, 7.0, -23.0, 7.0, -23.0, 4},
+        {4, 13.0, -12.0, 21.0, -19.0, 11.0, -30.0, 11.0, -30.0, 4},
+        {4, 20.0, -19.0, 27.0, -28.0, 16.0, -38.0, 16.0, -38.0, 8},
+        {4, 26.0, -28.0, 32.0, -37.0, 24.0, -45.0, 24.0, -45.0, 8},
+        {1, 2.0, -1.0, 13.0, -5.5, 1.4, 5},
+        {1, 13.0, -5.5, 26.0, -19.0, 1.5, 4},
+        {1, 26.0, -19.0, 34.0, -37.0, 1.5, 4},
+    },
+    shut_jaw = {
+        {1, 27.0, -4.0, 22.0, -18.0, 11.0, 1},
+        {1, 22.0, -18.0, 3.0, -35.0, 10.0, 1},
+        {1, 27.0, -4.0, 22.0, -18.0, 6.0, 3},
+        {1, 22.0, -18.0, 3.0, -35.0, 5.5, 5},
+        {4, 23.0, -10.0, 20.0, -20.0, 7.0, -16.0, 7.0, -16.0, 4},
+        {4, 19.0, -21.0, 12.0, -28.0, 1.0, -25.0, 1.0, -25.0, 8},
+        {1, 30.0, -5.0, 25.0, -20.0, 1.5, 4},
+        {1, 25.0, -20.0, 4.0, -38.0, 1.5, 4},
+    },
+    flat_jaw = {
+        {1, 0.0, -3.0, 16.0, -10.0, 8.0, 1},
+        {1, 16.0, -10.0, 25.0, -3.0, 7.0, 1},
+        {1, 25.0, -3.0, 36.0, -7.0, 6.0, 1},
+        {1, 0.0, -3.0, 16.0, -10.0, 4.0, 5},
+        {1, 16.0, -10.0, 25.0, -3.0, 3.5, 3},
+        {1, 25.0, -3.0, 36.0, -7.0, 3.0, 5},
+        {4, 8.0, -6.0, 14.0, -9.0, 12.0, -15.0, 12.0, -15.0, 5},
+        {4, 27.0, -4.0, 33.0, -6.0, 32.0, -13.0, 32.0, -13.0, 5},
+    },
+    trap_base = {
+        {1, -33.0, -2.0, 33.0, -2.0, 9.0, 1},
+        {1, -31.0, -3.0, 31.0, -3.0, 5.0, 3},
+        {1, -31.0, -5.0, 31.0, -5.0, 1.5, 5},
+        {2, -25.0, -3.0, 2.0, 0.0, 0.0, 4},
+        {2, 25.0, -3.0, 2.0, 0.0, 0.0, 4},
+        {1, -8.0, -6.0, 8.0, -6.0, 7.0, 1},
+        {1, -7.0, -7.0, 7.0, -7.0, 3.0, 4},
+    },
+    pulley = {
+        {2, 0.0, 0.0, 17.0, 0.0, 0.0, 1},
+        {2, 0.0, 0.0, 15.0, 0.0, 0.0, 4},
+        {2, 0.0, 0.0, 12.0, 0.0, 0.0, 2},
+        {1, -11.0, 0.0, 11.0, 0.0, 3.0, 5},
+        {1, 0.0, -11.0, 0.0, 11.0, 3.0, 5},
+        {3, 0.0, 0.0, 9.0, 0.0, 0.0, 3},
+        {2, 0.0, 0.0, 4.5, 0.0, 0.0, 1},
+        {2, 0.0, 0.0, 2.8, 0.0, 0.0, 8},
+    },
+    perch = {
+        {4, -128.0, -82.0, -100.0, -400.0, 70.0, -400.0, 100.0, -88.0, 2},
+        {4, -128.0, -82.0, 100.0, -88.0, 78.0, -66.0, -90.0, -48.0, 2},
+        {4, -90.0, -48.0, -40.0, -52.0, -55.0, -30.0, -78.0, -34.0, 2},
+        {4, -78.0, -34.0, -55.0, -30.0, -70.0, -8.0, -72.0, -9.0, 2},
+        {4, 55.0, -62.0, 78.0, -66.0, 64.0, -40.0, 62.0, -41.0, 2},
+        {4, -20.0, -54.0, -2.0, -55.0, -12.0, -39.0, -13.0, -39.0, 2},
+        {1, -128.0, -82.0, -100.0, -400.0, 2.2, 3},
+        {1, 70.0, -400.0, 100.0, -88.0, 2.0, 3},
+        {1, -128.0, -82.0, -90.0, -48.0, 1.8, 3},
+        {1, -90.0, -48.0, -78.0, -34.0, 1.8, 3},
+        {1, -78.0, -34.0, -70.0, -8.0, 1.5, 3},
+        {1, 100.0, -88.0, 78.0, -66.0, 1.8, 3},
+        {1, -95.0, -80.0, -65.0, -72.0, 2.0, 3},
+        {1, -65.0, -72.0, -48.0, -91.0, 2.0, 3},
+        {1, 38.0, -101.0, 58.0, -87.0, 2.0, 3},
+        {1, 58.0, -87.0, 55.0, -75.0, 2.0, 3},
+    },
+    rock = {
+        {4, -27.0, -16.0, -7.0, -30.0, 5.0, -10.0, -16.0, 3.0, 6},
+        {4, 5.0, -10.0, -7.0, -30.0, 25.0, -24.0, 32.0, 0.0, 3},
+        {4, -16.0, 3.0, 5.0, -10.0, 17.0, 13.0, -4.0, 27.0, 2},
+        {4, 17.0, 13.0, 32.0, 0.0, 25.0, 24.0, 8.0, 31.0, 6},
+        {1, -33.0, -18.0, -20.0, -8.0, 3.0, 1},
+        {1, -20.0, -8.0, -24.0, 5.0, 3.0, 1},
+        {1, -24.0, 5.0, -9.0, 14.0, 2.6, 1},
+        {1, -9.0, 14.0, -5.0, 32.0, 2.6, 1},
+        {1, 10.0, -36.0, 5.0, -20.0, 3.0, 1},
+        {1, 5.0, -20.0, 17.0, -10.0, 3.0, 1},
+        {1, 17.0, -10.0, 13.0, 3.0, 2.6, 1},
+        {1, 13.0, 3.0, 28.0, 12.0, 2.6, 1},
+        {1, 28.0, 12.0, 35.0, 8.0, 2.0, 1},
+        {1, 5.0, -18.0, -7.0, -12.0, 1.8, 1},
+        {1, -19.0, -10.0, -32.0, -21.0, 1.3, 5},
+        {1, 8.0, -21.0, 12.0, -35.0, 1.3, 5},
+        {1, 18.0, -8.0, 16.0, 1.0, 1.2, 4},
+        {1, -7.0, 13.0, -3.0, 29.0, 1.2, 5},
+        {4, -12.0, -23.0, -3.0, -27.0, 0.0, -21.0, -9.0, -18.0, 5},
+        {4, 22.0, 23.0, 29.0, 17.0, 28.0, 25.0, 21.0, 28.0, 5},
+        {4, -32.0, 13.0, -25.0, 15.0, -22.0, 22.0, -29.0, 21.0, 3},
+    },
+    deck = {
+        {1, -62.0, -6.0, 62.0, -6.0, 12.0, 1},
+        {4, -62.0, -11.0, 62.0, -11.0, 58.0, 8.0, -58.0, 8.0, 1},
+        {4, -59.0, -9.0, 59.0, -9.0, 55.0, 5.0, -55.0, 5.0, 3},
+        {1, -62.0, -10.0, 62.0, -10.0, 3.0, 8},
+        {1, -56.0, 6.0, 56.0, 6.0, 2.0, 4},
+        {1, -31.0, -7.0, -31.0, 4.0, 2.0, 1},
+        {1, 0.0, -7.0, 0.0, 4.0, 2.0, 1},
+        {1, 31.0, -7.0, 31.0, 4.0, 2.0, 1},
+        {2, -50.0, -2.0, 2.2, 0.0, 0.0, 8},
+        {2, -39.0, -2.0, 2.2, 0.0, 0.0, 4},
+        {2, -16.0, -2.0, 2.2, 0.0, 0.0, 4},
+        {2, 16.0, -2.0, 2.2, 0.0, 0.0, 4},
+        {2, 39.0, -2.0, 2.2, 0.0, 0.0, 4},
+        {2, 50.0, -2.0, 2.2, 0.0, 0.0, 8},
+        {4, -44.0, 7.0, 44.0, 7.0, 34.0, 17.0, -34.0, 17.0, 2},
+    },
+    wheel = {
+        {2, 0.0, 0.0, 9.0, 0.0, 0.0, 1},
+        {2, 0.0, 0.0, 7.5, 0.0, 0.0, 4},
+        {2, 0.0, 0.0, 5.0, 0.0, 0.0, 2},
+        {1, -5.0, 0.0, 5.0, 0.0, 1.8, 5},
+        {1, 0.0, -5.0, 0.0, 5.0, 1.8, 5},
+        {2, 0.0, 0.0, 2.0, 0.0, 0.0, 8},
+    },
+    anchor = {
+        {1, 0.0, -78.0, 0.0, 48.0, 13.0, 1},
+        {1, 0.0, -76.0, 0.0, 46.0, 7.0, 3},
+        {1, -3.0, -76.0, -3.0, 46.0, 1.5, 4},
+        {1, -12.0, -76.0, 12.0, -76.0, 8.0, 1},
+        {1, -11.0, -77.0, 11.0, -77.0, 3.0, 4},
+        {1, 0.0, 15.0, 26.0, 15.0, 13.0, 1},
+        {1, 0.0, -70.0, 24.0, -54.0, 4.0, 5},
+        {2, 0.0, 15.0, 4.0, 0.0, 0.0, 4},
+        {2, 0.0, 38.0, 2.5, 0.0, 0.0, 4},
+    },
+}
+
+
+-- Thick beam using the absolute coordinates stored in S.
+local function md_beam()
+    local dx = S.md_x1 - S.md_x0
+    local dy = S.md_y1 - S.md_y0
+    local len = math.sqrt(dx * dx + dy * dy)
+    local col = MD.pal[S.md_k]
+    if len > 0.01 then
+        local nx = -dy / len * S.md_w * 0.5
+        local ny = dx / len * S.md_w * 0.5
+        if S.white_tex ~= 0 then
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                S.md_x0 + nx, S.md_y0 + ny, S.md_x1 + nx, S.md_y1 + ny,
+                S.md_x1 - nx, S.md_y1 - ny, S.md_x0 - nx, S.md_y0 - ny,
+                col[1], col[2], col[3], col[4])
+        else
+            draw_line(S.md_x0, S.md_y0, S.md_x1, S.md_y1, col[1], col[2], col[3], col[4])
+        end
+    end
+end
+
+-- Shapes: {1, x0, y0, x1, y1, width, colour} beam
+--         {2, x, y, radius, 0, 0, colour} filled disc
+--         {3, x, y, radius, 0, 0, colour} ring
+--         {4, ...} quad: {4, x0,y0, x1,y1, x2,y2, x3,y3, colour}
+local function md_draw()
+    local shapes = S.md_shapes
+    local c = S.md_c
+    local s = S.md_s
+    local f = S.md_flip
+    local ox = S.md_ox
+    local oy = S.md_oy
+    for i = 1, #shapes do
+        local q = shapes[i]
+        local t = q[1]
+        if t == 1 then
+            local ax = q[2] * f
+            local bx = q[4] * f
+            S.md_x0 = ox + ax * c - q[3] * s
+            S.md_y0 = oy + ax * s + q[3] * c
+            S.md_x1 = ox + bx * c - q[5] * s
+            S.md_y1 = oy + bx * s + q[5] * c
+            S.md_w = q[6]
+            S.md_k = q[7]
+            md_beam()
+        elseif t == 4 then
+            local col = MD.pal[q[10]]
+            if S.white_tex ~= 0 then
+                local a0 = q[2] * f
+                local a1 = q[4] * f
+                local a2 = q[6] * f
+                local a3 = q[8] * f
+                sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                    ox + a0 * c - q[3] * s, oy + a0 * s + q[3] * c,
+                    ox + a1 * c - q[5] * s, oy + a1 * s + q[5] * c,
+                    ox + a2 * c - q[7] * s, oy + a2 * s + q[7] * c,
+                    ox + a3 * c - q[9] * s, oy + a3 * s + q[9] * c,
+                    col[1], col[2], col[3], col[4])
+            end
+        else
+            local ax = q[2] * f
+            local x = ox + ax * c - q[3] * s
+            local y = oy + ax * s + q[3] * c
+            local col = MD.pal[q[7]]
+            local r = q[4]
+            if t == 2 then
+                draw_disc(x, y, r, col[1], col[2], col[3], col[4])
+            else
+                draw_circle_outline(x, y, r, 24, col[1], col[2], col[3], col[4])
+            end
+        end
+    end
+end
+
+-- Chain between the absolute points stored in S; links alternate
+-- between wide and thin to read as iron chain.
+local function md_chain()
+    local x0 = S.md_cx0
+    local y0 = S.md_cy0
+    local dx = S.md_cx1 - x0
+    local dy = S.md_cy1 - y0
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len > 0.5 then
+        S.md_x0 = x0; S.md_y0 = y0; S.md_x1 = S.md_cx1; S.md_y1 = S.md_cy1
+        S.md_w = 6.0; S.md_k = 1
+        md_beam()
+        S.md_w = 1.6; S.md_k = 5
+        md_beam()
+        local ux = dx / len
+        local uy = dy / len
+        local pos = (S.md_phase or 0.0) % 9.0
+        if pos < 0.0 then pos = pos + 9.0 end
+        local idx = 0
+        while pos < len - 1.0 do
+            local e = math.min(len, pos + 6.0)
+            S.md_x0 = x0 + ux * pos
+            S.md_y0 = y0 + uy * pos
+            S.md_x1 = x0 + ux * e
+            S.md_y1 = y0 + uy * e
+            S.md_w = (idx % 2 == 0) and 4.2 or 2.4
+            S.md_k = (idx % 2 == 0) and 4 or 5
+            md_beam()
+            pos = pos + 9.0
+            idx = idx + 1
+        end
+    end
+end
+
+local function md_lamp()
+    local x = S.md_ox
+    local y = S.md_oy
+    local on = S.md_on
+    local col = MD.pal[4]
+    draw_glow(x, y, on and 30.0 or 15.0, 0.55, 0.80, 1.0, on and 0.80 or 0.20)
+    draw_disc(x, y, 9.0, 0.025, 0.035, 0.060, 1.0)
+    draw_disc(x, y, 7.5, col[1], col[2], col[3], on and 1.0 or 0.70)
+    if on then
+        draw_disc(x, y, 5.5, 0.86, 0.96, 1.0, 1.0)
+    else
+        draw_disc(x, y, 5.5, 0.25, 0.36, 0.50, 1.0)
+    end
+end
+
+local function origin_reset()
+    S.md_c = 1.0
+    S.md_s = 0.0
+    S.md_flip = 1.0
+end
+
+local function draw_clear_mechanisms()
+    origin_reset()
+    S.md_phase = 0.0
+    local on = S.plate_down == 1
+    local gl = GATE_X
+    local open = S.gate_open
+
+    -- Subtle backlight separates the mechanisms from the dark scenery.
+    draw_glow(PLATE_X, GROUND_Y - 30.0, 115.0, 0.40, 0.55, 0.78, 0.26)
+    draw_glow(TRAP_X, GROUND_Y - 18.0, 62.0, 0.45, 0.60, 0.82, 0.30)
+
+    -- Bear trap.
+    for side = -1, 1, 2 do
+        S.md_ox = TRAP_X
+        S.md_oy = GROUND_Y
+        S.md_flip = side * 1.0
+        if S.trap_state == 0 then
+            S.md_shapes = MD.open_jaw
+        elseif S.trap_state == 1 then
+            S.md_shapes = MD.shut_jaw
+        else
+            S.md_shapes = MD.flat_jaw
+        end
+        md_draw()
+    end
+    S.md_flip = 1.0
+    S.md_ox = TRAP_X
+    S.md_oy = GROUND_Y
+    S.md_shapes = MD.trap_base
+    md_draw()
+    if S.trap_state == 0 then
+        local pulse = 0.5 + 0.5 * math.sin(S.time * 3.4)
+        draw_glow(TRAP_X - 25.0, GROUND_Y - 43.0, 6.0 + 5.0 * pulse,
+                  0.70, 0.86, 1.0, 0.15 + 0.30 * pulse)
+        draw_glow(TRAP_X + 25.0, GROUND_Y - 43.0, 6.0 + 5.0 * pulse,
+                  0.70, 0.86, 1.0, 0.15 + 0.30 * pulse)
+    end
+
+    -- Pressure plate: recessed steel housing, springs and a raised deck.
+    local pl = PLATE_X - PLATE_HALF
+    local pr = PLATE_X + PLATE_HALF
+    local plate_y = GROUND_Y - (on and 5.0 or 14.0)
+    draw_quad(pl - 4.0, GROUND_Y - 4.0, PLATE_HALF * 2.0 + 8.0, 10.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(pl - 2.0, GROUND_Y - 2.0, PLATE_HALF * 2.0 + 4.0, 5.0, 0.26, 0.34, 0.45, 1.0)
+    for k = -1, 1 do
+        local sx = PLATE_X + k * 19.0
+        if on then
+            draw_line(sx - 5.0, GROUND_Y - 1.0, sx + 5.0, plate_y + 3.0, 0.76, 0.87, 0.98, 1.0)
+        else
+            local mid = (plate_y + 4.0 + GROUND_Y) * 0.5
+            draw_line(sx - 4.0, plate_y + 4.0, sx + 4.0, plate_y + 6.5, 0.76, 0.87, 0.98, 1.0)
+            draw_line(sx + 4.0, plate_y + 6.5, sx - 4.0, mid + 1.0, 0.76, 0.87, 0.98, 1.0)
+            draw_line(sx - 4.0, mid + 1.0, sx + 4.0, GROUND_Y - 1.0, 0.76, 0.87, 0.98, 1.0)
+        end
+    end
+    draw_quad(pl - 2.0, plate_y - 1.0, PLATE_HALF * 2.0 + 4.0, 8.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(pl, plate_y, PLATE_HALF * 2.0, 5.0, 0.38, 0.49, 0.63, 1.0)
+    draw_quad(pl, plate_y, PLATE_HALF * 2.0, 2.0, 0.86, 0.94, 1.0, 1.0)
+    draw_quad(pl, plate_y + 5.0, PLATE_HALF * 2.0, 1.5, 0.55, 0.68, 0.82, 1.0)
+    for k = -2, 2 do
+        draw_quad(PLATE_X + k * 11.0 - 1.0, plate_y + 3.0, 3.0, 1.5, 0.08, 0.11, 0.17, 1.0)
+    end
+
+    -- Linkage: plate -> indicator post -> riser beside the gate -> overhead
+    -- pulley. The counterweight moves as the gate opens.
+    local riser = gl - GATE_HALF - 13.0
+    local top = GATE_TOP
+    local wy = top - 31.0
+    local cw = gl + GATE_HALF + 20.0
+    -- Counterweight hangs beside the gate, above the ladder.
+    S.md_phase = open * 60.0
+
+    -- Continuous above-ground chain: indicator post -> overhead cable ->
+    -- gate riser -> overhead pulley.
+    local lx0 = pl - 9.0
+    S.md_cx0 = lx0; S.md_cy0 = GROUND_Y - 58.0
+    S.md_cx1 = lx0; S.md_cy1 = GROUND_Y - 132.0
+    md_chain()
+    S.md_cx0 = lx0; S.md_cy0 = GROUND_Y - 132.0
+    S.md_cx1 = riser; S.md_cy1 = GROUND_Y - 190.0
+    md_chain()
+    S.md_cx0 = riser; S.md_cy0 = GROUND_Y - 190.0
+    S.md_cx1 = riser; S.md_cy1 = wy
+    md_chain()
+    draw_disc(lx0, GROUND_Y - 132.0, 6.5, 0.025, 0.035, 0.060, 1.0)
+    draw_circle_outline(lx0, GROUND_Y - 132.0, 6.0, 16, 0.76, 0.87, 0.98, 1.0)
+    draw_disc(riser, GROUND_Y - 190.0, 6.5, 0.025, 0.035, 0.060, 1.0)
+    draw_circle_outline(riser, GROUND_Y - 190.0, 6.0, 16, 0.76, 0.87, 0.98, 1.0)
+
+    -- Plate indicator post on the left edge of the plate.
+    local lx = pl - 9.0
+    draw_quad(lx - 3.0, GROUND_Y - 43.0, 6.0, 44.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(lx - 1.0, GROUND_Y - 43.0, 2.0, 44.0, 0.44, 0.55, 0.68, 1.0)
+    draw_line(lx, GROUND_Y - 2.0, pl, GROUND_Y - 2.0, 0.76, 0.87, 0.98, 1.0)
+    S.md_ox = lx
+    S.md_oy = GROUND_Y - 49.0
+    S.md_on = on
+    md_lamp()
+
+    -- Gate frame, with a dark recess behind the portcullis.
+    draw_quad(gl - GATE_HALF - 9.0, top - 12.0, GATE_HALF * 2.0 + 18.0,
+              GROUND_Y - top + 12.0, 0.025, 0.035, 0.060, 0.96)
+    draw_quad(gl - GATE_HALF, top, GATE_HALF * 2.0, GROUND_Y - top,
+              0.10, 0.14, 0.21, 0.55 + 0.30 * (1.0 - open))
+
+    -- Stone gate, lowered into the floor when open.
+    local gate_h = (GROUND_Y - top) * (1.0 - open)
+    local gtop = GROUND_Y - gate_h
+    if gate_h > 2.0 then
+        -- Three vertical iron bars.
+        for k = -1, 1 do
+            local bx = gl + k * 8.0
+            draw_quad(bx - 2.5, gtop, 5.0, gate_h, 0.20, 0.27, 0.37, 1.0)
+            draw_quad(bx - 2.5, gtop, 1.7, gate_h, 0.67, 0.79, 0.92, 1.0)
+        end
+        for gy = gtop + 20.0, GROUND_Y - 6.0, 38.0 do
+            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 7.0, 0.30, 0.39, 0.51, 1.0)
+            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 1.5, 0.76, 0.87, 0.98, 1.0)
+            draw_quad(gl - 1.2, gy + 2.5, 2.4, 2.4, 0.04, 0.05, 0.08, 1.0)
+        end
+        draw_quad(gl - GATE_HALF - 2.0, gtop, GATE_HALF * 2.0 + 4.0, math.min(8.0, gate_h),
+                  0.44, 0.55, 0.68, 1.0)
+        draw_quad(gl - GATE_HALF - 2.0, gtop, GATE_HALF * 2.0 + 4.0, 2.0, 0.86, 0.94, 1.0, 1.0)
+        for k = 0, 2 do
+            local sx = gl - GATE_HALF + k * 8.0
+            if gate_h > 16.0 and S.white_tex ~= 0 then
+                sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                    sx, GROUND_Y - 12.0, sx + 7.0, GROUND_Y - 12.0,
+                    sx + 3.5, GROUND_Y, sx + 3.5, GROUND_Y,
+                    0.76, 0.87, 0.98, 1.0)
+            end
+        end
+    end
+
+    -- Sturdy side posts and lintel.
+    for side = -1, 1, 2 do
+        local fx = side < 0 and gl - GATE_HALF - 8.0 or gl + GATE_HALF + 2.0
+        draw_quad(fx, top - 9.0, 6.0, GROUND_Y - top + 9.0, 0.30, 0.39, 0.51, 1.0)
+        draw_quad(side < 0 and fx or fx + 4.5, top - 9.0, 1.5, GROUND_Y - top + 9.0,
+                  0.76, 0.87, 0.98, 1.0)
+        for fy = top + 18.0, GROUND_Y - 12.0, 46.0 do
+            draw_quad(fx + 1.5, fy, 3.0, 3.0, 0.04, 0.06, 0.10, 1.0)
+        end
+    end
+    draw_quad(riser - 8.0, top - 15.0, cw - riser + 18.0, 17.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 13.0, 0.26, 0.34, 0.45, 1.0)
+    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 2.0, 0.80, 0.90, 1.0, 1.0)
+
+    -- Overhead gantry and pulley.
+    S.md_x0 = gl; S.md_y0 = top - 14.0; S.md_x1 = gl; S.md_y1 = wy
+    S.md_w = 8.0; S.md_k = 3
+    md_beam()
+    S.md_cx0 = riser; S.md_cy0 = wy
+    S.md_cx1 = gl; S.md_cy1 = wy - 14.0
+    md_chain()
+    S.md_cx0 = gl; S.md_cy0 = wy - 14.0
+    S.md_cx1 = cw; S.md_cy1 = wy
+    md_chain()
+
+    local weight_y = top + 25.0 + open * 85.0
+    S.md_cx0 = cw; S.md_cy0 = wy
+    S.md_cx1 = cw; S.md_cy1 = weight_y
+    md_chain()
+    draw_quad(cw - 9.0, weight_y - 2.0, 18.0, 34.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(cw - 7.0, weight_y, 14.0, 30.0, 0.30, 0.39, 0.51, 1.0)
+    draw_quad(cw - 7.0, weight_y, 14.0, 2.0, 0.80, 0.90, 1.0, 1.0)
+    draw_quad(cw - 7.0, weight_y, 1.5, 30.0, 0.76, 0.87, 0.98, 1.0)
+    draw_quad(cw - 7.0, weight_y + 14.0, 14.0, 2.0, 0.08, 0.11, 0.17, 1.0)
+
+    local ang = open * 4.7124
+    S.md_ox = gl; S.md_oy = wy
+    S.md_c = math.cos(ang); S.md_s = math.sin(ang)
+    S.md_shapes = MD.pulley
+    md_draw()
+    origin_reset()
+
+    S.md_ox = gl
+    S.md_oy = top - 6.5
+    S.md_on = on
+    md_lamp()
+end
+
+local function draw_clear_platform()
+    if S.platform == 0 then return end
+    origin_reset()
+    local left = PLAT_X0 - PLAT_HX
+    local right = PLAT_X1 + PLAT_HX
+    local px = phys_smooth_x(S.platform)
+    local py = phys_smooth_y(S.platform)
+
+    -- Horizontal guide rail across the whole travel range.
+    local rail_y = PLAT_TOP + 34.0
+    draw_glow((left + right) * 0.5, PLAT_TOP, 125.0, 0.35, 0.50, 0.72, 0.22)
+    draw_quad(left, rail_y - 4.0, right - left, 14.0, 0.025, 0.035, 0.060, 1.0)
+    draw_quad(left, rail_y - 2.0, right - left, 3.0, 0.72, 0.84, 0.96, 1.0)
+    draw_quad(left, rail_y + 5.0, right - left, 2.0, 0.44, 0.55, 0.68, 1.0)
+    local tx = left + 8.0
+    while tx < right do
+        draw_quad(tx, rail_y + 1.0, 3.0, 10.0, 0.30, 0.39, 0.51, 1.0)
+        tx = tx + 18.0
+    end
+    -- Lower truss supporting the rail.
+    tx = left
+    while tx < right - 1.0 do
+        local nx = math.min(right, tx + 36.0)
+        draw_line(tx, rail_y + 9.0, (tx + nx) * 0.5, rail_y + 27.0, 0.36, 0.47, 0.61, 0.95)
+        draw_line((tx + nx) * 0.5, rail_y + 27.0, nx, rail_y + 9.0, 0.36, 0.47, 0.61, 0.95)
+        tx = nx
+    end
+    draw_quad(left, rail_y + 27.0, right - left, 2.0, 0.36, 0.47, 0.61, 0.95)
+
+    -- Overhead suspension cable between two end anchors.
+    local cable_y = PLAT_TOP - 74.0
+    S.md_phase = 0.0
+    S.md_x0 = left; S.md_y0 = cable_y; S.md_x1 = right; S.md_y1 = cable_y
+    S.md_w = 5.0; S.md_k = 1
+    md_beam()
+    S.md_w = 2.0; S.md_k = 5
+    md_beam()
+
+    for side = -1, 1, 2 do
+        S.md_ox = side < 0 and left or right
+        S.md_oy = PLAT_TOP
+        S.md_flip = side < 0 and 1.0 or -1.0
+        S.md_shapes = MD.anchor
+        md_draw()
+    end
+    origin_reset()
+
+    -- Hanging straps and trolley.
+    S.md_cx0 = px - 43.0; S.md_cy0 = PLAT_TOP
+    S.md_cx1 = px - 43.0; S.md_cy1 = cable_y
+    md_chain()
+    S.md_cx0 = px + 43.0; S.md_cy0 = PLAT_TOP
+    S.md_cx1 = px + 43.0; S.md_cy1 = cable_y
+    md_chain()
+    draw_quad(px - 53.0, cable_y - 3.0, 106.0, 6.0, 0.26, 0.34, 0.45, 1.0)
+    local wa = (px - PLAT_X0) / 7.0
+    S.md_c = math.cos(wa); S.md_s = math.sin(wa)
+    S.md_shapes = MD.wheel
+    for side = -1, 1, 2 do
+        S.md_ox = px + side * 43.0
+        S.md_oy = cable_y
+        md_draw()
+    end
+    origin_reset()
+
+    -- Direction chevrons on the underside area, following current motion.
+    local dir = math.cos(S.time * 0.85) >= 0.0 and 1.0 or -1.0
+    for k = -1, 1, 2 do
+        local ax = (PLAT_X0 + PLAT_X1) * 0.5 + k * 16.0
+        local ay = rail_y + 44.0
+        local alpha = (k * dir > 0) and 0.95 or 0.40
+        draw_line(ax - k * 5.0, ay - 6.0, ax + k * 3.0, ay, 0.76, 0.87, 0.98, alpha)
+        draw_line(ax + k * 3.0, ay, ax - k * 5.0, ay + 6.0, 0.76, 0.87, 0.98, alpha)
+    end
+
+    -- Glowing carriage wheels.
+    for side = -1, 1, 2 do
+        S.md_ox = px + side * 36.0
+        S.md_oy = rail_y - 2.0
+        draw_glow(S.md_ox, S.md_oy, 19.0, 0.55, 0.80, 1.0, 0.55)
+        S.md_c = math.cos(wa); S.md_s = math.sin(wa)
+        S.md_shapes = MD.wheel
+        md_draw()
+    end
+    origin_reset()
+    S.md_ox = px
+    S.md_oy = py
+    S.md_shapes = MD.deck
+    md_draw()
+end
+
+local function draw_clear_boulder()
+    if S.boulder == 0 then return end
+    origin_reset()
+    local bx = phys_smooth_x(S.boulder)
+    local by = phys_smooth_y(S.boulder)
+    local home = slope_y(BOULDER_X) - 205.0
+
+    S.md_ox = BOULDER_X
+    S.md_oy = home
+    S.md_shapes = MD.perch
+    md_draw()
+
+    -- Suspended sling, or a short broken rope after release.
+    S.md_phase = 0.0
+    if S.boulder_live == 0 then
+        S.md_cx0 = BOULDER_X - 15.0; S.md_cy0 = home - 68.0
+        S.md_cx1 = bx - 25.0; S.md_cy1 = by - 28.0
+        md_chain()
+        S.md_cx0 = BOULDER_X + 15.0; S.md_cy0 = home - 74.0
+        S.md_cx1 = bx + 25.0; S.md_cy1 = by - 28.0
+        md_chain()
+
+        -- Ground marker showing where the boulder will land.
+        local pulse = 0.45 + 0.20 * math.sin(S.time * 3.0)
+        local gx = BOULDER_X
+        local gy = slope_y(gx)
+        draw_line(gx - 34.0, slope_y(gx - 34.0) - 2.0, gx + 34.0, slope_y(gx + 34.0) - 2.0,
+                  0.76, 0.87, 0.98, pulse)
+        for k = 0, 2 do
+            local yy = home + BOULDER_R + 22.0 + k * 42.0
+            draw_line(gx - 6.0, yy, gx, yy + 7.0, 0.66, 0.79, 0.92, pulse * 0.75)
+            draw_line(gx + 6.0, yy, gx, yy + 7.0, 0.66, 0.79, 0.92, pulse * 0.75)
+        end
+        -- Trigger notch on the slope, just ahead of the drop point.
+        local tx = SLOPE_TRIGGER_X
+        draw_line(tx, slope_y(tx) - 1.0, tx, slope_y(tx) - 12.0, 0.76, 0.87, 0.98, 0.85)
+        draw_disc(tx, slope_y(tx) - 13.0, 3.0, 0.76, 0.87, 0.98, 0.85)
+    else
+        S.md_cx0 = BOULDER_X; S.md_cy0 = home - 72.0
+        S.md_cx1 = BOULDER_X + 4.0; S.md_cy1 = home - 43.0
+        md_chain()
+    end
+
+    -- Dust puff and falling debris.
+    if S.boulder_dust_t > 0.0 then
+        local u = 1.0 - S.boulder_dust_t / 0.75
+        local a = (1.0 - u) * 0.62
+        for k = 0, 9 do
+            local side = (k % 2 == 0) and -1.0 or 1.0
+            local spread = 0.45 + (k % 5) * 0.18
+            local dx = side * (18.0 + u * 105.0 * spread)
+            local x = S.boulder_dust_x + dx
+            local y = slope_y(x) - 5.0 - math.sin(u * math.pi) * (8.0 + (k % 3) * 9.0) - u * 10.0
+            draw_disc(x, y, 5.0 + u * (12.0 + (k % 3) * 4.0), 0.53, 0.62, 0.74, a)
+        end
+    end
+    if S.boulder_live == 1 and S.boulder_landed == 0 then
+        for k = 0, 2 do
+            local x = bx - 22.0 + k * 22.0
+            draw_line(x, by - BOULDER_R - 10.0, x - 3.0, by - BOULDER_R - 35.0 - (k % 2) * 12.0,
+                      0.70, 0.82, 0.95, 0.65)
+        end
+    elseif S.boulder_live == 1 then
+        for k = 0, 3 do
+            local t = (S.time * 2.8 + k * 0.27) % 1.0
+            local x = bx - BOULDER_R * 0.7 - t * 65.0
+            local y = slope_y(x) - 4.0 - t * (12.0 + k * 3.0)
+            draw_disc(x, y, 4.0 + t * 10.0, 0.53, 0.62, 0.74, (1.0 - t) * 0.38)
+        end
+    end
+
+    -- Dark body with a cool halo, rotating facets and fixed moonlit rim.
+    draw_glow(bx, by, BOULDER_R * 2.0, 0.48, 0.64, 0.88, 0.48)
+    draw_disc(bx, by, BOULDER_R + 1.5, 0.015, 0.022, 0.040, 1.0)
+    draw_disc(bx, by, BOULDER_R, 0.10, 0.13, 0.19, 1.0)
+    draw_disc(bx - 5.0, by - 6.0, BOULDER_R - 9.0, 0.14, 0.18, 0.25, 1.0)
+    local rot = phys_rot(S.boulder)
+    S.md_ox = bx; S.md_oy = by
+    S.md_c = math.cos(rot); S.md_s = math.sin(rot)
+    S.md_shapes = MD.rock
+    md_draw()
+    origin_reset()
+    -- Fixed moonlit rim: brightest along the upper-left edge.
+    for i = 0, 23 do
+        local a0 = i * 0.261799388
+        local a1 = (i + 1) * 0.261799388
+        local r = BOULDER_R - 1.0
+        S.md_x0 = bx + math.cos(a0) * r
+        S.md_y0 = by + math.sin(a0) * r
+        S.md_x1 = bx + math.cos(a1) * r
+        S.md_y1 = by + math.sin(a1) * r
+        if i >= 11 and i <= 21 then
+            S.md_w = 3.2
+            S.md_k = (i >= 15 and i <= 20) and 8 or 4
+        else
+            S.md_w = 2.0
+            S.md_k = 5
+        end
+        md_beam()
+    end
+end
+
+
 local function draw_mechanisms()
     draw_set_layer(3)
     local bot_edge = GROUND_Y + 420.0
@@ -2856,39 +3755,7 @@ local function draw_mechanisms()
     -- Gap abyss between the slope landing and the far ledge.
     draw_quad(GAP_X0, 500.0, GAP_X1 - GAP_X0, bot_edge - 500.0, 0.015, 0.022, 0.042, 0.96)
 
-    -- Bear trap.
-    local tx = TRAP_X
-    local ty = GROUND_Y
-    draw_quad(tx - TRAP_HALF - 4.0, ty - 7.0, TRAP_HALF * 2.0 + 8.0, 8.0, 0.20, 0.23, 0.30, 1.0)
-    if S.trap_state == 0 then
-        for i = -3, 3 do
-            local px = tx + i * 7.0
-            draw_quad(px, ty - 26.0, 4.0, 20.0, 0.62, 0.70, 0.82, 1.0)
-            draw_quad(px + 1.0, ty - 30.0, 3.0, 6.0, 0.78, 0.84, 0.94, 1.0)
-        end
-    else
-        draw_line(tx - TRAP_HALF, ty - 8.0, tx - 2.0, ty - 26.0, 0.78, 0.82, 0.90, 1.0)
-        draw_line(tx + TRAP_HALF, ty - 8.0, tx + 2.0, ty - 26.0, 0.78, 0.82, 0.90, 1.0)
-    end
-
-    -- Pressure plate.
-    local plate_y = GROUND_Y - (S.plate_down == 1 and 2.0 or 6.0)
-    draw_quad(PLATE_X - PLATE_HALF, plate_y, PLATE_HALF * 2.0, GROUND_Y - plate_y + 1.0,
-              S.plate_down == 1 and 0.42 or 0.28, S.plate_down == 1 and 0.55 or 0.36, 0.62, 1.0)
-
-    -- Stone gate, lowered into the floor when open.
-    local gate_h = (GROUND_Y - GATE_TOP) * (1.0 - S.gate_open)
-    if gate_h > 2.0 then
-        local gtop = GROUND_Y - gate_h
-        draw_quad(GATE_X - GATE_HALF - 5.0, gtop, GATE_HALF * 2.0 + 10.0, gate_h, 0.15, 0.19, 0.27, 1.0)
-        for gy = gtop + 22.0, GROUND_Y - 8.0, 26.0 do
-            draw_quad(GATE_X - GATE_HALF - 5.0, gy, GATE_HALF * 2.0 + 10.0, 2.0, 0.08, 0.10, 0.15, 0.9)
-        end
-        draw_quad(GATE_X - GATE_HALF, gtop, GATE_HALF * 2.0, 5.0, 0.36, 0.48, 0.64, 0.9)
-        draw_quad(GATE_X - 2.0, gtop + 8.0, 4.0, math.max(0.0, gate_h - 12.0), 0.22, 0.30, 0.42, 0.8)
-    end
-    draw_quad(GATE_X - GATE_HALF - 6.0, GATE_TOP - 8.0, 6.0, GROUND_Y - GATE_TOP + 8.0, 0.10, 0.13, 0.19, 1.0)
-    draw_quad(GATE_X + GATE_HALF, GATE_TOP - 8.0, 6.0, GROUND_Y - GATE_TOP + 8.0, 0.10, 0.13, 0.19, 1.0)
+    draw_clear_mechanisms()
 
     -- Ladder against the high step.
     draw_line(LADDER_X - 9.0, LADDER_TOP - 6.0, LADDER_X - 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
@@ -2915,13 +3782,6 @@ local function draw_mechanisms()
         draw_quad(cp.x - 4.0, cp.gy - 55.0, 8.0, 9.0, 0.55, 0.86, 1.0, glow)
     end
 
-    -- Boulder highlight.
-    if S.boulder ~= 0 then
-        local bx = phys_smooth_x(S.boulder)
-        local by = phys_smooth_y(S.boulder)
-        draw_circle_outline(bx, by, BOULDER_R, 28, 0.30, 0.36, 0.46, 0.9)
-        draw_line(bx - 12.0, by - 6.0, bx + 8.0, by + 4.0, 0.22, 0.26, 0.34, 0.8)
-    end
 end
 
 local function draw_all()
@@ -2932,6 +3792,9 @@ local function draw_all()
     draw_rope()
     draw_mechanisms()
     draw_props()
+    draw_set_layer(3)
+    draw_clear_platform()
+    draw_clear_boulder()
     draw_hero()
     draw_water_and_atmosphere()
     draw_foreground()
