@@ -4096,13 +4096,33 @@ local function draw_mechanisms()
 
     draw_clear_mechanisms()
 
-    -- Ladder against the high step.
-    draw_line(LADDER_X - 9.0, LADDER_TOP - 6.0, LADDER_X - 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
-    draw_line(LADDER_X + 9.0, LADDER_TOP - 6.0, LADDER_X + 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
-    local ry = LADDER_TOP + 6.0
-    while ry < LADDER_BOT - 4.0 do
-        draw_line(LADDER_X - 9.0, ry, LADDER_X + 9.0, ry, 0.55, 0.44, 0.30, 1.0)
-        ry = ry + 16.0
+    -- Ladder against the high step: solid rails, rungs and wall mounts.
+    draw_set_layer(3)
+    draw_set_blend(0)
+    local ry = LADDER_TOP + 18.0
+    for bracket = 1, 2 do
+        draw_quad(LADDER_X + 11.0, ry - 1.0, STEP_X0 - LADDER_X - 8.0, 9.0, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(LADDER_X + 12.0, ry, STEP_X0 - LADDER_X - 10.0, 7.0, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(LADDER_X + 12.0, ry, STEP_X0 - LADDER_X - 10.0, 1.2, 0.38, 0.46, 0.56, 0.90)
+        draw_quad(STEP_X0 - 1.0, ry + 2.5, 2.0, 2.0, 0.38, 0.46, 0.56, 0.90)
+        ry = LADDER_BOT - 26.0
+    end
+
+    ry = LADDER_TOP + 6.0
+    while ry <= LADDER_BOT - 8.0 do
+        draw_quad(LADDER_X - 8.0, ry - 1.0, 17.0, 5.5, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(LADDER_X - 7.5, ry, 15.5, 3.5, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(LADDER_X - 7.5, ry, 15.5, 1.3, 0.42, 0.50, 0.62, 0.92)
+        ry = ry + 18.0
+    end
+
+    for rail = 1, 2 do
+        ry = LADDER_X - 12.0
+        if rail == 2 then ry = LADDER_X + 8.0 end
+        draw_quad(ry - 1.0, LADDER_TOP - 11.0, 6.5, LADDER_BOT - LADDER_TOP + 14.0, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(ry, LADDER_TOP - 10.0, 4.5, LADDER_BOT - LADDER_TOP + 12.0, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(ry, LADDER_TOP - 10.0, 1.4, LADDER_BOT - LADDER_TOP + 12.0, 0.38, 0.46, 0.56, 0.90)
+        draw_quad(ry, LADDER_TOP - 10.0, 4.5, 1.2, 0.38, 0.46, 0.56, 0.90)
     end
 
     -- Checkpoint lanterns.
