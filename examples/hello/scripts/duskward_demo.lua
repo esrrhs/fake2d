@@ -129,7 +129,7 @@ local FAR_TREES = {
     {x = 70.0, s = 0.85, gy = 490.0}, {x = 240.0, s = 1.05, gy = 490.0}, {x = 430.0, s = 0.78, gy = 490.0},
     {x = 600.0, s = 1.00, gy = 490.0}, {x = 2800.0, s = 0.90, gy = 490.0}, {x = 2980.0, s = 0.80, gy = 352.0},
     {x = 5260.0, s = 0.96, gy = 465.0}, {x = 5410.0, s = 0.80, gy = 465.0}, {x = 5640.0, s = 0.92, gy = 465.0},
-    {x = 4480.0, s = 0.72, gy = 490.0}
+    {x = 3600.0, s = 0.72, gy = 449.0}
 }
 
 local MID_TREES = {
@@ -153,10 +153,40 @@ local SHRINE_LANTERNS = {
     {x = 5235.0, y = 413.0, gy = 465.0}
 }
 
+-- Second mountain enclosing the ferry gorge. Reuse the approved cave shell,
+-- shortening its low passages and keeping a tall vault above the ferry.
+-- Each slice: texture source X, source width, destination X, destination width.
+-- The first cave's detached rope mount is omitted.
 local CAV_SHAFTS = {
     {x = 1480.0, w = 130.0, a = 0.15},
     {x = 1710.0, w = 165.0, a = 0.19},
-    {x = 1945.0, w = 125.0, a = 0.14}
+    {x = 1945.0, w = 125.0, a = 0.14},
+    ferry = {
+        x0 = 3750.0, x1 = 4514.0,
+        slices = {
+            {40.0, 112.0, 3670.0, 80.0},
+            {152.0, 368.0, 3750.0, 85.0},
+            {520.0, 260.0, 3835.0, 115.0},
+            {780.0, 300.0, 3950.0, 200.0},
+            {1120.0, 300.0, 4150.0, 190.0},
+            {1420.0, 200.0, 4340.0, 108.0},
+            {1620.0, 140.0, 4448.0, 40.0},
+            {1760.0, 45.0, 4488.0, 26.0},
+            {1805.0, 115.0, 4514.0, 54.0}
+        },
+        -- Lower the high central vault into view while preserving the height
+        -- of the entrance and exit passages.
+        rows = {
+            {0.0, 1040.0, -1200.0, 1190.0},
+            {1040.0, 460.0, -10.0, 310.0},
+            {1500.0, 220.0, 300.0, 220.0}
+        },
+        shafts = {
+            {x = 3990.0, w = 120.0, a = 0.14},
+            {x = 4175.0, w = 155.0, a = 0.19},
+            {x = 4370.0, w = 115.0, a = 0.13}
+        }
+    }
 }
 
 local LIGHT_SHAFTS = {
@@ -2079,6 +2109,8 @@ local function update_camera(dt)
         local chamber_w = zone_weight(hx, 1280.0 - CAM_RAMP * 0.5, 1280.0 + CAM_RAMP * 0.5,
                                       2140.0 - CAM_RAMP * 0.5, 2140.0 + CAM_RAMP * 0.5)
         target_cy = target_cy - 110.0 * chamber_w
+        local ferry_w = zone_weight(hx, 3640.0, 3880.0, 4510.0, 4670.0)
+        target_cy = target_cy - 45.0 * ferry_w
     end
 
     if S.frame <= 2 then
@@ -2106,6 +2138,7 @@ local function update_camera(dt)
     end
     -- Grand chamber zoom overrides the cavern zoom, blended at its edges.
     blend_zone(0.68, 1280.0 - h, 1280.0 + h, 2140.0 - h, 2140.0 + h)
+    blend_zone(0.80, 3640.0, 3880.0, 4510.0, 4670.0)
     if S.frame <= 2 then
         S.zoom = want_zoom
     else
@@ -2328,6 +2361,55 @@ local function draw_background()
         -- Layer 1.0x: Darkest near-black solid mountain cross-section shell
         -- (cavern interior is transparent so the parallax layers above shine through).
         sprite_draw_tinted(S.cave_tex, 600.0, -1200.0, 2140.0, 1720.0, 1.0, 1.0, 1.0, 1.0)
+        -- Second cavern encloses the ferry gorge between the boulder slope
+        -- and the open moonlit river valley.
+        if left + vw > 3660.0 and left < 4610.0 then
+            local fc = CAV_SHAFTS.ferry
+            local f0, f1 = 3748.6, 4516.3
+            local fw = f1 - f0
+            local _, ftop, _, fvh = view_rect()
+            local fbot = math.max(GROUND_Y + 900.0, ftop + fvh + 200.0)
+            draw_quad(f0, -138.0, fw, fbot + 138.0, 0.115, 0.162, 0.238, 1.0)
+            if S.glow_tex ~= 0 then
+                sprite_draw_tinted(S.glow_tex, f0, -110.0, fw, 650.0, 0.29, 0.41, 0.58, 0.62)
+                sprite_draw_tinted(S.glow_tex, f0, 480.0, fw, 420.0, 0.27, 0.38, 0.54, 0.28)
+                draw_set_blend(1)
+                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
+                for i = 1, #fc.shafts do
+                    local sh = fc.shafts[i]
+                    local pulse = sh.a * (0.90 + 0.10 * math.sin(S.time * 0.6 + i))
+                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x, -120.0,
+                                               sh.w, 760.0, 0.22, sh.w * 0.5, 380.0, 0.56, 0.74, 0.94, pulse)
+                end
+                draw_set_blend(0)
+            end
+            S.cave_clip0 = f0
+            S.cave_clip1 = f1
+            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
+            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, fbot)
+            if S.glow_tex ~= 0 then
+                sprite_draw_tinted(S.glow_tex, f0 + 40.0, 220.0, fw - 80.0, 430.0, 0.30, 0.43, 0.60, 0.18)
+            end
+            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
+            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, fbot)
+
+            for i = 1, #fc.slices do
+                local q = fc.slices[i]
+                -- Slight overlap prevents hairline seams between adjacent slices.
+                local overlap = i < #fc.slices and 0.5 or 0.0
+                for j = 1, #fc.rows do
+                    local row = fc.rows[j]
+                    local oy = j < #fc.rows and 0.5 or 0.0
+                    sprite_draw_region(S.cave_tex, q[1], row[1], q[2], row[2],
+                                       q[3], row[3], q[4] + overlap, row[4] + oy)
+                end
+            end
+            if ftop < -1198.0 then
+                draw_quad(3753.2, ftop - 40.0, 752.1, -1200.0 - (ftop - 40.0) + 3.0,
+                          0.038, 0.052, 0.082, 1.0)
+            end
+        end
+
     end
 
     -- Drifting twilight mist bands near ground
@@ -2908,8 +2990,8 @@ local function current_zone_name()
     if hx < 790.0 then return "TWILIGHT GLADE" end
     if hx < 2720.0 then return "CAVERN CHASM" end
     if hx < 3180.0 then return "STONE TERRACE" end
-    if hx < 3940.0 then return "BOULDER SLOPE" end
-    if hx < 4550.0 then return "MOVING PLATFORM" end
+    if hx < CAV_SHAFTS.ferry.x0 then return "BOULDER SLOPE" end
+    if hx < CAV_SHAFTS.ferry.x1 then return "FERRY CAVERN" end
     if hx < FAR_SHORE_X0 then return "SUNKEN RIVER" end
     return "VOID SHORE"
 end
@@ -3163,10 +3245,18 @@ local function draw_foreground()
         sprite_draw_tinted(S.portal_tex, 600.0, 160.0, 280.0, 360.0, 1.0, 1.0, 1.0, 1.0)
         sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 2276.0, 160.0, 280.0, 360.0, 1.0, 0.0,
                                  1.0, 1.0, 1.0, 1.0)
+        if right > 3660.0 and left < 4610.0 then
+            -- Narrow foreground tunnel mouths; the widened vault stays clear
+            -- above the ferry and the right-hand checkpoint remains visible.
+            sprite_draw_tinted(S.portal_tex, 3680.0, 160.0, 180.0, 360.0, 1.0, 1.0, 1.0, 1.0)
+            sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 4432.0, 160.0, 140.0, 360.0, 1.0, 0.0,
+                                    1.0, 1.0, 1.0, 1.0)
+        end
     end
 
     -- Top corners: hanging pine boughs outside the cave, cave rock ribs inside it.
-    local in_cave = cam_mid > 760.0 and cam_mid < 2480.0
+    local in_cave = (cam_mid > 760.0 and cam_mid < 2480.0)
+        or (cam_mid > CAV_SHAFTS.ferry.x0 and cam_mid < CAV_SHAFTS.ferry.x1)
     if in_cave then
         if S.fg_rock_tex ~= 0 then
             local rw = sprite_width(S.fg_rock_tex)
