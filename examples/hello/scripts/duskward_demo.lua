@@ -846,8 +846,10 @@ local function resolve_support()
     S.support_y = support
     local swimming = in_water() and support > WATER_Y + 18.0
     if swimming then
-        -- Water: buoyancy carries the hero near the surface; only stop at riverbed/bank.
-        if support < 9000.0 and feet >= support - 1.0 and vy >= 0.0 then
+        -- Water: the hero floats at the surface; only the shallow bank steps
+        -- (top <= 540) can be stood on while wading out. The riverbed and the
+        -- submerged stone never turn swimming into underwater walking.
+        if support < 9000.0 and support <= 540.0 and feet >= support - 1.0 and vy >= 0.0 then
             phys_set_pos(S.hd_torso, x, support - FOOT_OFF)
             phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), 0.0)
             S.on_ground = 1
@@ -1730,10 +1732,51 @@ local function apply_buoyancy(body, buoy, dt)
     end
 end
 
+-- Live hero: swim at the surface. Plain buoyancy only balances the body weight
+-- once the torso is ~45 units under the waterline, so a walking hero sank to
+-- the riverbed. Instead every live part is steered toward a surface velocity
+-- (critically damped spring, scaled by dt so it is frame-rate independent),
+-- holding the torso a few units below WATER_Y with gentle bobbing.
+local SWIM_FLOAT_OFF = 7.0
+local function apply_hero_buoyancy(body, dt)
+    if body == 0 or S.hd_torso == 0 then
+        return
+    end
+    local tx = phys_x(S.hd_torso)
+    local ty = phys_y(S.hd_torso)
+    if tx < WATER_X0 - 6.0 or tx > WATER_X1 + 6.0 then
+        return
+    end
+    -- Submersion ramps in as the torso approaches the waterline, so wading
+    -- down the bank transitions smoothly into floating.
+    local sub = clamp((ty - (WATER_Y - 26.0)) / 26.0, 0.0, 1.0)
+    if sub <= 0.0 then
+        return
+    end
+    local vy = phys_vy(body)
+    local vx = phys_vx(body)
+    local want_vy = clamp((WATER_Y + SWIM_FLOAT_OFF - ty) * 4.0, -150.0, 170.0)
+    if vy < -40.0 and want_vy > vy then
+        -- Jumping / rising out of the water: do not pull the hero back down.
+        want_vy = vy
+    end
+    local k = clamp(dt * 30.0, 0.0, 1.0) * sub
+    local new_vy = vy + (want_vy - vy) * k
+    phys_set_vel(body, vx, new_vy)
+    if math.abs(vy) > 130.0 and ty < WATER_Y + 22.0 and S.splash_t <= 0.0 then
+        S.splash_t = 0.45
+        S.splash_x = tx
+    end
+end
+
 local function apply_water(dt)
     local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
     for i = 1, 6 do
-        apply_buoyancy(parts[i], 1.56, dt)
+        if S.alive == 1 then
+            apply_hero_buoyancy(parts[i], dt)
+        else
+            apply_buoyancy(parts[i], 1.56, dt)
+        end
     end
     local n = ent_count(TAG_PROP)
     for i = 0, n - 1 do
@@ -1800,6 +1843,32 @@ local function update_skeleton_state()
     skel_set_speed(S.skel_hero, speed)
 end
 
+local function smoothstep(e0, e1, x)
+    local t = clamp((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+end
+
+-- Trapezoid weight: 0 outside [a, d], ramps up over [a, b], 1 on [b, c],
+-- ramps down over [c, d]. Used for continuous zone framing.
+local function zone_weight(x, a, b, c, d)
+    if x <= a or x >= d then
+        return 0.0
+    end
+    if x < b then
+        return smoothstep(a, b, x)
+    end
+    if x > c then
+        return 1.0 - smoothstep(c, d, x)
+    end
+    return 1.0
+end
+
+local function exp_k(rate, dt)
+    return 1.0 - math.exp(-rate * dt)
+end
+
+local CAM_RAMP = 160.0
+
 local function update_camera(dt)
     S.vw = viewport_logical_w()
     S.vh = viewport_logical_h()
@@ -1817,55 +1886,81 @@ local function update_camera(dt)
 
     local hx = S.hd_torso ~= 0 and phys_smooth_x(S.hd_torso) or SPAWN_X
     local hy = S.hd_torso ~= 0 and phys_smooth_y(S.hd_torso) or SPAWN_Y
-    local lookahead = S.face * (S.portrait == 1 and 34.0 or 72.0)
+    -- Lookahead follows the movement direction through its own slow smoothing,
+    -- so a turnaround (or crate push/pull facing flips) never snaps the target.
+    local look_max = S.portrait == 1 and 34.0 or 72.0
+    if S.cam_lookahead == nil then
+        S.cam_lookahead = S.face * look_max
+    end
+    local vx = S.hd_torso ~= 0 and phys_vx(S.hd_torso) or 0.0
+    local want_look = S.cam_lookahead
+    if vx > 24.0 then
+        want_look = look_max
+    elseif vx < -24.0 then
+        want_look = -look_max
+    end
+    if S.frame <= 2 then
+        S.cam_lookahead = S.face * look_max
+    else
+        S.cam_lookahead = S.cam_lookahead + (want_look - S.cam_lookahead) * exp_k(2.0, dt)
+    end
     local min_cx = S.vw * 0.5
     local max_cx = math.max(min_cx, WORLD_W - S.vw * 0.5)
-    local target_cx = clamp(hx + lookahead, min_cx, max_cx)
+    local target_cx = clamp(hx + S.cam_lookahead, min_cx, max_cx)
 
     -- Follow elevation softly across high step and sunken river basin.
     local ref_ground = GROUND_Y
-    if hx > STEP_X0 - 40.0 and hx < STEP_X1 + 60.0 and hy < 380.0 then
-        ref_ground = 430.0
-    elseif hx > WATER_X0 - 40.0 and hx < WATER_X1 + 80.0 then
-        ref_ground = 545.0
-    elseif hx >= FAR_SHORE_X0 - 40.0 then
-        ref_ground = FAR_SHORE_Y + 20.0
-    end
+    local step_w = zone_weight(hx, STEP_X0 - 40.0 - CAM_RAMP, STEP_X0 - 40.0,
+                               STEP_X1 + 60.0, STEP_X1 + 60.0 + CAM_RAMP)
+    step_w = step_w * (1.0 - smoothstep(370.0, 420.0, hy))
+    ref_ground = ref_ground + (430.0 - GROUND_Y) * step_w
+    local river_w = zone_weight(hx, WATER_X0 - 40.0 - CAM_RAMP, WATER_X0 - 40.0,
+                                WATER_X1 + 80.0, WATER_X1 + 80.0 + CAM_RAMP)
+    -- River framing only applies where the step framing does not.
+    river_w = river_w * (1.0 - step_w)
+    ref_ground = ref_ground + (545.0 - ref_ground) * river_w
+    -- (the river window reaches WATER_X1 + 80 = 4940, past FAR_SHORE_X0 - 40)
+    local shore_w = smoothstep(WATER_X1 + 80.0 - CAM_RAMP * 0.5, WATER_X1 + 80.0 + CAM_RAMP * 0.5, hx)
+    shore_w = shore_w * (1.0 - step_w)
+    ref_ground = ref_ground + (FAR_SHORE_Y + 20.0 - ref_ground) * shore_w
     local ground_frac = S.portrait == 1 and 0.78 or 0.86
     local target_cy = ref_ground - (ground_frac - 0.5) * S.vh
     -- Grand chamber: lift the framing so the high vault stays in view.
-    if hx >= 1280.0 and hx < 2140.0 and S.portrait == 0 then
-        target_cy = target_cy - 110.0
+    if S.portrait == 0 then
+        local chamber_w = zone_weight(hx, 1280.0 - CAM_RAMP * 0.5, 1280.0 + CAM_RAMP * 0.5,
+                                      2140.0 - CAM_RAMP * 0.5, 2140.0 + CAM_RAMP * 0.5)
+        target_cy = target_cy - 110.0 * chamber_w
     end
 
     if S.frame <= 2 then
         S.cam_x = target_cx
         S.cam_y = target_cy
     else
-        local k = clamp(dt * 6.5, 0.0, 1.0)
+        local k = exp_k(6.5, dt)
         S.cam_x = S.cam_x + (target_cx - S.cam_x) * k
         S.cam_y = S.cam_y + (target_cy - S.cam_y) * k
     end
     -- Zone zoom: 1.0 in the start glade (keeps smoke framing), closer in the
     -- cavern, slightly wider on the boulder slope and the open river valley.
+    -- Zone edges blend over CAM_RAMP so zoom never steps.
     local want_zoom = 1.0
-    if hx >= 1280.0 and hx < 2140.0 then
-        want_zoom = 0.68
-    elseif hx >= 760.0 and hx < 2720.0 then
-        want_zoom = 1.04
-    elseif hx >= 2720.0 and hx < 3180.0 then
-        want_zoom = 1.03
-    elseif hx >= 3180.0 and hx < WATER_X0 then
-        want_zoom = 0.90
-    elseif hx >= WATER_X0 and hx < FAR_SHORE_X0 then
-        want_zoom = 0.88
-    elseif hx >= FAR_SHORE_X0 then
-        want_zoom = 0.96
+    local function blend_zone(zoom, a, b, c, d)
+        want_zoom = want_zoom + (zoom - want_zoom) * zone_weight(hx, a, b, c, d)
     end
+    local h = CAM_RAMP * 0.5
+    blend_zone(1.04, 760.0 - h, 760.0 + h, 2720.0 - h, 2720.0 + h)
+    blend_zone(1.03, 2720.0 - h, 2720.0 + h, 3180.0 - h, 3180.0 + h)
+    blend_zone(0.90, 3180.0 - h, 3180.0 + h, WATER_X0 - h, WATER_X0 + h)
+    blend_zone(0.88, WATER_X0 - h, WATER_X0 + h, FAR_SHORE_X0 - h, FAR_SHORE_X0 + h)
+    if hx > FAR_SHORE_X0 - h then
+        want_zoom = want_zoom + (0.96 - want_zoom) * smoothstep(FAR_SHORE_X0 - h, FAR_SHORE_X0 + h, hx)
+    end
+    -- Grand chamber zoom overrides the cavern zoom, blended at its edges.
+    blend_zone(0.68, 1280.0 - h, 1280.0 + h, 2140.0 - h, 2140.0 + h)
     if S.frame <= 2 then
         S.zoom = want_zoom
     else
-        S.zoom = S.zoom + (want_zoom - S.zoom) * clamp(dt * 2.4, 0.0, 1.0)
+        S.zoom = S.zoom + (want_zoom - S.zoom) * exp_k(2.4, dt)
     end
     camera_set_zoom(S.zoom)
     camera_set_bounds(-80.0, -900.0, WORLD_W + 160.0, 2100.0)
@@ -1928,6 +2023,41 @@ local function draw_parallax_strip_clipped(tex, factor, y, tile_w, tile_h, r, g,
                                     cx0, y, cx1 - cx0, tile_h, 0.0, 0.0, r, g, b, a)
         end
         x = x + tile_w
+    end
+end
+
+-- Continues a cavern parallax strip below y = 520 (where the art ends): the
+-- bottom rows of the texture are repeated downward in short bands, each tinted
+-- darker than the last, so the stone pillars descend into the chasm gloom.
+local function draw_cave_depth_pillars(tex, factor, r, g, b, a, left, vw, deep_bot)
+    if tex == 0 then
+        return
+    end
+    local tw, th = sprite_width(tex), sprite_height(tex)
+    local src_h = th * 0.10
+    local scroll = left * factor
+    local x0 = left - ((left - scroll) % 1024.0) - 1024.0
+    local v0 = math.max(S.cave_clip0, left - 20.0)
+    local v1 = math.min(S.cave_clip1, left + vw + 20.0)
+    local band = 36.0
+    local y = 518.0
+    local i = 0
+    while y < deep_bot do
+        local fade = math.max(0.18, 1.0 - i * 0.075)
+        local x = x0
+        while x < v1 do
+            local cx0 = math.max(x, v0)
+            local cx1 = math.min(x + 1024.0, v1)
+            if cx1 > cx0 then
+                sprite_draw_flip_tinted(tex, ((cx0 - x) / 1024.0) * tw, th - src_h,
+                                        ((cx1 - cx0) / 1024.0) * tw, src_h,
+                                        cx0, y, cx1 - cx0, band + 1.0, 0.0, 0.0,
+                                        r * fade, g * fade, b * fade, a)
+            end
+            x = x + 1024.0
+        end
+        y = y + band
+        i = i + 1
     end
 end
 
@@ -2028,6 +2158,14 @@ local function draw_background()
                 sprite_draw_tinted(S.glow_tex, 1080.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
             end
             draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
+            -- The cavern backdrop art ends at y = 520. Continue the misty
+            -- interior and its parallax pillars down into the cliff chasm so
+            -- the abyss shows depth instead of a seam or outdoor sky.
+            local _, deep_top, _, deep_vh = view_rect()
+            local deep_bot = math.max(GROUND_Y + 900.0, deep_top + deep_vh + 200.0)
+            draw_quad(738.0, 516.0, 1680.0, deep_bot - 516.0, 0.115, 0.162, 0.238, 1.0)
+            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, deep_bot)
+            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, deep_bot)
         end
 
         -- Tall (portrait) viewports can look above the cave texture's top edge
@@ -2054,19 +2192,66 @@ local function draw_background()
     end
 end
 
+local function draw_chasm_lip(edge_x, side, bot_edge)
+    local top = ground_profile(edge_x - side * 2.0)
+    local step = 6.0
+    local y = top - 2.0
+    local depth = 0.0
+    while y < bot_edge + 20.0 do
+        -- Jagged inner edge: rock juts into the chasm, narrowing with depth
+        -- and breaking into irregular teeth.
+        local jag = 9.0 * math.sin(depth * 0.071 + side * 1.3) + 5.0 * math.sin(depth * 0.173 + side * 0.4)
+            + 3.0 * math.sin(depth * 0.41 + side)
+        local inset = 6.0 + jag - depth * 0.035
+        if depth < 14.0 then
+            inset = inset + (14.0 - depth) * 0.9  -- rounded, overhanging lip
+        end
+        inset = math.max(-4.0, inset)
+        local outer = edge_x + side * 70.0
+        local inner = edge_x - side * inset
+        local x = math.min(outer, inner)
+        local w = math.abs(inner - outer)
+        local shade = math.max(0.45, 1.0 - depth / 520.0)
+        draw_quad(x, y, w, step + 1.0, 0.030 * shade + 0.006, 0.040 * shade + 0.008, 0.066 * shade + 0.012, 1.0)
+        -- Faint moonlit rim on the broken edge facing the abyss.
+        local rim = side < 0.0 and inner - 2.5 or inner
+        draw_quad(rim, y, 2.5, step + 1.0, 0.20, 0.29, 0.42, 0.30 * shade)
+        y = y + step
+        depth = depth + step
+    end
+    -- Broken rocks on the lip top.
+    if side < 0.0 then
+        draw_quad(edge_x - 26.0, top - 6.0, 14.0, 7.0, 0.07, 0.09, 0.14, 1.0)
+        draw_quad(edge_x - 9.0, top - 3.0, 11.0, 4.0, 0.10, 0.13, 0.19, 1.0)
+    else
+        draw_quad(edge_x + 12.0, top - 6.0, 15.0, 7.0, 0.07, 0.09, 0.14, 1.0)
+        draw_quad(edge_x - 2.0, top - 3.0, 10.0, 4.0, 0.10, 0.13, 0.19, 1.0)
+    end
+end
+
 local function draw_ground_and_shrines()
     local cy = camera_y()
     draw_set_layer(2)
 
     local bot_edge = math.max(GROUND_Y + 260.0, cy + S.vh + 80.0)
 
-    -- Deep dark cliff abyss gradient between CHASM_X0 and CHASM_X1.
-    draw_quad(CHASM_X0, GROUND_Y - 4.0, CHASM_X1 - CHASM_X0, bot_edge - GROUND_Y + 40.0,
-              0.015, 0.022, 0.042, 0.96)
-    if S.glow_tex ~= 0 then
-        sprite_draw_tinted(S.glow_tex, CHASM_X0 - 30.0, GROUND_Y + 45.0,
-                           (CHASM_X1 - CHASM_X0) + 60.0, 160.0,
-                           0.28, 0.42, 0.62, 0.20)
+    -- Cliff chasm: open to the misty cavern parallax behind; only a soft
+    -- deepening gloom toward the bottom of the abyss.
+    do
+        local mist_top = GROUND_Y + 120.0
+        local mist_bot = bot_edge + 40.0
+        local bands = 14
+        local bh = (mist_bot - mist_top) / bands
+        for i = 0, bands - 1 do
+            local t = i / (bands - 1)
+            draw_quad(CHASM_X0 - 40.0, mist_top + i * bh, (CHASM_X1 - CHASM_X0) + 80.0, bh + 1.0,
+                      0.020, 0.030, 0.055, 0.62 * t * t)
+        end
+        if S.glow_tex ~= 0 then
+            sprite_draw_tinted(S.glow_tex, CHASM_X0 - 30.0, GROUND_Y + 60.0,
+                               (CHASM_X1 - CHASM_X0) + 60.0, 200.0,
+                               0.30, 0.44, 0.64, 0.16)
+        end
     end
 
     -- Draw every solid terrain block (start ground, terrace, high step, far shore).
@@ -2145,9 +2330,10 @@ local function draw_ground_and_shrines()
         draw_quad(4320.0, 585.0, 540.0, bot_edge - 585.0, 0.070, 0.092, 0.128, 1.0)
     end
 
-    -- Rugged cliff wall edges framing the chasm.
-    draw_quad(CHASM_X0 - 10.0, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
-    draw_quad(CHASM_X1, GROUND_Y, 10.0, bot_edge - GROUND_Y, 0.14, 0.15, 0.18, 1.0)
+    -- Organic jagged charcoal cliff lips framing the chasm. side = -1: left
+    -- lip (rock to the left of CHASM_X0), side = 1: right lip.
+    draw_chasm_lip(CHASM_X0, -1.0, bot_edge)
+    draw_chasm_lip(CHASM_X1, 1.0, bot_edge)
 
 
     -- Roadside shrine lanterns along the path

@@ -214,10 +214,12 @@ async function sweepDemo(demo) {
   saveShot(demo, png);
   const st = await pageState();
   const problems = problemsSince(0);
-  const ok = started && !st.err && problems.length === 0 && colors >= minColors;
+  // Default web mode is the FakeLua interpreter.
+  const interp = /JIT_INTERP/.test(st.status) && !/JIT_WASM/.test(st.status);
+  const ok = started && !st.err && problems.length === 0 && colors >= minColors && interp;
   if (!ok) failures++;
   swept++;
-  console.log((ok ? 'PASS' : 'FAIL') + ' ' + demo + ': started=' + started + ' colors=' + colors + ' status=' + JSON.stringify(st.status) +
+  console.log((ok ? 'PASS' : 'FAIL') + ' ' + demo + ': started=' + started + ' interp=' + interp + ' colors=' + colors + ' status=' + JSON.stringify(st.status) +
     (st.err ? ' error-box=' + JSON.stringify(st.err.slice(0, 300)) : '') +
     (problems.length ? '\n  ' + problems.map(p => p.kind + ': ' + p.text.slice(0, 300)).join('\n  ') : ''));
 }
@@ -629,6 +631,38 @@ async function scenarioDesktopBreakout() {
   s.check(diff > 0.005, 'scene diff=' + pct(diff));
   saveShot('interactive-E3-breakout', b);
   await s.finish();
+}
+
+// JIT_WASM check: ?jit=wasm must still compile with clang.wasm and run.
+async function jitWasmCheck(demo) {
+  logs = [];
+  const url = base + page + '?demo=' + encodeURIComponent(demo) + '&jit=wasm';
+  await send('Page.navigate', { url });
+  const started = await waitRunning(demo, 180000);
+  await sleep(600);
+  const png = await screenshot();
+  const colors = pngColors(png);
+  saveShot('jit-wasm-' + demo, png);
+  const st = await pageState();
+  const problems = problemsSince(0);
+  const wasm = /JIT_WASM/.test(st.status);
+  const ok = started && wasm && !st.err && problems.length === 0 && colors >= minColors;
+  if (!ok) failures++;
+  swept++;
+  console.log((ok ? 'PASS' : 'FAIL') + ' jit=wasm ' + demo + ': started=' + started + ' wasm=' + wasm + ' colors=' + colors + ' status=' + JSON.stringify(st.status) +
+    (problems.length ? '\n  ' + problems.map(p => p.kind + ': ' + p.text.slice(0, 300)).join('\n  ') : ''));
+}
+await jitWasmCheck('breakout');
+// The homepage selector reflects the default interpreter mode.
+{
+  logs = [];
+  await send('Page.navigate', { url: demoUrl('launcher') });
+  await waitRunning('launcher');
+  const sel = await evaluate("(()=>{const s=document.getElementById('jit-select');return s?s.value:'missing';})()");
+  const ok = sel === 'interp' || sel === 'missing';
+  if (!ok) failures++;
+  console.log((ok ? 'PASS' : 'FAIL') + ' homepage mode selector: ' + sel);
+  saveShot('homepage-selector', await screenshot());
 }
 
 if (interactive) {
