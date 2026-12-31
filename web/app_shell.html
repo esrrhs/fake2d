@@ -121,7 +121,7 @@
   </header>
 
   <div id="stage">
-    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
     <input id="ime-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true">
     <div id="loading">
       <div id="loading-card">
@@ -1308,18 +1308,21 @@ self.onmessage = async (ev) => {
       btn.addEventListener('click', () => { try { btn.blur(); } catch (e) {} focusCanvas(); });
     }
 
-    // Windows + Chinese IME reports keydown/keyup with keyCode 229 (or 0). Emscripten's
-    // GLFW3 port maps keys by keyCode only and silently drops those events, so the game
-    // never sees them. Fall back to the physical event.code and feed the engine through
-    // fake2d_web_virtual_key. Editable fields (including #ime-input) and normal keyCodes
-    // are left untouched.
-    const imeCodeToKey = (() => {
+    // Universal physical keyboard bridge (PC Firefox + Windows Chinese IME + GLFW3).
+    // Emscripten's GLFW3 port relies on deprecated event.keyCode and drops keys under
+    // Firefox/IME quirks (keyCode 229/0, layout differences, focus transitions). Feed
+    // every non-editable physical key through fake2d_web_virtual_key using event.code
+    // (with event.key fallback). Input::ProcessTouchesAndVirtualKeys ORs virtual keys
+    // into the same keys_[] bitset as GLFW, so there is zero double-firing.
+    const physicalCodeToKey = (() => {
       const m = {
         Space: 'space', Enter: 'enter', NumpadEnter: 'enter', Escape: 'escape', Tab: 'tab',
         Backspace: 'backspace', Insert: 'insert', Delete: 'delete', Home: 'home', End: 'end',
         PageUp: 'page_up', PageDown: 'page_down', CapsLock: 'caps_lock',
         ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
         ShiftLeft: 'left_shift', ShiftRight: 'right_shift',
+        ControlLeft: 'left_control', ControlRight: 'right_control',
+        AltLeft: 'left_alt', AltRight: 'right_alt',
         Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
         Semicolon: ';', Quote: "'", Backquote: '`', Comma: ',', Period: '.', Slash: '/',
       };
@@ -1331,29 +1334,67 @@ self.onmessage = async (ev) => {
       for (let f = 1; f <= 12; f++) m['F' + f] = 'f' + f;
       return m;
     })();
-    const imeFallbackDown = new Map();
-    function releaseImeFallbackKeys() {
-      for (const name of imeFallbackDown.values()) sendVirtualKey(name, false);
-      imeFallbackDown.clear();
+    const keyFallbackMap = {
+      ' ': 'space', Spacebar: 'space', Enter: 'enter', Escape: 'escape', Esc: 'escape',
+      Tab: 'tab', Backspace: 'backspace', Insert: 'insert', Delete: 'delete',
+      Home: 'home', End: 'end', PageUp: 'page_up', PageDown: 'page_down',
+      ArrowUp: 'up', Up: 'up', ArrowDown: 'down', Down: 'down',
+      ArrowLeft: 'left', Left: 'left', ArrowRight: 'right', Right: 'right',
+      Shift: 'left_shift',
+    };
+    const preventScrollKeys = new Set([
+      'space', 'up', 'down', 'left', 'right', 'page_up', 'page_down',
+    ]);
+    function resolveEngineKey(e) {
+      if (e.code && physicalCodeToKey[e.code]) return physicalCodeToKey[e.code];
+      if (e.key) {
+        if (keyFallbackMap[e.key]) return keyFallbackMap[e.key];
+        if (e.key.length === 1) {
+          const lo = e.key.toLowerCase();
+          if ((lo >= 'a' && lo <= 'z') || (lo >= '0' && lo <= '9')) return lo;
+        }
+      }
+      return '';
+    }
+    const physicalKeysDown = new Map(); // id (e.code || name) -> engine key name
+    function releasePhysicalKeys() {
+      for (const name of physicalKeysDown.values()) sendVirtualKey(name, false);
+      physicalKeysDown.clear();
     }
     window.addEventListener('keydown', (e) => {
-      const kc = e.keyCode || e.which || 0;
-      if (kc !== 229 && kc !== 0) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
-      const name = imeCodeToKey[e.code];
+      const name = resolveEngineKey(e);
       if (!name) return;
-      if (imeFallbackDown.has(e.code)) return;
-      imeFallbackDown.set(e.code, name);
+      if (preventScrollKeys.has(name)) {
+        try { e.preventDefault(); } catch (err) {}
+      }
+      const id = e.code || name;
+      if (physicalKeysDown.has(id)) return; // auto-repeat
+      physicalKeysDown.set(id, name);
       sendVirtualKey(name, true);
     }, true);
     window.addEventListener('keyup', (e) => {
-      if (!imeFallbackDown.has(e.code)) return;
-      const name = imeFallbackDown.get(e.code);
-      imeFallbackDown.delete(e.code);
-      sendVirtualKey(name, false);
+      const name = resolveEngineKey(e);
+      const id = e.code || name;
+      if (physicalKeysDown.has(id)) {
+        const held = physicalKeysDown.get(id);
+        physicalKeysDown.delete(id);
+        sendVirtualKey(held, false);
+      } else if (name) {
+        for (const [k, v] of physicalKeysDown.entries()) {
+          if (v === name) {
+            physicalKeysDown.delete(k);
+            sendVirtualKey(v, false);
+            break;
+          }
+        }
+      }
     }, true);
-    window.addEventListener('blur', releaseImeFallbackKeys);
+    window.addEventListener('blur', releasePhysicalKeys);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) releasePhysicalKeys();
+    });
 
     // Audio unlock: browsers start AudioContext suspended until a user gesture.
     function unlockAudio() {
@@ -1431,7 +1472,7 @@ self.onmessage = async (ev) => {
       },
       onAbort: (what) => { showError('Aborted: ' + what); statusEl.textContent = '已中止'; }
     };
-    Module.__fake2dSession = (flag) => { onSessionStarted(flag === 'app' ? 'app' : flag); };
+    Module.__fake2dSession = (flag) => { releasePhysicalKeys(); onSessionStarted(flag === 'app' ? 'app' : flag); focusCanvas(); };
     Module.__fake2dStopped = () => { statusEl.textContent = '已停止'; };
     window.addEventListener('error', (e) => {
       loadingText.textContent = '运行出错：' + (e.message || e.type);
