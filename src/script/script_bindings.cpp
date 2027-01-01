@@ -23,6 +23,10 @@
 #include <vector>
 #include <string_view>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
+
 namespace fake2d {
 
 namespace {
@@ -3676,6 +3680,21 @@ void RegisterInputApi(fakelua::State *state, Engine *engine) {
         state, "input_is_touch_device", false,
         std::function<bool(fakelua::State *)>(
             [input](fakelua::State *) { return input->IsTouchDevice(); }));
+    // The browser page can provide its own touch controls, replacing in-game ones.
+    fakelua::RegisterNativeFunction(
+        state, "input_has_external_touch_controls", false,
+        std::function<bool(fakelua::State *)>([](fakelua::State *) {
+#if defined(__EMSCRIPTEN__)
+            // clang-format off
+            return MAIN_THREAD_EM_ASM_INT({
+                var pad = document.getElementById('touch-pad');
+                return pad && pad.classList.contains('visible') ? 1 : 0;
+            }) != 0;
+            // clang-format on
+#else
+            return false;
+#endif
+        }));
     fakelua::RegisterNativeFunction(
         state, "input_touch_count", false,
         std::function<std::int64_t(fakelua::State *)>(

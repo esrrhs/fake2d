@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct SessionHooks {
@@ -124,7 +125,10 @@ EMSCRIPTEN_KEEPALIVE void fake2d_web_set_safe_area(float top_css, float right_cs
 
 EMSCRIPTEN_KEEPALIVE void fake2d_web_virtual_key(const char *key, int down) {
     if (fake2d::web::g_session_engine != nullptr && key != nullptr) {
-        fake2d::web::g_session_engine->GetInput().SetVirtualKey(key, down != 0);
+        // Web controls use the generic "shift" name; the engine uses sided modifiers.
+        const std::string_view name(key);
+        fake2d::web::g_session_engine->GetInput().SetVirtualKey(
+            name == "shift" ? std::string_view("left_shift") : name, down != 0);
     }
 }
 

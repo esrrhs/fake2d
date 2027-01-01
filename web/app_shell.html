@@ -38,39 +38,6 @@
       position: fixed; top: 0; left: 0; width: 0; height: 0; visibility: hidden; pointer-events: none;
       padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     }
-    #touch-pad {
-      display: none; position: absolute; inset: 0; z-index: 6; pointer-events: none;
-      justify-content: space-between; align-items: flex-end;
-      padding: 12px calc(12px + env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
-      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-    }
-    #touch-pad.visible { display: flex; }
-    .tp-dpad {
-      pointer-events: auto; display: grid;
-      grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px;
-      touch-action: none;
-    }
-    .tp-actions {
-      pointer-events: auto; display: grid;
-      grid-template-columns: repeat(2, 52px); grid-template-rows: repeat(2, 46px); gap: 8px;
-      align-items: center; justify-items: center; touch-action: none;
-    }
-    .tp-btn {
-      width: 100%; height: 100%; border-radius: 12px; padding: 0;
-      display: flex; align-items: center; justify-content: center;
-      background: rgba(15, 23, 42, .48); color: rgba(248, 250, 252, .92);
-      border: 1px solid rgba(255, 255, 255, .22);
-      backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-      font-size: 14px; font-weight: 600; letter-spacing: .3px;
-      touch-action: none; user-select: none; -webkit-user-select: none;
-    }
-    .tp-btn.pressed {
-      background: rgba(56, 189, 248, .55); border-color: rgba(125, 211, 252, .9);
-      color: #ffffff; transform: scale(0.95);
-    }
-    .tp-btn.tp-primary { border-radius: 999px; background: rgba(37, 99, 235, .52); border-color: rgba(147, 197, 253, .45); }
-    .tp-btn.tp-primary.pressed { background: rgba(59, 130, 246, .82); }
-    .tp-btn.tp-small { font-size: 11px; height: 34px; border-radius: 9px; }
     #loading {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
       flex-direction: column; gap: 12px; color: #94a3b8; font-size: 13px;
@@ -109,6 +76,200 @@
       border-radius: 8px; padding: 8px 12px; color: #fecaca;
       font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; z-index: 20;
     }
+
+    /* Shared mobile controls: main demo host and standalone app shell. */
+    #touch-pad {
+      --stick-size: 122px; --knob-size: 50px;
+      display: none; position: absolute; inset: 0; z-index: 6; pointer-events: none;
+      justify-content: space-between; align-items: flex-end;
+      padding: 12px calc(18px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
+      user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      touch-action: none; -webkit-tap-highlight-color: transparent;
+    }
+    #touch-pad.visible { display: flex; }
+    .tp-stick {
+      position: relative; flex: 0 0 auto; width: var(--stick-size); height: var(--stick-size);
+      border-radius: 50%; pointer-events: auto; touch-action: none; cursor: pointer;
+      border: 1px solid rgba(203, 221, 255, .25);
+      background: radial-gradient(circle, rgba(40, 53, 76, .52) 0%, rgba(19, 27, 42, .58) 64%, rgba(12, 18, 30, .68) 100%);
+      box-shadow: 0 8px 24px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      transition: border-color .14s ease, box-shadow .14s ease;
+    }
+    .tp-stick svg { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); pointer-events: none; }
+    .tp-stick .tp-tick { stroke: rgba(203,216,237,.32); stroke-width: 2; stroke-linecap: round; }
+    .tp-stick .tp-tick.cardinal { stroke: rgba(220,230,247,.68); stroke-width: 2.5; }
+    .tp-stick .tp-tick.active { stroke: #93c5fd; stroke-width: 3.5; }
+    .tp-stick.active {
+      border-color: rgba(125,180,255,.65);
+      box-shadow: 0 8px 24px rgba(0,0,0,.24), 0 0 22px rgba(59,130,246,.24), inset 0 0 18px rgba(96,165,250,.12);
+    }
+    .tp-knob {
+      position: absolute; left: 50%; top: 50%; width: var(--knob-size); height: var(--knob-size);
+      margin: calc(var(--knob-size) / -2) 0 0 calc(var(--knob-size) / -2);
+      border-radius: 50%; pointer-events: none;
+      border: 1px solid rgba(235,243,255,.55);
+      background: radial-gradient(circle at 35% 28%, rgba(126,145,174,.96), rgba(65,80,106,.94) 58%, rgba(39,50,70,.96));
+      box-shadow: 0 5px 12px rgba(0,0,0,.42), inset 0 1px 1px rgba(255,255,255,.35), inset 0 -2px 3px rgba(0,0,0,.2);
+      transform: translate(0,0); transition: transform .16s cubic-bezier(.2,.8,.3,1);
+    }
+    .tp-knob::after {
+      content: ""; position: absolute; inset: 12px; border-radius: 50%;
+      border: 1px solid rgba(255,255,255,.16);
+      background: radial-gradient(circle, rgba(255,255,255,.08), transparent 72%);
+    }
+    .tp-stick.active .tp-knob {
+      transition: none;
+      background: radial-gradient(circle at 35% 28%, rgba(147,184,235,.98), rgba(65,113,181,.96) 58%, rgba(37,72,128,.98));
+    }
+    .tp-actions { position: relative; flex: 0 0 auto; width: 138px; height: 124px; pointer-events: none; touch-action: none; }
+    .tp-actions.three { height: 190px; }
+    #touch-pad .tp-btn {
+      --tone: 100, 116, 139;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      margin: 0; padding: 0; color: #f8fafc; font-weight: 650; letter-spacing: .3px;
+      pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      transition: transform .1s ease, background .12s ease, box-shadow .12s ease, border-color .12s ease;
+    }
+    #touch-pad .tp-action {
+      position: absolute; border-radius: 50%; font-size: 16px; line-height: 1.15;
+      background: linear-gradient(145deg, rgba(var(--tone), .48), rgba(var(--tone), .22)), rgba(12,18,30,.46);
+      border: 1px solid rgba(var(--tone-light), .58);
+      box-shadow: 0 6px 18px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.22), inset 0 -3px 8px rgba(0,0,0,.16);
+      text-shadow: 0 1px 3px rgba(0,0,0,.55);
+    }
+    #touch-pad .tp-action[data-slot="0"] { right: 0; bottom: 0; width: 64px; height: 64px; }
+    #touch-pad .tp-action[data-slot="1"] { left: 0; bottom: 44px; width: 60px; height: 60px; }
+    #touch-pad .tp-action[data-slot="2"] { right: 12px; top: 0; width: 58px; height: 58px; }
+    #touch-pad .tp-primary { --tone: 37, 99, 235; --tone-light: 147, 197, 253; }
+    #touch-pad .tp-accent { --tone: 225, 72, 112; --tone-light: 253, 164, 184; }
+    #touch-pad .tp-secondary { --tone: 100, 116, 139; --tone-light: 203, 213, 225; }
+    #touch-pad .tp-violet { --tone: 124, 92, 220; --tone-light: 196, 181, 253; }
+    .tp-key { display: block; margin-top: 2px; font-size: 9px; line-height: 1; font-weight: 500; letter-spacing: .4px; opacity: .68; }
+    #touch-pad .tp-action .tp-label { white-space: nowrap; }
+    #touch-pad .tp-action.long { font-size: 14px; letter-spacing: 0; }
+    .tp-utilities {
+      position: absolute; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%); display: flex; align-items: center; justify-content: center;
+      gap: 8px; pointer-events: none;
+    }
+    #touch-pad .tp-utility {
+      width: auto; min-width: 48px; height: 30px; padding: 0 11px; border-radius: 999px;
+      flex-direction: row; gap: 4px; white-space: nowrap;
+      background: rgba(13,17,26,.62); color: rgba(226,232,240,.88);
+      border: 1px solid rgba(203,213,225,.20); font-size: 11px; line-height: 1;
+      box-shadow: 0 2px 8px rgba(0,0,0,.14);
+    }
+    #touch-pad .tp-btn:hover { background-color: rgba(30,41,59,.7); }
+    #touch-pad .tp-btn.pressed {
+      transform: scale(.93); color: #fff; border-color: rgba(255,255,255,.9);
+      background: linear-gradient(145deg, rgba(var(--tone), .88), rgba(var(--tone), .62));
+      box-shadow: 0 0 20px rgba(var(--tone), .48), inset 0 2px 5px rgba(0,0,0,.2);
+    }
+    #touch-pad .tp-btn:focus-visible { outline: 2px solid #bfdbfe; outline-offset: 2px; }
+    .tp-deck-head { display: none; }
+
+    body.touch-portrait {
+      padding-bottom: 0 !important;
+      background: #0d111a;
+      overflow: hidden;
+    }
+    body.touch-portrait #stage {
+      flex: 0 0 auto; width: 100%; max-width: none; height: auto; aspect-ratio: 16 / 9;
+      border: 0; border-radius: 0; box-shadow: none; background: #080b12;
+    }
+    body.touch-portrait > #touch-pad.visible {
+      position: relative; inset: auto; z-index: 6; flex: 1 1 0%; width: 100%; min-height: 0;
+      display: grid; grid-template-columns: var(--stick-size) minmax(48px, 1fr) 138px;
+      grid-template-rows: 1.65fr auto 1fr; align-items: center; justify-content: space-between;
+      padding: 16px calc(16px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+      pointer-events: auto; overflow: hidden;
+      background: radial-gradient(ellipse at 50% 0%, #151d2c 0%, #0d111a 58%);
+      border-top: 1px solid rgba(148,163,184,.18);
+    }
+    body.touch-portrait .tp-deck-head {
+      display: flex; grid-column: 1 / -1; grid-row: 1; align-self: start;
+      align-items: center; justify-content: center; gap: 10px;
+      color: #8290a7; font-size: 11px; font-weight: 600; letter-spacing: 1.6px;
+      padding-top: 4px;
+    }
+    body.touch-portrait .tp-deck-head::before,
+    body.touch-portrait .tp-deck-head::after {
+      content: ""; width: 28px; height: 1px; background: rgba(148,163,184,.22);
+    }
+    body.touch-portrait .tp-stick { grid-column: 1; grid-row: 2; align-self: center; }
+    body.touch-portrait .tp-actions { grid-column: 3; grid-row: 2; }
+    body.touch-portrait .tp-utilities {
+      position: static; transform: none; grid-column: 2; grid-row: 2;
+      flex-direction: column; gap: 12px; align-self: center;
+    }
+    body.touch-portrait #touch-pad .tp-utility {
+      min-width: 52px; height: 32px;
+      background: rgba(255,255,255,.045); border-color: rgba(148,163,184,.18);
+      color: #b8c4d6; box-shadow: none;
+    }
+    @media (orientation: portrait) and (max-width: 820px) {
+      body.touch-portrait { padding-top: env(safe-area-inset-top, 0px); }
+    }
+    @media (orientation: portrait) and (max-width: 350px) {
+      body.touch-portrait { --compact: 1; }
+      body.touch-portrait > #touch-pad.visible {
+        --stick-size: 116px;
+        grid-template-columns: var(--stick-size) 138px;
+        grid-template-rows: auto auto;
+        justify-content: space-between; align-content: center; row-gap: 20px;
+        padding-left: calc(8px + env(safe-area-inset-left, 0px));
+        padding-right: calc(8px + env(safe-area-inset-right, 0px));
+      }
+      body.touch-portrait .tp-deck-head { display: none; }
+      body.touch-portrait .tp-stick { grid-row: 2; grid-column: 1; }
+      body.touch-portrait .tp-actions { grid-row: 2; grid-column: 2; }
+      body.touch-portrait .tp-utilities { grid-row: 1; grid-column: 1 / -1; flex-direction: row; }
+    }
+
+    @media (orientation: landscape) and (max-height: 540px) {
+      #touch-pad { --stick-size: 110px; --knob-size: 46px; }
+    }
+    body.pseudo-fullscreen #touch-pad, #stage:fullscreen #touch-pad {
+      --stick-size: 110px; --knob-size: 46px;
+    }
+    body.touch-landscape > #stage, body.touch-landscape #stage {
+      position: fixed; inset: 0; z-index: 20;
+      width: 100vw; height: 100vh; height: 100dvh; max-width: none;
+      aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none;
+    }
+    body.touch-landscape { padding: 0 !important; overflow: hidden; background: #080b12; }
+    body.touch-landscape > header, body.touch-landscape > footer { display: none !important; }
+    #touch-pad .tp-hide {
+      display: none;
+    }
+    body.touch-landscape #touch-pad .tp-hide { display: flex; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tp-knob, #touch-pad .tp-btn, .tp-stick { transition: none; }
+    }
+
+    body.touch-portrait {
+      display: flex; flex-direction: column; align-items: center;
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+    }
+    body.touch-portrait #stage {
+      position: relative; inset: auto; flex: 0 0 auto;
+      width: 100%; max-width: none; height: auto; aspect-ratio: 16 / 9;
+    }
+    #app-gamepad-toggle {
+      display: none; position: fixed; z-index: 30;
+      top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%;
+      transform: translateX(-50%);
+      min-height: 30px; padding: 4px 12px; border-radius: 999px;
+      background: rgba(13,17,26,.65); color: #e2e8f0;
+      border: 1px solid rgba(203,213,225,.22); font: inherit; font-size: 11px;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    body.is-touch:not(.touch-portrait):not(.touch-landscape) #app-gamepad-toggle.visible-toggle,
+    body.is-touch #app-gamepad-toggle.visible-toggle:not(.pad-visible) { display: inline-flex; align-items: center; justify-content: center; }
   </style>
 </head>
 <body>
@@ -120,6 +281,7 @@
     <span id="status">正在加载 wasm…</span>
   </header>
 
+  <button id="app-gamepad-toggle" type="button" title="显示/隐藏触控手柄">手柄</button>
   <div id="stage">
     <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
     <input id="ime-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-hidden="true">
@@ -142,23 +304,16 @@
     <div id="error-box"></div>
     <button id="btn-exit-fs" title="退出全屏" aria-label="退出全屏">✕</button>
     <div id="touch-pad" aria-label="触控手柄">
-      <div class="tp-dpad">
-        <span></span>
-        <button class="tp-btn" data-key="up" aria-label="上">▲</button>
-        <span></span>
-        <button class="tp-btn" data-key="left" aria-label="左">◀</button>
-        <span></span>
-        <button class="tp-btn" data-key="right" aria-label="右">▶</button>
-        <span></span>
-        <button class="tp-btn" data-key="down" aria-label="下">▼</button>
-        <span></span>
+      <div class="tp-deck-head" aria-hidden="true"></div>
+      <div class="tp-stick" role="group" aria-label="八方向虚拟摇杆" data-direction="">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="43" fill="none" stroke="rgba(203,216,237,.12)" stroke-width="1"/>
+          <circle cx="60" cy="60" r="12" fill="none" stroke="rgba(203,216,237,.10)" stroke-width="1"/>
+        </svg>
+        <div class="tp-knob" aria-hidden="true"></div>
       </div>
-      <div class="tp-actions">
-        <button class="tp-btn tp-small" data-key="escape">ESC</button>
-        <button class="tp-btn tp-small" data-key="enter">ENT</button>
-        <button class="tp-btn" data-key="z">B</button>
-        <button class="tp-btn tp-primary" data-key="space">A</button>
-      </div>
+      <div class="tp-utilities" aria-label="辅助操作"></div>
+      <div class="tp-actions" aria-label="动作按键"></div>
     </div>
     <div id="safe-area-probe" aria-hidden="true"></div>
   </div>
@@ -1020,7 +1175,9 @@ self.onmessage = async (ev) => {
     }
 
     function onSessionStarted(flag) {
+      releaseTouchControls();
       currentFlag = flag;
+      renderedTouchProfile = null;
       syncTouchDeviceFlag();
       syncSafeArea();
       updateTouchPadVisibility(flag);
@@ -1049,6 +1206,293 @@ self.onmessage = async (ev) => {
     let isTouchCapable = forceTouch || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
                          (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     let gamepadUserOverride = null; // null = auto (show in games, hide in launcher), true/false = manual
+    let touchProfile = '';
+    let renderedTouchProfile = null;
+    let releaseTouchControls = () => {};
+    let requestingTouchFullscreen = false;
+    const portraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 820px)');
+    const landscapeQuery = window.matchMedia('(orientation: landscape) and (max-height: 540px)');
+    const touchBack = ['返回', 'escape'];
+    const touchProfiles = {
+      platformer: { title: 'SNOWBOUND', actions: [['跳','space','primary'], ['冲刺','j','accent']], utility: [['重开','r'], touchBack] },
+      duskward: { title: 'DUSKWARD', actions: [['跳','space','primary'], ['抓/推','j','accent'], ['跑','shift','secondary']], utility: [['重开','r'], touchBack] },
+      mario: { title: 'MARIO', actions: [['跳','space','primary'], ['跑/火','shift','accent']], utility: [touchBack] },
+      // Contra and the shooter use their existing, distinct gameplay bindings.
+      contra: { title: 'CONTRA', actions: [['跳','space','primary'], ['射','j','accent']], utility: [touchBack] },
+      shmup: { title: 'SHMUP', actions: [['射','space','primary'], ['炸弹','k','accent']], utility: [touchBack] },
+      'beat-em-up': { title: 'BEAT ’EM UP', actions: [['拳','j','primary'], ['踢','k','accent'], ['旋','l','violet']], utility: [touchBack] },
+      default: { title: 'FAKE2D', actions: [['A','space','primary'], ['B','z','accent'], ['确认','enter','violet']], utility: [touchBack] }
+    };
+
+    function resolveTouchProfile(flag) {
+      if (flag === 'app' && typeof appArgs !== 'undefined') {
+        const scripts = {
+          platformer_demo: 'platformer', duskward_demo: 'duskward', mario: 'mario',
+          contra_demo: 'contra', shmup_demo: 'shmup', beat_em_up_demo: 'beat-em-up'
+        };
+        for (let i = 0; i + 1 < appArgs.length; i++) {
+          if (appArgs[i] === '--script' || appArgs[i] === '--entry') {
+            const name = String(appArgs[i + 1]).split('/').pop().replace(/\.lua$/, '');
+            if (Object.prototype.hasOwnProperty.call(scripts, name)) return scripts[name];
+          }
+        }
+      }
+      return Object.prototype.hasOwnProperty.call(touchProfiles, flag) && flag !== 'default' ? flag : 'default';
+    }
+
+    function sendVirtualKey(keyName, down) {
+      if (!Module || !Module._fake2d_web_virtual_key) return;
+      try {
+        Module.ccall('fake2d_web_virtual_key', null, ['string', 'number'], [keyName, down ? 1 : 0]);
+      } catch (e) {}
+    }
+
+    const stickEl = touchPadEl.querySelector('.tp-stick');
+    const knobEl = touchPadEl.querySelector('.tp-knob');
+    const actionsEl = touchPadEl.querySelector('.tp-actions');
+    const utilitiesEl = touchPadEl.querySelector('.tp-utilities');
+    const deckTitleEl = touchPadEl.querySelector('.tp-deck-head');
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const stickDirections = [
+      { name: 'E', keys: ['right'] },
+      { name: 'SE', keys: ['down','right'] },
+      { name: 'S', keys: ['down'] },
+      { name: 'SW', keys: ['down','left'] },
+      { name: 'W', keys: ['left'] },
+      { name: 'NW', keys: ['up','left'] },
+      { name: 'N', keys: ['up'] },
+      { name: 'NE', keys: ['up','right'] }
+    ];
+    const stickTicks = stickDirections.map((dir, i) => {
+      const a = i * Math.PI / 4;
+      const line = document.createElementNS(svgNS, 'line');
+      const inner = i % 2 === 0 ? 50 : 52;
+      line.setAttribute('x1', String(60 + Math.cos(a) * inner));
+      line.setAttribute('y1', String(60 + Math.sin(a) * inner));
+      line.setAttribute('x2', String(60 + Math.cos(a) * 55));
+      line.setAttribute('y2', String(60 + Math.sin(a) * 55));
+      line.setAttribute('class', 'tp-tick' + (i % 2 === 0 ? ' cardinal' : ''));
+      stickEl.querySelector('svg').appendChild(line);
+      return line;
+    });
+
+    let stickPointer = null;
+    const directionKeys = new Set();
+    const buttonPointers = new Map(); // pointerId -> { btn, key }
+
+    function captureTouch(el, pid) {
+      try { el.setPointerCapture(pid); } catch (err) {}
+    }
+    function uncaptureTouch(el, pid) {
+      try { if (el.hasPointerCapture(pid)) el.releasePointerCapture(pid); } catch (err) {}
+    }
+    function keyIsHeld(key) {
+      if (directionKeys.has(key)) return true;
+      for (const held of buttonPointers.values()) if (held.key === key) return true;
+      return false;
+    }
+    function setStickDirection(index) {
+      const next = new Set(index < 0 ? [] : stickDirections[index].keys);
+      // Activate new directions first so rotating the stick never drops movement.
+      for (const key of next) {
+        if (!directionKeys.has(key)) {
+          const held = keyIsHeld(key);
+          directionKeys.add(key);
+          if (!held) sendVirtualKey(key, true);
+        }
+      }
+      for (const key of Array.from(directionKeys)) {
+        if (!next.has(key)) {
+          directionKeys.delete(key);
+          if (!keyIsHeld(key)) sendVirtualKey(key, false);
+        }
+      }
+      stickTicks.forEach((tick, i) => tick.classList.toggle('active', i === index));
+      stickEl.dataset.direction = index < 0 ? '' : stickDirections[index].name;
+    }
+    function updateStick(e) {
+      const rect = stickEl.getBoundingClientRect();
+      const radius = rect.width / 2;
+      let dx = e.clientX - (rect.left + radius);
+      let dy = e.clientY - (rect.top + rect.height / 2);
+      const distance = Math.hypot(dx, dy);
+      const clamped = Math.min(distance, radius);
+      const ux = distance > 0 ? dx / distance : 0;
+      const uy = distance > 0 ? dy / distance : 0;
+      const travel = Math.max(0, radius - knobEl.getBoundingClientRect().width / 2 - 3);
+      const fraction = radius > 0 ? clamped / radius : 0;
+      knobEl.style.transform = 'translate(' + (ux * travel * fraction).toFixed(2) + 'px,' +
+                               (uy * travel * fraction).toFixed(2) + 'px)';
+      if (!(radius > 0) || distance < radius * 0.18) {
+        setStickDirection(-1);
+        return;
+      }
+      const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+      const sector = Math.floor((angle + 22.5) / 45) % 8;
+      setStickDirection(sector);
+    }
+    function releaseStick() {
+      const pid = stickPointer;
+      stickPointer = null;
+      directionKeys.clear();
+      for (const key of ['up','down','left','right']) {
+        if (!keyIsHeld(key)) sendVirtualKey(key, false);
+      }
+      stickEl.classList.remove('active');
+      stickEl.dataset.direction = '';
+      knobEl.style.transform = 'translate(0px, 0px)';
+      stickTicks.forEach(tick => tick.classList.remove('active'));
+      if (pid !== null) uncaptureTouch(stickEl, pid);
+    }
+    function refreshButton(btn) {
+      let pressed = false;
+      for (const held of buttonPointers.values()) if (held.btn === btn) pressed = true;
+      btn.classList.toggle('pressed', pressed);
+    }
+    function releaseButton(pid) {
+      const held = buttonPointers.get(pid);
+      if (!held) return null;
+      buttonPointers.delete(pid);
+      refreshButton(held.btn);
+      if (!keyIsHeld(held.key)) sendVirtualKey(held.key, false);
+      uncaptureTouch(held.btn, pid);
+      return held;
+    }
+    releaseTouchControls = () => {
+      const hadStick = stickPointer !== null;
+      if (hadStick || directionKeys.size) releaseStick();
+      for (const pid of Array.from(buttonPointers.keys())) releaseButton(pid);
+      touchPadEl.querySelectorAll('.pressed').forEach(el => el.classList.remove('pressed'));
+    };
+
+    stickEl.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (stickPointer !== null) return;
+      stickPointer = e.pointerId;
+      captureTouch(stickEl, e.pointerId);
+      stickEl.classList.add('active');
+      updateStick(e);
+    });
+    window.addEventListener('pointermove', e => {
+      if (stickPointer === null || e.pointerId !== stickPointer) return;
+      e.preventDefault();
+      updateStick(e);
+    }, { passive: false });
+
+    function finishTouchButton(e, cancelled) {
+      if (stickPointer !== null && e.pointerId === stickPointer) {
+        e.preventDefault();
+        releaseStick();
+        return;
+      }
+      const held = buttonPointers.get(e.pointerId);
+      if (!held) return;
+      e.preventDefault();
+      releaseButton(e.pointerId);
+      if (!cancelled && held.btn.classList.contains('tp-hide')) {
+        gamepadUserOverride = false;
+        updateTouchPadVisibility(currentFlag);
+        return;
+      }
+      if (!cancelled && held.key === 'escape' && currentFlag && currentFlag !== 'launcher' &&
+          !(currentFlag === 'app') && typeof launchDemo === 'function') {
+        // Several demos do not implement Escape; the mobile Back button must
+        // still return to the launcher.
+        if (Object.prototype.hasOwnProperty.call(touchProfiles, currentFlag) &&
+            currentFlag !== 'mario' && currentFlag !== 'default') {
+          releaseTouchControls();
+          launchDemo('launcher');
+        }
+      }
+    }
+    window.addEventListener('pointerup', e => finishTouchButton(e, false));
+    window.addEventListener('pointercancel', e => finishTouchButton(e, true));
+    stickEl.addEventListener('lostpointercapture', e => {
+      if (stickPointer !== null && e.pointerId === stickPointer) releaseStick();
+    });
+
+    function makeTouchButton(def, slot, utility) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.key = def[1];
+      btn.setAttribute('aria-label', def[0]);
+      if (utility) {
+        btn.className = 'tp-btn tp-utility';
+        btn.textContent = (def[1] === 'r' ? '↻ ' : '↩ ') + def[0];
+      } else {
+        btn.className = 'tp-btn tp-action tp-' + def[2] + (def[0].length > 2 ? ' long' : '');
+        btn.dataset.slot = String(slot);
+        const label = document.createElement('span');
+        label.className = 'tp-label';
+        label.textContent = def[0];
+        const key = document.createElement('span');
+        key.className = 'tp-key';
+        key.setAttribute('aria-hidden', 'true');
+        key.textContent = ({space:'SPACE', shift:'SHIFT', enter:'ENTER'})[def[1]] || def[1].toUpperCase();
+        btn.appendChild(label);
+        btn.appendChild(key);
+      }
+      bindTouchButton(btn);
+      return btn;
+    }
+    function bindTouchButton(btn) {
+      btn.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.pointerId === stickPointer) return;
+        releaseButton(e.pointerId);
+        const key = btn.dataset.key || '';
+        const held = key && keyIsHeld(key);
+        buttonPointers.set(e.pointerId, { btn, key });
+        captureTouch(btn, e.pointerId);
+        btn.classList.add('pressed');
+        if (key && !held) sendVirtualKey(key, true);
+      });
+      btn.addEventListener('lostpointercapture', e => {
+        const held = buttonPointers.get(e.pointerId);
+        if (held && held.btn === btn) releaseButton(e.pointerId);
+      });
+    }
+    const touchHide = document.createElement('button');
+    touchHide.type = 'button';
+    touchHide.className = 'tp-btn tp-utility tp-hide';
+    touchHide.textContent = '隐藏';
+    touchHide.setAttribute('aria-label', '隐藏触控手柄');
+    bindTouchButton(touchHide);
+
+    function renderTouchControls(flag) {
+      releaseTouchControls();
+      touchProfile = resolveTouchProfile(flag);
+      renderedTouchProfile = touchProfile;
+      const profile = touchProfiles[touchProfile];
+      actionsEl.replaceChildren(...profile.actions.map((def, i) => makeTouchButton(def, i, false)));
+      actionsEl.classList.toggle('three', profile.actions.length > 2);
+      utilitiesEl.replaceChildren(...profile.utility.map(def => makeTouchButton(def, 0, true)), touchHide);
+      deckTitleEl.textContent = profile.title;
+      touchPadEl.dataset.demo = touchProfile;
+    }
+
+    function isTouchFullscreen() {
+      return requestingTouchFullscreen || document.body.classList.contains('pseudo-fullscreen') ||
+        !!(document.fullscreenElement || document.webkitFullscreenElement);
+    }
+    function syncTouchLayout() {
+      const show = touchPadEl.classList.contains('visible');
+      const fullscreen = isTouchFullscreen();
+      const portrait = show && !fullscreen && portraitQuery.matches;
+      const landscape = show && !fullscreen && landscapeQuery.matches;
+      const parent = portrait ? document.body : stage;
+      if (touchPadEl.parentElement !== parent) {
+        releaseTouchControls();
+        if (portrait) stage.insertAdjacentElement('afterend', touchPadEl);
+        else stage.insertBefore(touchPadEl, safeProbeEl);
+      }
+      document.body.classList.toggle('touch-portrait', portrait);
+      document.body.classList.toggle('touch-landscape', landscape);
+    }
 
     function syncTouchDeviceFlag() {
       document.body.classList.toggle('is-touch', isTouchCapable);
@@ -1059,15 +1503,17 @@ self.onmessage = async (ev) => {
 
     function updateTouchPadVisibility(flag) {
       if (!touchPadEl) return;
-      const keyboardDemos = {
-        mario: 1, contra: 1, platformer: 1, shmup: 1, 'beat-em-up': 1
-      };
-      const wantsPad = !!keyboardDemos[flag];
+      const profile = resolveTouchProfile(flag);
+      const wantsPad = profile !== 'default' || (flag === 'app' && forceTouch);
       const show = isTouchCapable && (gamepadUserOverride !== null ? gamepadUserOverride : wantsPad);
+      if (renderedTouchProfile !== profile) renderTouchControls(flag);
+      if (!show) releaseTouchControls();
       touchPadEl.classList.toggle('visible', show);
+      syncTouchLayout();
       if (gamepadBtn) {
         gamepadBtn.classList.toggle('active', show);
         gamepadBtn.textContent = show ? '隐藏手柄' : '手柄';
+        gamepadBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
       }
     }
 
@@ -1075,34 +1521,68 @@ self.onmessage = async (ev) => {
       gamepadBtn.addEventListener('click', () => {
         const cur = touchPadEl && touchPadEl.classList.contains('visible');
         gamepadUserOverride = !cur;
+        releaseTouchControls();
         updateTouchPadVisibility(currentFlag);
       });
     }
+
+    touchPadEl.addEventListener('contextmenu', e => e.preventDefault());
+    touchPadEl.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    touchPadEl.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+    window.addEventListener('blur', () => releaseTouchControls());
+    window.addEventListener('pagehide', () => releaseTouchControls());
+    document.addEventListener('visibilitychange', () => releaseTouchControls());
 
     // Fullscreen with iOS Safari pseudo-fullscreen fallback.
     function toggleFullscreen() {
       const reqFs = stage.requestFullscreen || stage.webkitRequestFullscreen;
       const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      releaseTouchControls();
       if (fsEl && exitFs) {
         exitFs.call(document);
         return;
       }
+      if (document.body.classList.contains('pseudo-fullscreen')) {
+        document.body.classList.remove('pseudo-fullscreen');
+        syncTouchLayout();
+        syncSafeArea();
+        return;
+      }
       if (reqFs) {
         try {
+          requestingTouchFullscreen = true;
+          syncTouchLayout();
           const p = reqFs.call(stage);
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => document.body.classList.toggle('pseudo-fullscreen'));
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              requestingTouchFullscreen = false;
+              syncTouchLayout();
+              syncSafeArea();
+            }).catch(() => {
+              requestingTouchFullscreen = false;
+              document.body.classList.add('pseudo-fullscreen');
+              syncTouchLayout();
+              syncSafeArea();
+            });
+          } else {
+            requestingTouchFullscreen = false;
+            setTimeout(() => { syncTouchLayout(); syncSafeArea(); }, 0);
           }
           return;
-        } catch (e) {}
+        } catch (e) {
+          requestingTouchFullscreen = false;
+        }
       }
       document.body.classList.toggle('pseudo-fullscreen');
+      syncTouchLayout();
       syncSafeArea();
     }
     if (exitFsBtn) {
       exitFsBtn.addEventListener('click', () => {
         document.body.classList.remove('pseudo-fullscreen');
+        releaseTouchControls();
+        syncTouchLayout();
         syncSafeArea();
       });
     }
@@ -1129,6 +1609,22 @@ self.onmessage = async (ev) => {
           [topOv, rightOv, bottomOv, leftOv, rect.width, rect.height]);
       } catch (e) {}
     }
+
+    function touchLayoutChanged() {
+      syncTouchLayout();
+      syncSafeArea();
+    }
+    function touchOrientationChanged() {
+      releaseTouchControls();
+      touchLayoutChanged();
+      setTimeout(touchLayoutChanged, 120);
+    }
+    for (const q of [portraitQuery, landscapeQuery]) {
+      if (q.addEventListener) q.addEventListener('change', touchOrientationChanged);
+      else if (q.addListener) q.addListener(touchOrientationChanged);
+    }
+    document.addEventListener('fullscreenchange', () => { releaseTouchControls(); touchLayoutChanged(); });
+    document.addEventListener('webkitfullscreenchange', () => { releaseTouchControls(); touchLayoutChanged(); });
 
     // Forward real multi-touch events on the canvas into Engine Input (normalized [0,1]).
     function forwardCanvasTouches(e, phase) {
@@ -1157,57 +1653,34 @@ self.onmessage = async (ev) => {
     canvas.addEventListener('touchend', (e) => forwardCanvasTouches(e, 3), { passive: false });
     canvas.addEventListener('touchcancel', (e) => forwardCanvasTouches(e, 4), { passive: false });
 
-    // Virtual gamepad button state (supports multi-touch & finger slide).
-    function sendVirtualKey(keyName, down) {
-      if (!Module || !Module._fake2d_web_virtual_key) return;
-      try {
-        Module.ccall('fake2d_web_virtual_key', null, ['string', 'number'], [keyName, down ? 1 : 0]);
-      } catch (e) {}
-    }
-    if (touchPadEl) {
-      const activePointers = new Map(); // pointerId -> { btn, key }
-      const pressBtn = (pid, btn) => {
-        const prev = activePointers.get(pid);
-        if (prev && prev.btn === btn) return;
-        if (prev) {
-          prev.btn.classList.remove('pressed');
-          sendVirtualKey(prev.key, false);
-          activePointers.delete(pid);
-        }
-        if (btn && btn.dataset && btn.dataset.key) {
-          btn.classList.add('pressed');
-          sendVirtualKey(btn.dataset.key, true);
-          activePointers.set(pid, { btn, key: btn.dataset.key });
-        }
-      };
-      const releasePtr = (pid) => {
-        const prev = activePointers.get(pid);
-        if (!prev) return;
-        prev.btn.classList.remove('pressed');
-        sendVirtualKey(prev.key, false);
-        activePointers.delete(pid);
-      };
-      touchPadEl.querySelectorAll('.tp-btn').forEach((btn) => {
-        btn.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          try { btn.setPointerCapture(e.pointerId); } catch (err) {}
-          pressBtn(e.pointerId, btn);
-        });
-        btn.addEventListener('pointerup', (e) => { e.preventDefault(); releasePtr(e.pointerId); });
-        btn.addEventListener('pointercancel', (e) => { e.preventDefault(); releasePtr(e.pointerId); });
-      });
-    }
-
-    window.addEventListener('resize', () => { syncSafeArea(); });
-    window.addEventListener('orientationchange', () => { setTimeout(syncSafeArea, 120); });
+    window.addEventListener('resize', touchLayoutChanged);
+    window.addEventListener('orientationchange', touchOrientationChanged);
     syncTouchDeviceFlag();
+
 
 
     // --- Keyboard hardening: canvas focus recovery, hidden IME input & keyCode 229/0 fallback ---
     const imeInput = document.getElementById('ime-input');
     let textInputFocused = false;
     let imeComposing = false;
+
+    // Standalone apps hide the toolbar, so expose the same manual toggle here.
+    const appGamepadToggle = document.getElementById('app-gamepad-toggle');
+    function syncAppGamepadToggle() {
+      const show = touchPadEl.classList.contains('visible');
+      appGamepadToggle.classList.toggle('visible-toggle', isTouchCapable);
+      appGamepadToggle.classList.toggle('pad-visible', show);
+      appGamepadToggle.textContent = show ? '隐藏手柄' : '手柄';
+    }
+    appGamepadToggle.addEventListener('click', () => {
+      gamepadUserOverride = !touchPadEl.classList.contains('visible');
+      releaseTouchControls();
+      updateTouchPadVisibility(currentFlag);
+      focusCanvas();
+    });
+    new MutationObserver(syncAppGamepadToggle).observe(touchPadEl, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(syncAppGamepadToggle).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    syncAppGamepadToggle();
 
     function focusCanvas() {
       try { canvas.focus({ preventScroll: true }); } catch (e) { try { canvas.focus(); } catch (e2) {} }
