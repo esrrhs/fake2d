@@ -885,6 +885,7 @@ camera_snap(0.0, 0.0)   -- on every level reset
 | `input_key_down(name) -> bool` | Key held this frame. |
 | `input_key_pressed(name) -> bool` | Key went down **this** frame. |
 | `input_key_released(name) -> bool` | Key came up this frame. |
+| `input_has_external_touch_controls() -> bool` | True while the web page displays its own touch controls; games can hide duplicate in-game controls. |
 | `input_mouse_x() / input_mouse_y()` | Cursor position in pixels. |
 | `input_mouse_dx() / input_mouse_dy()` | Per-frame cursor movement — what a drag needs: a window, a scrollbar or a node editor moves by the delta, not to the position. |
 | `input_mouse_down(button) -> bool` / `input_mouse_pressed(button) -> bool` | Button: `0` left, `1` right, `2` middle. |
