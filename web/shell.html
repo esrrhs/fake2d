@@ -457,6 +457,7 @@ self.onmessage = async (ev) => {
       line.textContent = text;
       if (kind === 'err') line.style.color = '#b91c1c';
       consoleEl.appendChild(line);
+      while (consoleEl.childNodes.length > 200) consoleEl.removeChild(consoleEl.firstChild);
       consoleEl.scrollTop = consoleEl.scrollHeight;
       if (/error|fail|exception|abort/i.test(text)) showError(text);
     }

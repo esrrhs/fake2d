@@ -1775,167 +1775,192 @@ def build_cave(path: Path) -> None:
     out.save(path, optimize=True)
 
 
-def build_cave_bg_far(path: Path) -> None:
-    """Mid-far cavern interior parallax layer (0.45x, 1024x660 seamless tile):
-    Silhouetted distant cavern stone pillars, far underground rock arches,
-    and distant stalactites veiled in cool twilight mist."""
-    import random
+def _blur_wrap(a, radius):
+    import numpy as np
+    pad = int(radius * 3) + 4
+    padded = np.concatenate([a[:, -pad:], a, a[:, :pad]], axis=1)
+    im = Image.fromarray(np.clip(padded * 255., 0, 255).astype(np.uint8))
+    out = np.asarray(im.filter(ImageFilter.GaussianBlur(radius)), dtype=np.float32) / 255.
+    return out[:, pad:pad + a.shape[1]]
+
+
+def _cavern_layer(path: Path, near: bool) -> None:
+    """Limbo / Hollow Knight style subterranean cavern, seamless in X and
+    continuous from the vault down into the abyss.
+
+    Far layer: hazy, softly lit cool blue-slate cavern with blurred distant
+    columns and shallow recesses, veiled by smooth cavern mist.
+    Near layer: dark, soft-edged silhouettes of the vault, stalactites and
+    hanging rock curtains standing in front of that haze.
+    """
     import numpy as np
 
-    W, H = 1024, 660
-    mask = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(mask)
-    rnd = random.Random(701)
+    W, H = 1024, 1280
+    TAU = 2.0 * math.pi
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    u = xx / W
+    wy = -520. + yy * 1.25
 
-    def draw_tiled_poly(pts, fill=255):
-        for dx in (-W, 0, W):
-            d.polygon([(x + dx, y) for x, y in pts], fill=fill)
+    def fbm(octaves, seed):
+        return _np_fbm(H, W, octaves, seed, tile_x=True)
 
-    # Distant subterranean ceiling arches spanning the upper cavern.
-    for cx, span, arch_h in ((190, 380, 175), (560, 420, 195), (910, 360, 165)):
-        pts = [(cx - span * 0.5, 0), (cx + span * 0.5, 0)]
-        for i in range(28, -1, -1):
-            t = i / 28.0
-            x = cx - span * 0.5 + t * span
-            y = arch_h * (1.0 - 0.72 * math.sin(t * math.pi)) + _fbm_rock(x * 0.9, 3.1) * 14.0
-            pts.append((x, max(12.0, y)))
-        draw_tiled_poly(pts)
+    def smooth(a, b, v):
+        t = np.clip((v - a) / (b - a), 0., 1.)
+        return t * t * (3. - 2. * t)
 
-    # Slender eroded limestone cavern pillars (flared at ceiling & base, pinched in middle).
-    pillars = [
-        (115, 38, 18, 48),
-        (365, 52, 24, 62),
-        (645, 44, 20, 54),
-        (890, 56, 26, 66),
-    ]
-    for px, top_w, mid_w, bot_w in pillars:
-        left_edge = []
-        right_edge = []
-        for i in range(36):
-            t = i / 35.0
-            y = t * H
-            # Hourglass limestone column profile
-            flare_top = math.exp(-t * 4.5) * (top_w - mid_w)
-            flare_bot = math.exp(-(1.0 - t) * 4.2) * (bot_w - mid_w)
-            hw = mid_w + flare_top + flare_bot
-            wobble = _fbm_rock(y * 0.7 + px, 1.3) * 8.0
-            left_edge.append((px - hw + wobble, y))
-            right_edge.append((px + hw + wobble * 0.7 + _fbm_rock(y * 0.8 + px, 4.7) * 5.0, y))
-        draw_tiled_poly(left_edge + list(reversed(right_edge)))
+    def pdist(cx):
+        return np.abs(((u - cx + 0.5) % 1.0) - 0.5)
 
-    # Distant delicate hanging stalactites along the ceiling.
-    for _ in range(26):
-        sx = rnd.uniform(0, W)
-        sh = rnd.uniform(45.0, 145.0)
-        bw = rnd.uniform(6.0, 16.0)
-        pts = [(sx - bw, 0), (sx - bw * 0.35, sh * 0.6), (sx + rnd.uniform(-3, 3), sh),
-               (sx + bw * 0.35, sh * 0.6), (sx + bw, 0)]
-        draw_tiled_poly(pts)
+    def soft_poly(points, blur):
+        pad_y = 100
+        m = Image.new("L", (W * 3, H + pad_y * 2), 0)
+        ImageDraw.Draw(m).polygon(
+            [(float(x + W), float(y + pad_y)) for x, y in points], fill=255)
+        arr = np.asarray(m, dtype=np.uint8)[pad_y:pad_y + H]
+        wrapped = np.maximum(np.maximum(arr[:, :W], arr[:, W:2 * W]), arr[:, 2 * W:])
+        return _blur_wrap(wrapped.astype(np.float32) / 255., blur)
 
-    # Far subterranean stalagmite ridges along the chasm floor.
-    floor_pts = [(0, H)]
-    for i in range(65):
-        x = i / 64.0 * W
-        ridge = 570.0 + _periodic_noise(x, W, 5.5, ks=(2, 5, 9, 15)) * 46.0
-        floor_pts.append((x, ridge))
-    floor_pts.append((W, H))
-    d.polygon(floor_pts, fill=255)
+    def ypix(world_y):
+        return (world_y + 520.) / 1.25
 
-    # Soft depth-of-field blur for distant cavern layer.
-    mask_blur = mask.filter(ImageFilter.GaussianBlur(radius=1.8))
-    a = np.asarray(mask_blur, dtype=np.float32) / 255.0
+    if not near:
+        broad = fbm([(260, 220, .5), (120, 110, .3), (50, 48, .2)], 31)
+        grain = fbm([(14, 26, .5), (6, 11, .3), (3, 5, .2)], 91)
+        fine = fbm([(3, 4, .6), (2, 2, .4)], 57)
+        warp = (fbm([(320, 120, .6), (140, 60, .4)], 13) - .5) * .04
 
-    # Atmospheric cool mist gradient: medium grey-blue, slightly mistier toward bottom chasm.
-    ys = np.arange(H, dtype=np.float32)[:, None] / float(H)
-    mist = np.clip(0.35 + 0.65 * ys, 0.0, 1.0)
-    r = (22.0 + 18.0 * mist) * np.ones((H, W), dtype=np.float32)
-    g = (32.0 + 26.0 * mist) * np.ones((H, W), dtype=np.float32)
-    b = (48.0 + 36.0 * mist) * np.ones((H, W), dtype=np.float32)
+        # Smooth mist with very subtle, non-periodic organic grain.
+        v = 40. + (broad - .5) * 12. + (grain - .5) * 2.6 + (fine - .5) * 1.6
 
-    # Fade alpha gently near the very bottom into deep chasm haze.
-    out_a = a * (0.86 - 0.18 * (ys ** 2))
-    rgba = np.concatenate(
-        [np.stack([r, g, b], axis=-1).astype(np.uint8), (out_a * 255.0).astype(np.uint8)[:, :, None]],
-        axis=-1,
-    )
-    im = Image.fromarray(rgba, mode="RGBA")
+        # Distant rock buttresses: broad, soft vertical swellings.
+        for cx, wdt, amp in [(0.08, 0.06, 1.0), (0.30, 0.08, 0.8), (0.52, 0.055, 0.9),
+                             (0.71, 0.09, 0.75), (0.90, 0.065, 0.95)]:
+            d = pdist(cx) + warp
+            v += amp * 8.0 * np.exp(-(d / wdt) ** 2)
+        for cx, wdt, amp in [(0.19, 0.05, 1.0), (0.41, 0.045, 0.9), (0.62, 0.05, 1.0),
+                             (0.81, 0.04, 0.8)]:
+            d = pdist(cx) + warp
+            v -= amp * 7.5 * np.exp(-(d / wdt) ** 2)
+
+        # Softly veiled distant recesses: shallow darker hollows, no outlines.
+        for cx, top, rw, rh, depth in [(0.40, 330., 0.075, 300., 6.0),
+                                      (0.80, 380., 0.065, 260., 5.0),
+                                      (0.12, 420., 0.055, 230., 4.0)]:
+            dx = pdist(cx) / rw
+            dyv = (wy - top) / rh
+            rr = np.sqrt(dx ** 2 + np.clip(-dyv, 0., None) ** 2)
+            inside = np.where(dyv > 0., np.clip(1. - dx ** 2, 0., 1.), np.clip(1. - rr ** 2, 0., 1.))
+            v -= smooth(0.0, 0.6, inside) * depth
+
+        # Distant stalactites under the far vault, blurred by haze.
+        hang = np.zeros((H, W), dtype=np.float32)
+        for cx, length, wdt in [(0.05, 150., 0.018), (0.16, 90., 0.014), (0.24, 210., 0.022),
+                                (0.37, 120., 0.016), (0.47, 70., 0.012), (0.58, 180., 0.02),
+                                (0.66, 100., 0.014), (0.76, 230., 0.024), (0.86, 80., 0.012),
+                                (0.95, 140., 0.018)]:
+            t = np.clip((wy + 470.) / length, 0., 1.)
+            prof = wdt * (1. - t) ** 0.8
+            m = np.clip((prof - pdist(cx)) / 0.006, 0., 1.) * ((wy >= -470.) & (t < 1.))
+            hang = np.maximum(hang, m)
+        v -= _blur_wrap(hang, 6.) * 6.
+
+        # Atmospheric perspective.
+        v *= 0.78 + 0.22 * smooth(-520., -140., wy)
+        haze = np.exp(-((wy - 260.) / 240.) ** 2)
+        haze *= 0.7 + 0.3 * broad
+        v = v * (1. - 0.14 * haze) + 58. * (0.14 * haze)
+        shafts = np.zeros((H, W), dtype=np.float32)
+        for cx, wdt, amp in [(0.22, 0.05, 1.0), (0.63, 0.07, 0.8), (0.88, 0.04, 0.6)]:
+            d = ((u - cx + 0.5) % 1.0) - 0.5 + 0.10 * (wy + 520.) / 1000.
+            shafts += amp * np.exp(-(d / wdt) ** 2)
+        shafts *= np.clip(1. - (wy + 520.) / 900., 0., 1.) ** 1.4
+        v += _blur_wrap(shafts / 1.5, 14.) * 8.
+        deep = 1. - smooth(440., 910., wy)
+        v = 2.0 + (v - 2.0) * (0.02 + 0.98 * deep)
+        alpha = np.ones((H, W), dtype=np.float32)
+        rgb = np.stack([v * 0.76, v * 0.97, v * 1.32 + 1.5], axis=-1)
+    else:
+        broad = fbm([(220, 200, .5), (90, 90, .3), (40, 40, .2)], 71)
+        grain = fbm([(12, 22, .5), (5, 9, .3), (3, 4, .2)], 117)
+        v = 13. + (broad - .5) * 4. + (grain - .5) * 2.2
+        rng = np.random.default_rng(5)
+
+        # Uneven vault ceiling with irregular lobes.
+        xs = np.linspace(0., W, 257)
+        uu = xs / W
+        ceil_wy = (-20.
+                   + 50. * np.sin(TAU * uu + 0.4)
+                   + 32. * np.sin(TAU * 3. * uu + 2.0)
+                   + 16. * np.sin(TAU * 7. * uu + 1.3)
+                   + 8. * np.sin(TAU * 13. * uu + 0.2))
+        lower = [(float(x), float(ypix(c))) for x, c in zip(xs, ceil_wy)]
+        vault = soft_poly([(0., -20.), (W, -20.)] + list(reversed(lower)), 2.2)
+
+        def stalactite(x, base_wy, length, wdt, lean, jag_seed):
+            tip_x = x + lean
+            pts = []
+            n = 16
+            for side in (1, -1):
+                rng_j = range(n + 1) if side == 1 else range(n, -1, -1)
+                for j in rng_j:
+                    t = j / n
+                    half = wdt * (1. - t) ** 0.85
+                    jag = 1. + 0.10 * math.sin(j * 2.1 + jag_seed + side)
+                    pts.append((x + (tip_x - x) * t + side * half * jag,
+                                ypix(base_wy + length * t)))
+            return soft_poly(pts, 1.5)
+
+        stal = np.zeros((H, W), dtype=np.float32)
+        for cu, length, wdt in [(0.04, 230., 30.), (0.11, 120., 19.), (0.19, 330., 38.),
+                                (0.27, 150., 21.), (0.34, 210., 27.), (0.42, 100., 17.),
+                                (0.50, 290., 36.), (0.57, 130., 19.), (0.64, 190., 26.),
+                                (0.72, 360., 40.), (0.80, 110., 18.), (0.87, 250., 32.),
+                                (0.94, 160., 22.)]:
+            x = cu * W
+            base_wy = float(np.interp(x, xs, ceil_wy)) - 20.
+            stal = np.maximum(stal, stalactite(x, base_wy, length, wdt,
+                                               float(rng.uniform(-10., 10.)), cu * 20.))
+
+        # Low side buttresses: dark rock shoulders rising from the abyss at
+        # the cavern sides, softly edged and veiled by mist (no hard outlines).
+        curtain = np.zeros((H, W), dtype=np.float32)
+        for cu, wdt, top_wy, amp in []:
+            wob = 0.012 * np.sin(TAU * (wy / 380.) + cu * 9.) + 0.006 * np.sin(TAU * (wy / 150.) + 1.)
+            d = pdist(cu) + wob
+            m = 1. - smooth(wdt * 0.55, wdt * 1.25, d)
+            m *= smooth(top_wy - 160., top_wy + 120., wy)
+            curtain = np.maximum(curtain, m * amp)
+        curtain = _blur_wrap(curtain, 3.0)
+        curtain_fade = 1. - 0.55 * smooth(520., 900., wy)
+
+        alpha = np.maximum(np.maximum(vault, stal), curtain * 0.94)
+
+        lip = np.clip(vault - np.roll(vault, -6, axis=0), 0., 1.)
+        v = v + lip * 6.
+        slip = np.clip(stal - np.roll(stal, 4, axis=1), 0., 1.)
+        v = v + slip * 9.
+        rim = np.clip(curtain - np.roll(curtain, 6, axis=1), 0., 1.)
+        v = v + rim * 4.
+        deep = 1. - smooth(470., 910., wy)
+        v = 1.5 + (v - 1.5) * (0.05 + 0.95 * deep)
+        rgb = np.stack([v * 0.72, v * 0.95, v * 1.34 + 1.0], axis=-1)
+
+    rgba = np.dstack([
+        np.clip(rgb, 0, 255).astype(np.uint8),
+        np.clip(alpha * 255., 0, 255).astype(np.uint8),
+    ])
     path.parent.mkdir(parents=True, exist_ok=True)
-    im.save(path, optimize=True)
+    Image.fromarray(rgba, mode="RGBA").save(path, optimize=True)
+
+
+def build_cave_bg_far(path: Path) -> None:
+    """Distant hazy cavern wall: soft columns, recesses and mist."""
+    _cavern_layer(path, near=False)
 
 
 def build_cave_bg_mid(path: Path) -> None:
-    """Mid-near cavern interior parallax layer (0.70x, 1024x660 seamless tile):
-    Darker slate-indigo rock columns, cavernous ribs, and rocky ledges scrolling
-    faster than the far layer for unmistakable 3D subterranean depth."""
-    import random
-    import numpy as np
-    from PIL import ImageChops
-
-    W, H = 1024, 660
-    mask = Image.new("L", (W, H), 0)
-    d = ImageDraw.Draw(mask)
-    rnd = random.Random(809)
-
-    def draw_tiled_poly(pts, fill=255):
-        for dx in (-W, 0, W):
-            d.polygon([(x + dx, y) for x, y in pts], fill=fill)
-
-    # Dramatic fractured cavern ribs & upper rock arches.
-    for cx, span, arch_h in ((260, 500, 145), (780, 520, 160)):
-        pts = [(cx - span * 0.5, 0), (cx + span * 0.5, 0)]
-        for i in range(32, -1, -1):
-            t = i / 32.0
-            x = cx - span * 0.5 + t * span
-            y = arch_h * (1.0 - 0.78 * math.sin(t * math.pi)) + _fbm_rock(x * 1.1, 6.2) * 18.0
-            pts.append((x, max(8.0, y)))
-        draw_tiled_poly(pts)
-
-    # Two bold craggy mid-distance rock columns with natural shelves.
-    for px, top_w, mid_w, bot_w, seed_o in ((210, 56, 22, 68, 2.1), (745, 62, 25, 74, 5.4)):
-        left_edge = []
-        right_edge = []
-        for i in range(44):
-            t = i / 43.0
-            y = t * H
-            flare_top = math.exp(-t * 4.0) * (top_w - mid_w)
-            flare_bot = math.exp(-(1.0 - t) * 3.8) * (bot_w - mid_w)
-            shelf = 14.0 * math.exp(-((t - 0.42) / 0.08) ** 2)
-            hw = mid_w + flare_top + flare_bot + shelf
-            wobble = _fbm_rock(y * 0.9 + px, seed_o) * 11.0
-            left_edge.append((px - hw + wobble, y))
-            right_edge.append((px + hw + wobble * 0.6 + _fbm_rock(y * 1.0 + px, seed_o + 3.1) * 8.0, y))
-        draw_tiled_poly(left_edge + list(reversed(right_edge)))
-
-    # Mid-distance hanging stalactite clusters.
-    for _ in range(18):
-        sx = rnd.uniform(0, W)
-        sh = rnd.uniform(40.0, 125.0)
-        bw = rnd.uniform(8.0, 18.0)
-        pts = [(sx - bw, 0), (sx - bw * 0.4, sh * 0.55), (sx + rnd.uniform(-4, 4), sh),
-               (sx + bw * 0.4, sh * 0.55), (sx + bw, 0)]
-        draw_tiled_poly(pts)
-
-    # Subtle cool backlit rim on column sides facing the cavern light shafts.
-    rim_l = ImageChops.subtract(mask, ImageChops.offset(mask, 5, 2)).filter(ImageFilter.GaussianBlur(radius=2.2))
-    rim_r = ImageChops.subtract(mask, ImageChops.offset(mask, -5, 2)).filter(ImageFilter.GaussianBlur(radius=2.2))
-    rim = np.maximum(np.asarray(rim_l, dtype=np.float32), np.asarray(rim_r, dtype=np.float32)) / 255.0
-
-    mask_soft = mask.filter(ImageFilter.GaussianBlur(radius=0.8))
-    a = np.asarray(mask_soft, dtype=np.float32) / 255.0
-
-    ys = np.arange(H, dtype=np.float32)[:, None] / float(H)
-    r = 14.0 + 7.0 * ys + rim * 20.0
-    g = 21.0 + 10.0 * ys + rim * 30.0
-    b = 32.0 + 15.0 * ys + rim * 44.0
-
-    rgba = np.concatenate(
-        [np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8),
-         (a * 242.0).astype(np.uint8)[:, :, None]],
-        axis=-1,
-    )
-    im = Image.fromarray(rgba, mode="RGBA")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    im.save(path, optimize=True)
+    """Nearer dark cavern silhouettes: vault, stalactites and rock curtains."""
+    _cavern_layer(path, near=True)
 
 
 def _pine(d: ImageDraw.ImageDraw, x: float, base: float, hgt: float, wid: float, fill) -> None:

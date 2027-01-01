@@ -18,69 +18,76 @@
 -- sever tethers; DUSKWARD_TEST=2 / LIMBO_TEST=2 drives right and logs
 -- "duskward: walk PASS".
 
-local WORLD_W = 5740.0
+local WORLD_W = 12380.0
 local GROUND_Y = 490.0
-local CHASM_X0 = 1520.0
-local CHASM_X1 = 1880.0
-local STEP_X0 = 2800.0
-local STEP_X1 = 3060.0
+local CHASM_X0 = 1920.0
+local CHASM_X1 = 2280.0
+local STEP_X0 = 5480.0
+local STEP_X1 = 6280.0
 local STEP_Y = 352.0
-local WATER_X0 = 4600.0
-local WATER_X1 = 5140.0
+local WATER_X0 = 10740.0
+local WATER_X1 = 11280.0
 local WATER_Y = 485.0
 local RIVER_BED_Y = 585.0
-local FAR_SHORE_X0 = 5190.0
+local FAR_SHORE_X0 = 11330.0
 local FAR_SHORE_Y = 465.0
-local PORTAL_X = 5470.0
+local PORTAL_X = 12110.0
 local PORTAL_Y = 412.0
 local PORTAL_R = 46.0
 
 local SPAWN_X = 260.0
 local SPAWN_Y = 452.0
-local ROPE_AX = 1700.0
+local ROPE_AX = 2100.0
 local ROPE_AY = -30.0
 local ROPE_NODES = 15
 local ROPE_SEG_LEN = 28.0
 local ROPE_GRAB_R = 96.0
-local CRATE_SPAWN_X = 2575.0
+local CRATE_SPAWN_X = 4560.0
 local CRATE_HX = 26.0
 local CRATE_HY = 26.0
 local CRATE_GRAB_DIST = 54.0
 
--- Limbo-style mechanisms on the stone terrace (trap, pressure plate, gate, ladder).
-local TRAP_X = 2632.0
+-- Three independent sections after the cave exit:
+--   A. Standalone jumpable bear trap (TRAP_X = 3880, open clearing).
+--   B. Standalone crate + pressure plate + stone gate (4560..4790).
+--   C. Standalone ladder + high stone step (LADDER_X = 5466, STEP_X0 = 5480).
+local TRAP_X = 3880.0
 local TRAP_HALF = 22.0
-local PLATE_X = 2708.0
+local PLATE_X = 4700.0
 local PLATE_HALF = 30.0
-local GATE_X = 2762.0
+local GATE_X = 4790.0
 local GATE_HALF = 11.0
 local GATE_TOP = 196.0
-local LADDER_X = 2786.0
+local LADDER_X = 5466.0
 local LADDER_TOP = 352.0
 local LADDER_BOT = 490.0
-local LEDGE_X = 2800.0
+local LEDGE_X = 5480.0
 
 -- Boulder slope, then a gap crossed by a moving platform.
-local SLOPE_X0 = 3180.0
+local SLOPE_X0 = 6400.0
 local SLOPE_Y0 = 352.0
-local SLOPE_X1 = 3820.0
+local SLOPE_X1 = 7040.0
 local SLOPE_Y1 = 500.0
-local SLOPE_TRIGGER_X = 3312.0
+local SLOPE_TRIGGER_X = 6532.0
 local BOULDER_R = 41.0
-local BOULDER_X = 3216.0
-local GAP_X0 = 3940.0
-local GAP_X1 = 4440.0
+local BOULDER_X = 6436.0
+-- Dedicated jumpable pit ends the boulder chase, well before the ferry cave.
+local BOULDER_PIT_X0 = 7160.0
+local BOULDER_PIT_X1 = 7296.0
+local GAP_X0 = 8740.0
+local GAP_X1 = 9240.0
 local PLAT_HX = 62.0
 local PLAT_HY = 11.0
-local PLAT_X0 = 4010.0
-local PLAT_X1 = 4370.0
+local PLAT_X0 = 8810.0
+local PLAT_X1 = 9170.0
 local PLAT_TOP = 500.0
 local LAND_Y = 490.0
 
 local CHECKPOINTS = {
-    {x = 1940.0, gy = 490.0},
-    {x = 2990.0, gy = 352.0},
-    {x = 4470.0, gy = 490.0}
+    {x = 2340.0, gy = 490.0},
+    {x = 5670.0, gy = 352.0},
+    {x = 7380.0, gy = 490.0},
+    {x = 9270.0, gy = 490.0}
 }
 
 local TAG_ROPE = 1
@@ -110,69 +117,137 @@ local CLIFF_RESPAWN_DUR = 1.15
 -- Start glade -> (open cliff chasm 920..1250) -> lower terrace -> high step
 -- -> west bank steps -> sunken riverbed -> east bank steps -> far shore.
 local TERRAIN_RECTS = {
-    {x0 = -60.0,  x1 = 1520.0, top = 490.0, bot = 960.0, kind = "ground"},
-    {x0 = 1880.0, x1 = 2800.0, top = 490.0, bot = 960.0, kind = "ground"},
-    {x0 = 2800.0, x1 = 3180.0, top = 352.0, bot = 960.0, kind = "step"},
-    {x0 = 3820.0, x1 = 3940.0, top = 500.0, bot = 960.0, kind = "ground"},
-    {x0 = 4440.0, x1 = 4550.0, top = 490.0, bot = 960.0, kind = "ground"},
-    {x0 = 4550.0, x1 = 4600.0, top = 535.0, bot = 960.0, kind = "bank"},
-    {x0 = 4600.0, x1 = 5140.0, top = 585.0, bot = 960.0, kind = "riverbed"},
-    {x0 = 5090.0, x1 = 5140.0, top = 535.0, bot = 960.0, kind = "bank"},
-    {x0 = 5140.0, x1 = 5190.0, top = 495.0, bot = 960.0, kind = "bank"},
-    {x0 = 5190.0, x1 = 5800.0, top = 465.0, bot = 960.0, kind = "shore"}
+    {x0 = -60.0, x1 = 1920.0, top = 490.0, bot = 960.0, kind = "ground"},
+    {x0 = 2280.0, x1 = 5480.0, top = 490.0, bot = 960.0, kind = "ground"},
+    {x0 = 5480.0, x1 = 6400.0, top = 352.0, bot = 960.0, kind = "step"},
+    {x0 = 7040.0, x1 = 7160.0, top = 500.0, bot = 960.0, kind = "ground"},
+    {x0 = 7296.0, x1 = 8620.0, top = 490.0, bot = 960.0, kind = "ground"},
+    {x0 = 8620.0, x1 = 8740.0, top = 500.0, bot = 960.0, kind = "ground"},
+    {x0 = 9240.0, x1 = 10690.0, top = 490.0, bot = 960.0, kind = "ground"},
+    {x0 = 10690.0, x1 = 10740.0, top = 535.0, bot = 960.0, kind = "bank"},
+    {x0 = 10740.0, x1 = 11280.0, top = 585.0, bot = 960.0, kind = "riverbed"},
+    {x0 = 11230.0, x1 = 11280.0, top = 535.0, bot = 960.0, kind = "bank"},
+    {x0 = 11280.0, x1 = 11330.0, top = 495.0, bot = 960.0, kind = "bank"},
+    {x0 = 11330.0, x1 = 12440.0, top = 465.0, bot = 960.0, kind = "shore"},
 }
-
 -- Static scenery layouts (constant tables; never mutated). gy = ground line the
--- piece stands on. Placed only on dry land: never inside the cave mountain
--- (x 630..1600) and never in the river basin (x 1920..2610).
+-- piece stands on. Placed only on dry land: never inside the cave mountains
+-- and never in the river basin.
 local FAR_TREES = {
+    {x = 5830.0, s = 0.95, gy = 352.0}, {x = 6060.0, s = 1.08, gy = 352.0}, {x = 6270.0, s = 0.85, gy = 352.0},
     {x = 70.0, s = 0.85, gy = 490.0}, {x = 240.0, s = 1.05, gy = 490.0}, {x = 430.0, s = 0.78, gy = 490.0},
-    {x = 600.0, s = 1.00, gy = 490.0}, {x = 2800.0, s = 0.90, gy = 490.0}, {x = 2980.0, s = 0.80, gy = 352.0},
-    {x = 5260.0, s = 0.96, gy = 465.0}, {x = 5410.0, s = 0.80, gy = 465.0}, {x = 5640.0, s = 0.92, gy = 465.0},
-    {x = 3600.0, s = 0.72, gy = 449.0}
+    {x = 1000.0, s = 1.00, gy = 490.0}, {x = 4120.0, s = 0.88, gy = 490.0}, {x = 5360.0, s = 0.90, gy = 490.0},
+    {x = 5660.0, s = 0.80, gy = 352.0}, {x = 11400.0, s = 0.96, gy = 465.0}, {x = 12050.0, s = 0.80, gy = 465.0},
+    {x = 12280.0, s = 0.92, gy = 465.0}, {x = 6820.0, s = 0.72, gy = 449.0},
+    {x = 3540.0, s = 0.92, gy = 487.2},
+    {x = 3660.0, s = 1.05, gy = 479.5},
+    {x = 3810.0, s = 0.76, gy = 490.0},
+    {x = 3990.0, s = 0.95, gy = 487.9},
+    {x = 4120.0, s = 1.1, gy = 475.1},
+    {x = 4270.0, s = 0.84, gy = 486.1},
+    {x = 4400.0, s = 1.02, gy = 481.7},
+    {x = 4600.0, s = 0.82, gy = 490.0},
+    {x = 4880.0, s = 0.9, gy = 489.8},
+    {x = 5020.0, s = 1.08, gy = 474.0},
+    {x = 5170.0, s = 0.8, gy = 487.4},
+    {x = 5310.0, s = 1.0, gy = 481.7},
+    {x = 5430.0, s = 0.86, gy = 490.0},
+    {x = 396.0, s = 0.94, gy = 490.0},
+    {x = 530.0, s = 1.06, gy = 490.0},
+    {x = 665.0, s = 0.82, gy = 481.7},
+    {x = 810.0, s = 1.00, gy = 481.3},
+    {x = 3311.0, s = 1.06, gy = 488.6},
+    {x = 3433.0, s = 0.82, gy = 478.5},
+    {x = 3556.0, s = 1.00, gy = 475.9},
+    {x = 3688.0, s = 0.94, gy = 486.5},
+    {x = 7474.0, s = 0.82, gy = 488.7},
+    {x = 7580.0, s = 1.00, gy = 479.2},
+    {x = 7685.0, s = 0.94, gy = 476.9},
+    {x = 7800.0, s = 1.06, gy = 486.8},
+    {x = 10125.0, s = 1.00, gy = 488.7},
+    {x = 10238.0, s = 0.94, gy = 479.3},
+    {x = 10352.0, s = 1.06, gy = 476.9},
+    {x = 10474.0, s = 0.82, gy = 486.7},
+    {x = 11470.0, s = 0.94, gy = 465.0},
+    {x = 11601.0, s = 1.06, gy = 465.0},
+    {x = 11732.0, s = 0.82, gy = 465.0},
+    {x = 11873.0, s = 1.00, gy = 465.0},
 }
 
 local MID_TREES = {
-    {x = 120.0, s = 0.95, gy = 490.0}, {x = 360.0, s = 1.08, gy = 490.0}, {x = 560.0, s = 0.88, gy = 490.0},
-    {x = 2890.0, s = 0.92, gy = 352.0}, {x = 5340.0, s = 1.04, gy = 465.0}, {x = 5620.0, s = 0.94, gy = 465.0}
+    {x = 5950.0, s = 0.90, gy = 352.0, dark = 1}, {x = 6180.0, s = 0.98, gy = 352.0, dark = 1},
+    {x = 120.0, s = 0.95, gy = 490.0}, {x = 360.0, s = 1.08, gy = 490.0}, {x = 960.0, s = 0.88, gy = 490.0},
+    {x = 5570.0, s = 0.92, gy = 352.0}, {x = 11980.0, s = 1.04, gy = 465.0}, {x = 12260.0, s = 0.94, gy = 465.0},
+    {x = 3600.0, s = 0.88, gy = 480.8, dark = 1},
+    {x = 3745.0, s = 0.76, gy = 487.7, dark = 1},
+    {x = 4050.0, s = 1.02, gy = 476.7, dark = 1},
+    {x = 4320.0, s = 0.94, gy = 479.3, dark = 1},
+    {x = 4940.0, s = 0.96, gy = 480.5, dark = 1},
+    {x = 5240.0, s = 0.82, gy = 478.5, dark = 1},
+    {x = 5350.0, s = 1.04, gy = 487.4, dark = 1},
+    {x = 469.0, s = 0.84, gy = 490.0, dark = 1},
+    {x = 732.0, s = 0.96, gy = 478.0, dark = 1},
+    {x = 3377.0, s = 0.84, gy = 483.5, dark = 1},
+    {x = 3617.0, s = 0.96, gy = 480.2, dark = 1},
+    {x = 7531.0, s = 0.84, gy = 483.9, dark = 1},
+    {x = 7738.0, s = 0.96, gy = 480.8, dark = 1},
+    {x = 10187.0, s = 0.84, gy = 483.8, dark = 1},
+    {x = 10408.0, s = 0.96, gy = 480.8, dark = 1},
+    {x = 11541.0, s = 0.84, gy = 465.0, dark = 1},
+    {x = 11797.0, s = 0.96, gy = 465.0, dark = 1},
 }
 
 local RUINS = {
     {x = 180.0, s = 0.92, y = 490.0},
-    {x = 500.0, s = 0.96, y = 490.0},
-    {x = 2840.0, s = 0.80, y = 352.0},
-    {x = 5560.0, s = 0.94, y = 465.0}
+    {x = 900.0, s = 0.96, y = 490.0},
+    {x = 5520.0, s = 0.80, y = 352.0},
+    {x = 12200.0, s = 0.94, y = 465.0},
+    {x = 4440.0, s = 0.55, y = 487.4},
 }
 
 local SHRINE_LANTERNS = {
+    {x = 6070.0, y = 304.0, gy = 352.0, dim = 1},
     {x = 155.0, y = 438.0, gy = 490.0},
-    {x = 540.0, y = 438.0, gy = 490.0},
-    {x = 875.0, y = 438.0, gy = 490.0},
-    {x = 1960.0, y = 438.0, gy = 490.0},
-    {x = 2855.0, y = 300.0, gy = 352.0},
-    {x = 5235.0, y = 413.0, gy = 465.0}
+    {x = 940.0, y = 438.0, gy = 490.0},
+    {x = 1275.0, y = 438.0, gy = 490.0},
+    {x = 2360.0, y = 438.0, gy = 490.0},
+    {x = 5535.0, y = 300.0, gy = 352.0},
+    {x = 11375.0, y = 413.0, gy = 465.0},
+    {x = 3680.0, y = 432.8, gy = 480.8, dim = 1},
+    {x = 4210.0, y = 441.8, gy = 489.8, dim = 1},
+    {x = 5130.0, y = 442.0, gy = 490.0, dim = 1},
+    {x = 609.0, y = 438.8, gy = 486.8, dim = 1},
+    {x = 3505.0, y = 427.1, gy = 475.1, dim = 1},
+    {x = 7641.0, y = 428.1, gy = 476.1, dim = 1},
+    {x = 10305.0, y = 428.1, gy = 476.1, dim = 1},
+    {x = 11677.0, y = 417.0, gy = 465.0, dim = 1},
 }
-
 -- Second mountain enclosing the ferry gorge. Reuse the approved cave shell,
 -- shortening its low passages and keeping a tall vault above the ferry.
 -- Each slice: texture source X, source width, destination X, destination width.
 -- The first cave's detached rope mount is omitted.
 local CAV_SHAFTS = {
-    {x = 1480.0, w = 130.0, a = 0.15},
-    {x = 1710.0, w = 165.0, a = 0.19},
-    {x = 1945.0, w = 125.0, a = 0.14},
+    {x = 1880.0, w = 130.0, a = 0.15},
+    {x = 2110.0, w = 165.0, a = 0.19},
+    {x = 2345.0, w = 125.0, a = 0.14},
+    {x = 1450.0, w = 140.0, a = 0.10},
+    {x = 2740.0, w = 140.0, a = 0.10},
     ferry = {
-        x0 = 3750.0, x1 = 4514.0,
+        x0 = 8050.0, x1 = 9954.0,
         slices = {
-            {40.0, 112.0, 3670.0, 80.0},
-            {152.0, 368.0, 3750.0, 85.0},
-            {520.0, 260.0, 3835.0, 115.0},
-            {780.0, 300.0, 3950.0, 200.0},
-            {1120.0, 300.0, 4150.0, 190.0},
-            {1420.0, 200.0, 4340.0, 108.0},
-            {1620.0, 140.0, 4448.0, 40.0},
-            {1760.0, 45.0, 4488.0, 26.0},
-            {1805.0, 115.0, 4514.0, 54.0}
+            {40.0, 112.0, 7970.0, 80.0},
+            {152.0, 368.0, 8050.0, 585.0},
+            {520.0, 260.0, 8635.0, 115.0},
+            {780.0, 300.0, 8750.0, 200.0},
+            {1120.0, 300.0, 8950.0, 190.0},
+            {1420.0, 200.0, 9140.0, 108.0},
+            {1620.0, 140.0, 9248.0, 40.0},
+            {1600.0, 160.0, 9288.0, 160.0, 1.0},
+            {1600.0, 160.0, 9448.0, 160.0},
+            {1600.0, 160.0, 9608.0, 160.0, 1.0},
+            {1600.0, 160.0, 9768.0, 160.0},
+            {1760.0, 45.0, 9928.0, 26.0},
+            {1805.0, 115.0, 9954.0, 54.0},
         },
         -- Lower the high central vault into view while preserving the height
         -- of the entrance and exit passages.
@@ -182,48 +257,89 @@ local CAV_SHAFTS = {
             {1500.0, 220.0, 300.0, 220.0}
         },
         shafts = {
-            {x = 3990.0, w = 120.0, a = 0.14},
-            {x = 4175.0, w = 155.0, a = 0.19},
-            {x = 4370.0, w = 115.0, a = 0.13}
+            {x = 8320.0, w = 140.0, a = 0.10},
+            {x = 8790.0, w = 120.0, a = 0.14},
+            {x = 8975.0, w = 155.0, a = 0.19},
+            {x = 9170.0, w = 115.0, a = 0.13},
+            {x = 9630.0, w = 140.0, a = 0.10}
         }
-    }
+    },
+    abyss_zones = {
+        {CHASM_X0, CHASM_X1},
+        {BOULDER_PIT_X0, BOULDER_PIT_X1},
+        {GAP_X0, GAP_X1},
+    },
+    fg_excluded = {
+        {1118.0, 3078.0},
+        {BOULDER_PIT_X0 - 30.0, BOULDER_PIT_X1 + 30.0},
+        {8030.0, 9974.0},
+    },
+    ferns = {
+        {x = 441.0, gy = 490.0, s = 0.90},
+        {x = 581.0, gy = 488.8, s = 1.15},
+        {x = 710.0, gy = 478.7, s = 0.80},
+        {x = 844.0, gy = 484.4, s = 1.00},
+        {x = 3352.0, gy = 485.7, s = 0.90},
+        {x = 3479.0, gy = 475.7, s = 1.15},
+        {x = 3597.0, gy = 478.5, s = 0.80},
+        {x = 3719.0, gy = 488.6, s = 1.00},
+        {x = 7509.0, gy = 486.0, s = 0.90},
+        {x = 7619.0, gy = 476.7, s = 1.15},
+        {x = 7720.0, gy = 479.2, s = 0.80},
+        {x = 7826.0, gy = 488.7, s = 1.00},
+        {x = 10163.0, gy = 486.0, s = 0.90},
+        {x = 10281.0, gy = 476.7, s = 1.15},
+        {x = 10390.0, gy = 479.3, s = 0.80},
+        {x = 10503.0, gy = 488.7, s = 1.00},
+        {x = 11514.0, gy = 465.0, s = 0.90},
+        {x = 11650.0, gy = 465.0, s = 1.15},
+        {x = 11775.0, gy = 465.0, s = 0.80},
+        {x = 11906.0, gy = 465.0, s = 1.00},
+    },
 }
 
 local LIGHT_SHAFTS = {
     {x = 220.0, w = 135.0, a = 0.085},
-    {x = 620.0, w = 160.0, a = 0.075},
-    {x = 2650.0, w = 155.0, a = 0.075},
-    {x = 4860.0, w = 190.0, a = 0.070},
-    {x = 5370.0, w = 150.0, a = 0.080},
-    {x = 3500.0, w = 170.0, a = 0.070}
+    {x = 1020.0, w = 160.0, a = 0.075},
+    {x = 3880.0, w = 155.0, a = 0.065},
+    {x = 11000.0, w = 190.0, a = 0.070},
+    {x = 12010.0, w = 150.0, a = 0.080},
+    {x = 6720.0, w = 170.0, a = 0.070},
+    {x = 4200.0, w = 180.0, a = 0.055},
+    {x = 5110.0, w = 180.0, a = 0.055},
+    {x = 6050.0, w = 170.0, a = 0.055},
+    {x = 609.0, w = 175.0, a = 0.055},
+    {x = 3505.0, w = 175.0, a = 0.055},
+    {x = 7641.0, w = 175.0, a = 0.055},
+    {x = 10305.0, w = 175.0, a = 0.055},
+    {x = 11677.0, w = 175.0, a = 0.055},
 }
 
 local FIREFLIES = {
     {x = 190.0, y = 380.0, r = 24.0, sp = 1.1, ph = 0.3},
     {x = 390.0, y = 340.0, r = 30.0, sp = 0.9, ph = 1.7},
-    {x = 650.0, y = 390.0, r = 22.0, sp = 1.3, ph = 2.9},
-    {x = 2500.0, y = 370.0, r = 26.0, sp = 1.0, ph = 0.9},
-    {x = 2920.0, y = 270.0, r = 24.0, sp = 1.15, ph = 2.1},
-    {x = 4740.0, y = 430.0, r = 30.0, sp = 0.95, ph = 4.1},
-    {x = 4990.0, y = 435.0, r = 28.0, sp = 1.1, ph = 1.4},
-    {x = 5300.0, y = 380.0, r = 26.0, sp = 0.9, ph = 3.2},
-    {x = 3540.0, y = 330.0, r = 26.0, sp = 1.0, ph = 2.4}
-}
-
--- Ragdoll fallback geometry specs (shown cleanly after SEVER / ragdoll mode)
-local TORSO_SPEC = {
-    {0.0, -10.0, 16.0, 12.0},
-    {0.0, 1.0, 13.0, 12.0},
-    {0.0, 11.5, 14.0, 10.0}
-}
-local ARM_SPEC = {
-    {0.0, 0.0, 6.5, 20.0}
-}
-local LEG_SPEC = {
-    {0.0, 0.0, 8.0, 22.0}
-}
-local HEAD_SPEC = {
-    {0.0, 0.0, 16.5, 17.5}
+    {x = 1050.0, y = 390.0, r = 22.0, sp = 1.3, ph = 2.9},
+    {x = 3640.0, y = 370.0, r = 26.0, sp = 1.0, ph = 0.9},
+    {x = 5600.0, y = 270.0, r = 24.0, sp = 1.15, ph = 2.1},
+    {x = 10880.0, y = 430.0, r = 30.0, sp = 0.95, ph = 4.1},
+    {x = 11130.0, y = 435.0, r = 28.0, sp = 1.1, ph = 1.4},
+    {x = 11440.0, y = 380.0, r = 26.0, sp = 0.9, ph = 3.2},
+    {x = 6760.0, y = 330.0, r = 26.0, sp = 1.0, ph = 2.4},
+    {x = 4160.0, y = 365.0, r = 28.0, sp = 0.9, ph = 1.8},
+    {x = 4360.0, y = 400.0, r = 22.0, sp = 1.1, ph = 3.1},
+    {x = 5040.0, y = 365.0, r = 28.0, sp = 0.95, ph = 2.3},
+    {x = 5280.0, y = 395.0, r = 24.0, sp = 1.05, ph = 4.4},
+    {x = 6020.0, y = 275.0, r = 24.0, sp = 1.0, ph = 1.2},
+    {x = 508.0, y = 380.0, r = 26.0, sp = 0.90, ph = 0.0},
+    {x = 760.0, y = 368.3, r = 26.0, sp = 1.05, ph = 1.0},
+    {x = 3413.0, y = 370.2, r = 26.0, sp = 0.90, ph = 1.0},
+    {x = 3642.0, y = 372.5, r = 26.0, sp = 1.05, ph = 2.0},
+    {x = 7562.0, y = 370.8, r = 26.0, sp = 0.90, ph = 2.0},
+    {x = 7760.0, y = 373.0, r = 26.0, sp = 1.05, ph = 3.0},
+    {x = 10220.0, y = 370.8, r = 26.0, sp = 0.90, ph = 3.0},
+    {x = 10432.0, y = 373.0, r = 26.0, sp = 1.05, ph = 4.0},
+    {x = 11579.0, y = 355.0, r = 26.0, sp = 0.90, ph = 4.0},
+    {x = 11824.0, y = 355.0, r = 26.0, sp = 1.05, ph = 5.0},
 }
 
 local S = new_global_obj("duskward_demo", "state")
@@ -274,11 +390,18 @@ local function reset_state()
     S.j_hip_l = 0
     S.j_hip_r = 0
     S.j_grab = 0
+    S.j_sev1 = 0
+    S.j_sev2 = 0
+    S.j_sev3 = 0
+    S.j_sev4 = 0
+    S.j_sev5 = 0
     S.rope_tip = 0
     S.rope_prev = 0
     S.rope_grab_idx = -1
     S.rope_grab_body = 0
     S.rope_grab_prev = 0
+    S.rope_climb_pos = -1.0
+    S.rope_climb_sfx_t = 0.0
     S.rope_climb_t = 0.0
     S.crate_action = 0
     S.walker_tex = 0
@@ -469,12 +592,11 @@ local function make_part(kind, x, y, hx, hy, density)
 end
 
 local function set_limbs_sensor(sensor)
-    local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 5 do
-        if parts[i] ~= 0 then
-            phys_set_sensor(parts[i], sensor)
-        end
-    end
+    if S.hd_head ~= 0 then phys_set_sensor(S.hd_head, sensor) end
+    if S.hd_arm_l ~= 0 then phys_set_sensor(S.hd_arm_l, sensor) end
+    if S.hd_arm_r ~= 0 then phys_set_sensor(S.hd_arm_r, sensor) end
+    if S.hd_leg_l ~= 0 then phys_set_sensor(S.hd_leg_l, sensor) end
+    if S.hd_leg_r ~= 0 then phys_set_sensor(S.hd_leg_r, sensor) end
 end
 
 local function build_ragdoll()
@@ -565,6 +687,10 @@ local function destroy_entities(tag)
     local n = ent_count(tag)
     for i = 0, n - 1 do
         local e = ent_at(i, tag)
+        local j = to_int(ent_num(e, 1))
+        if j ~= 0 then
+            phys_joint_destroy(j)
+        end
         local b = to_int(ent_num(e, 0))
         if b ~= 0 then
             phys_destroy(b)
@@ -617,6 +743,7 @@ local function reset_boulder()
         return
     end
     local by = slope_y(BOULDER_X) - 205.0
+    phys_set_sensor(S.boulder, false)
     phys_set_kinematic(S.boulder, true)
     phys_set_pos(S.boulder, BOULDER_X, by)
     phys_set_vel(S.boulder, 0.0, 0.0)
@@ -634,6 +761,11 @@ local function reset_scene()
     if S.j_hip_l ~= 0 then phys_joint_destroy(S.j_hip_l); S.j_hip_l = 0 end
     if S.j_hip_r ~= 0 then phys_joint_destroy(S.j_hip_r); S.j_hip_r = 0 end
     if S.j_grab ~= 0 then phys_joint_destroy(S.j_grab); S.j_grab = 0 end
+    if S.j_sev1 ~= 0 then phys_joint_destroy(S.j_sev1); S.j_sev1 = 0 end
+    if S.j_sev2 ~= 0 then phys_joint_destroy(S.j_sev2); S.j_sev2 = 0 end
+    if S.j_sev3 ~= 0 then phys_joint_destroy(S.j_sev3); S.j_sev3 = 0 end
+    if S.j_sev4 ~= 0 then phys_joint_destroy(S.j_sev4); S.j_sev4 = 0 end
+    if S.j_sev5 ~= 0 then phys_joint_destroy(S.j_sev5); S.j_sev5 = 0 end
 
     if S.hd_head ~= 0 then phys_destroy(S.hd_head); S.hd_head = 0 end
     if S.hd_torso ~= 0 then phys_destroy(S.hd_torso); S.hd_torso = 0 end
@@ -699,6 +831,12 @@ local function reset_scene()
     end
     S.cam_x = SPAWN_X + 72.0
     S.cam_y = 270.0
+    S.cam_snap = 1
+    S.rope_grab_idx = -1
+    S.rope_grab_body = 0
+    S.rope_grab_prev = 0
+    S.rope_climb_pos = -1.0
+    S.rope_climb_sfx_t = 0.0
 end
 
 local function release_rope()
@@ -710,11 +848,27 @@ local function release_rope()
     S.rope_grab_idx = -1
     S.rope_grab_body = 0
     S.rope_grab_prev = 0
+    S.rope_climb_pos = -1.0
+    S.rope_climb_sfx_t = 0.0
     S.rope_climb_t = 0.0
 end
 
 local function release_crate()
     S.crate_grabbed = 0
+end
+
+local function sever_limb(b, ox, oy)
+    if b == 0 then return 0 end
+    local tx = S.sev_tx; local ty = S.sev_ty
+    local bx = tx + ox; local by = ty + oy
+    phys_set_pos(b, bx, by)
+    phys_set_rot(b, 0.0)
+    phys_set_vel(b, S.sev_vx, S.sev_vy)
+    phys_set_ang_vel(b, 0.0)
+    phys_wake(b)
+    local j = phys_joint_rope(S.hd_torso, b, tx, ty, bx, by, 48.0)
+    phys_apply_impulse(b, ox * 9.0, oy * 9.0 - 95.0, bx, by)
+    return j
 end
 
 local function sever_hero(reason)
@@ -743,22 +897,17 @@ local function sever_hero(reason)
     local tvy = phys_vy(S.hd_torso)
     set_limbs_sensor(false)
     phys_set_fixed_rot(S.hd_torso, false)
-    local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    local offs = {{0.0, -24.0}, {-9.0, 1.0}, {9.0, 1.0}, {-5.5, 27.0}, {5.5, 27.0}}
-    for i = 1, 5 do
-        local b = parts[i]
-        if b ~= 0 then
-            local bx = tx + offs[i][1]
-            local by = ty + offs[i][2]
-            phys_set_pos(b, bx, by)
-            phys_set_rot(b, 0.0)
-            phys_set_vel(b, tvx, tvy)
-            phys_set_ang_vel(b, 0.0)
-            phys_wake(b)
-            phys_joint_rope(S.hd_torso, b, tx, ty, bx, by, 48.0)
-            phys_apply_impulse(b, (bx - tx) * 9.0, (by - ty) * 9.0 - 95.0, bx, by)
-        end
-    end
+    if S.j_sev1 ~= 0 then phys_joint_destroy(S.j_sev1); S.j_sev1 = 0 end
+    if S.j_sev2 ~= 0 then phys_joint_destroy(S.j_sev2); S.j_sev2 = 0 end
+    if S.j_sev3 ~= 0 then phys_joint_destroy(S.j_sev3); S.j_sev3 = 0 end
+    if S.j_sev4 ~= 0 then phys_joint_destroy(S.j_sev4); S.j_sev4 = 0 end
+    if S.j_sev5 ~= 0 then phys_joint_destroy(S.j_sev5); S.j_sev5 = 0 end
+    S.sev_tx = tx; S.sev_ty = ty; S.sev_vx = tvx; S.sev_vy = tvy
+    S.j_sev1 = sever_limb(S.hd_head, 0.0, -24.0)
+    S.j_sev2 = sever_limb(S.hd_arm_l, -9.0, 1.0)
+    S.j_sev3 = sever_limb(S.hd_arm_r, 9.0, 1.0)
+    S.j_sev4 = sever_limb(S.hd_leg_l, -5.5, 27.0)
+    S.j_sev5 = sever_limb(S.hd_leg_r, 5.5, 27.0)
     phys_wake(S.hd_torso)
     camera_shake(0.38)
     audio_play("brick", 0.7)
@@ -781,19 +930,42 @@ local function ground_profile(x)
     if x <= 540.0 then
         return GROUND_Y
     end
-    if x < 800.0 then
-        local t = (x - 540.0) / 260.0
+    if x < 940.0 then
+        local sn = math.sin((x - 540.0) / 400.0 * math.pi)
+        return GROUND_Y - 12.0 * sn * sn
+    end
+    if x < 1200.0 then
+        local t = (x - 940.0) / 260.0
         local ease = t * t * (3.0 - 2.0 * t)
-        return GROUND_Y - ease * (11.0 * math.sin(t * math.pi) + 3.5 * math.sin(x * 0.03))
+        return GROUND_Y - ease * (11.0 * math.sin(t * math.pi) + 3.5 * math.sin((x - 400.0) * 0.03))
     end
     if x < CHASM_X0 then
-        local t = (x - 800.0) / (CHASM_X0 - 800.0)
+        local t = (x - 1200.0) / (CHASM_X0 - 1200.0)
         return GROUND_Y + 9.0 * t + 5.0 * math.sin(x * 0.016) + 2.6 * math.sin(x * 0.037 + 0.6)
     end
     if x >= CHASM_X1 and x < STEP_X0 then
+        if x >= 3200.0 then
+            -- Gentle raised mounds in the quiet forest between mechanisms.
+            -- All mechanism clearings remain flat for jumping and pushing.
+            if x > 3260.0 and x < 3770.0 then
+                local sn = math.sin((x - 3260.0) / 510.0 * math.pi)
+                return GROUND_Y - 15.0 * sn * sn
+            elseif x > 3960.0 and x < 4480.0 then
+                local t = (x - 3960.0) / 520.0
+                local sn = math.sin(t * 2.0 * math.pi)
+                if t < 0.5 then return GROUND_Y - 17.0 * sn * sn end
+                return GROUND_Y - 12.24 * sn * sn
+            elseif x > 4870.0 and x < 5390.0 then
+                local t = (x - 4870.0) / 520.0
+                local sn = math.sin(t * 2.0 * math.pi)
+                if t < 0.5 then return GROUND_Y - 17.0 * sn * sn end
+                return GROUND_Y - 12.24 * sn * sn
+            end
+            return GROUND_Y
+        end
         local wave = 5.5 * math.sin(x * 0.013 + 0.4) + 3.0 * math.sin(x * 0.031)
-        if x > 2460.0 then
-            wave = wave * 0.25
+        if x > 3100.0 then
+            wave = wave * (1.0 - (x - 3100.0) / 100.0)
         end
         local lip = 0.0
         if x < CHASM_X1 + 90.0 then
@@ -801,39 +973,52 @@ local function ground_profile(x)
         end
         return GROUND_Y + wave + lip
     end
+    if x > 7430.0 and x < 7870.0 then
+        local sn = math.sin((x - 7430.0) / 440.0 * math.pi)
+        return 490.0 - 14.0 * sn * sn
+    end
+    if x > 10078.0 and x < 10550.0 then
+        local sn = math.sin((x - 10078.0) / 472.0 * math.pi)
+        return 490.0 - 14.0 * sn * sn
+    end
     return GROUND_Y
 end
 
 -- Highest walkable surface (smallest y) under the hero: terrain blocks + crate/prop tops.
 -- Returns 9999.0 over the open cliff chasm (920..1250).
+local function consider_support(best, top, feet, prev_feet, vy, allow_step_up, wet)
+    if top >= best then
+        return best
+    end
+    local from_above = prev_feet <= top + 8.0 or feet <= top + 8.0
+    if from_above and feet >= top - 10.0 and vy >= -30.0 then
+        return top
+    elseif S.on_ground == 1 and math.abs(feet - top) <= (allow_step_up and 36.0 or 10.0) then
+        return top
+    elseif wet and feet >= top - 12.0 and feet <= top + 28.0 then
+        return top
+    end
+    return best
+end
+
 local function find_support(x, feet, prev_feet, vy)
     local best = 9999.0
-    local function consider(top, inside, allow_step_up)
-        if not inside or top >= best then
-            return
-        end
-        local from_above = prev_feet <= top + 8.0 or feet <= top + 8.0
-        if from_above and feet >= top - 10.0 and vy >= -30.0 then
-            best = top
-        elseif S.on_ground == 1 and math.abs(feet - top) <= (allow_step_up and 36.0 or 10.0) then
-            best = top
-        elseif in_water() and feet >= top - 12.0 and feet <= top + 28.0 then
-            best = top
-        end
-    end
+    local wet = in_water()
 
     for i = 1, #TERRAIN_RECTS do
         local r = TERRAIN_RECTS[i]
-        local inside = (x + HERO_HALF_W * 0.65 >= r.x0) and (x - HERO_HALF_W * 0.65 <= r.x1)
-        local top = r.top
-        if r.kind == "ground" and r.top == GROUND_Y then
-            top = ground_profile(x)
+        if (x + HERO_HALF_W * 0.65 >= r.x0) and (x - HERO_HALF_W * 0.65 <= r.x1) then
+            local top = r.top
+            if r.kind == "ground" and r.top == GROUND_Y then
+                top = ground_profile(x)
+            end
+            best = consider_support(best, top, feet, prev_feet, vy,
+                                    r.kind == "bank" or r.kind == "shore" or r.kind == "ground", wet)
         end
-        consider(top, inside, r.kind == "bank" or r.kind == "shore" or r.kind == "ground")
     end
 
     if x + HERO_HALF_W * 0.65 >= SLOPE_X0 and x - HERO_HALF_W * 0.65 <= SLOPE_X1 then
-        consider(slope_y(x), true, true)
+        best = consider_support(best, slope_y(x), feet, prev_feet, vy, true, wet)
     end
 
     local n = ent_count(TAG_PROP)
@@ -844,8 +1029,9 @@ local function find_support(x, feet, prev_feet, vy)
             local px = phys_x(b)
             local sx = ent_num(e, 3)
             local sy = ent_num(e, 4)
-            local top = phys_y(b) - sy
-            consider(top, math.abs(x - px) <= sx + HERO_HALF_W * 0.6, false)
+            if math.abs(x - px) <= sx + HERO_HALF_W * 0.6 then
+                best = consider_support(best, phys_y(b) - sy, feet, prev_feet, vy, false, wet)
+            end
         end
     end
     return best
@@ -861,13 +1047,12 @@ local function teleport_hero(nx, ny)
     end
     local dx = nx - phys_x(S.hd_torso)
     local dy = ny - phys_y(S.hd_torso)
-    local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 6 do
-        local b = parts[i]
-        if b ~= 0 then
-            phys_set_pos(b, phys_x(b) + dx, phys_y(b) + dy)
-        end
-    end
+    if S.hd_head ~= 0 then phys_set_pos(S.hd_head, phys_x(S.hd_head) + dx, phys_y(S.hd_head) + dy) end
+    phys_set_pos(S.hd_torso, phys_x(S.hd_torso) + dx, phys_y(S.hd_torso) + dy)
+    if S.hd_arm_l ~= 0 then phys_set_pos(S.hd_arm_l, phys_x(S.hd_arm_l) + dx, phys_y(S.hd_arm_l) + dy) end
+    if S.hd_arm_r ~= 0 then phys_set_pos(S.hd_arm_r, phys_x(S.hd_arm_r) + dx, phys_y(S.hd_arm_r) + dy) end
+    if S.hd_leg_l ~= 0 then phys_set_pos(S.hd_leg_l, phys_x(S.hd_leg_l) + dx, phys_y(S.hd_leg_l) + dy) end
+    if S.hd_leg_r ~= 0 then phys_set_pos(S.hd_leg_r, phys_x(S.hd_leg_r) + dx, phys_y(S.hd_leg_r) + dy) end
 end
 
 local function sync_limbs_velocity()
@@ -876,12 +1061,11 @@ local function sync_limbs_velocity()
     end
     local vx = phys_vx(S.hd_torso)
     local vy = phys_vy(S.hd_torso)
-    local parts = {S.hd_head, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 5 do
-        if parts[i] ~= 0 then
-            phys_set_vel(parts[i], vx, vy)
-        end
-    end
+    if S.hd_head ~= 0 then phys_set_vel(S.hd_head, vx, vy) end
+    if S.hd_arm_l ~= 0 then phys_set_vel(S.hd_arm_l, vx, vy) end
+    if S.hd_arm_r ~= 0 then phys_set_vel(S.hd_arm_r, vx, vy) end
+    if S.hd_leg_l ~= 0 then phys_set_vel(S.hd_leg_l, vx, vy) end
+    if S.hd_leg_r ~= 0 then phys_set_vel(S.hd_leg_r, vx, vy) end
 end
 
 local function checkpoint_respawn()
@@ -950,35 +1134,82 @@ local function rope_seg_body(idx)
     return to_int(ent_num(e, 0))
 end
 
+local function rope_point_at(pos, smooth)
+    local n = ent_count(TAG_ROPE)
+    if n < 2 then
+        return 0.0, 0.0, 0.0
+    end
+    local p = clamp(pos, 1.0, n - 1.0)
+    local i0 = math.floor(p)
+    local i1 = math.min(n - 1, i0 + 1)
+    local frac = p - i0
+    local b0 = rope_seg_body(i0)
+    local b1 = rope_seg_body(i1)
+    if b0 == 0 then b0 = S.rope_tip end
+    if b1 == 0 then b1 = b0 end
+    if b0 == 0 then return 0.0, 0.0, 0.0 end
+    local x0 = smooth and phys_smooth_x(b0) or phys_x(b0)
+    local y0 = smooth and phys_smooth_y(b0) or phys_y(b0)
+    local x1 = smooth and phys_smooth_x(b1) or phys_x(b1)
+    local y1 = smooth and phys_smooth_y(b1) or phys_y(b1)
+    local rx = x0 + (x1 - x0) * frac
+    local ry = y0 + (y1 - y0) * frac
+    local tx = x0 - x1
+    local ty = y1 - y0
+    if i0 == i1 then
+        local bp = i0 > 0 and rope_seg_body(i0 - 1) or S.rope_anchor
+        if bp ~= 0 then
+            local px = smooth and phys_smooth_x(bp) or phys_x(bp)
+            local py = smooth and phys_smooth_y(bp) or phys_y(bp)
+            tx = px - x0
+            ty = y0 - py
+        end
+    end
+    local tilt = clamp(math.atan2(tx, ty) * 57.2958 * 0.65, -24.0, 24.0)
+    return rx, ry, tilt
+end
+
 local function find_nearest_rope_segment()
     if S.hd_torso == 0 then
-        return -1, 0, 0
+        return -1.0, 0, 0
     end
     local hx = phys_x(S.hd_torso)
     local hy = phys_y(S.hd_torso) - 14.0
     local n = ent_count(TAG_ROPE)
+    local best_pos = -1.0
     local best_idx = -1
     local best_body = 0
     local best_d2 = ROPE_GRAB_R * ROPE_GRAB_R
-    for i = 1, n - 1 do
-        local b = rope_seg_body(i)
-        if b ~= 0 then
-            local dx = hx - phys_x(b)
-            local dy = hy - phys_y(b)
+    for i = 1, n - 2 do
+        local b0 = rope_seg_body(i)
+        local b1 = rope_seg_body(i + 1)
+        if b0 ~= 0 and b1 ~= 0 then
+            local ax = phys_x(b0); local ay = phys_y(b0)
+            local bx = phys_x(b1); local by = phys_y(b1)
+            local sx = bx - ax; local sy = by - ay
+            local slen2 = sx * sx + sy * sy
+            local t = 0.0
+            if slen2 > 1e-4 then
+                t = clamp(((hx - ax) * sx + (hy - ay) * sy) / slen2, 0.0, 1.0)
+            end
+            local cx = ax + sx * t
+            local cy = ay + sy * t
+            local dx = hx - cx; local dy = hy - cy
             local d2 = dx * dx + dy * dy
             if d2 <= best_d2 then
                 best_d2 = d2
-                best_idx = i
-                best_body = b
+                best_pos = clamp(i + t, 2.0, n - 1.0)
+                best_idx = clamp(math.floor(best_pos + 0.5), 2, n - 1)
+                best_body = rope_seg_body(best_idx)
             end
         end
     end
-    if best_idx < 0 then
-        return -1, 0, 0
+    if best_pos < 0.0 then
+        return -1.0, 0, 0
     end
     local prev_b = best_idx > 0 and rope_seg_body(best_idx - 1) or S.rope_anchor
     if prev_b == 0 then prev_b = S.rope_anchor end
-    return best_idx, best_body, prev_b
+    return best_pos, best_body, prev_b
 end
 
 local function near_rope()
@@ -1175,10 +1406,11 @@ local function do_jump(launch_dir)
     audio_play("jump", 0.5)
 end
 
-local function attach_rope_segment(idx)
+local function attach_rope_segment(pos, keep_vel)
     local n = ent_count(TAG_ROPE)
     if n < 2 then return false end
-    local cidx = clamp(idx, 2, n - 1)
+    local cpos = clamp(pos, 2.0, n - 1.0)
+    local cidx = clamp(math.floor(cpos + 0.5), 2, n - 1)
     local body = rope_seg_body(cidx)
     if body == 0 then return false end
     local prev_b = rope_seg_body(cidx - 1)
@@ -1187,13 +1419,17 @@ local function attach_rope_segment(idx)
         phys_joint_destroy(S.j_grab)
         S.j_grab = 0
     end
-    local rx = phys_x(body)
-    local ry = phys_y(body)
+    local rx, ry = rope_point_at(cpos, false)
     local hang_y = ry + 54.0
     teleport_hero(rx, hang_y)
-    phys_set_vel(S.hd_torso, phys_vx(S.hd_torso) * 0.75, phys_vy(S.hd_torso) * 0.35)
+    if not keep_vel then
+        phys_set_vel(S.hd_torso, phys_vx(S.hd_torso) * 0.75, phys_vy(S.hd_torso) * 0.35)
+    else
+        phys_set_vel(S.hd_torso, phys_vx(S.hd_torso), phys_vy(body))
+    end
     sync_limbs_velocity()
-    S.j_grab = phys_joint_distance(S.hd_torso, body, rx, ry, rx, ry)
+    S.j_grab = phys_joint_distance(S.hd_torso, body, rx, ry, phys_x(body), phys_y(body))
+    S.rope_climb_pos = cpos
     S.rope_grab_idx = cidx
     S.rope_grab_body = body
     S.rope_grab_prev = prev_b
@@ -1211,7 +1447,7 @@ local function toggle_rope()
         return
     end
     local idx = find_nearest_rope_segment()
-    if idx >= 0 and attach_rope_segment(idx) then
+    if idx >= 0.0 and attach_rope_segment(idx, false) then
         audio_play("coin", 0.45)
     end
 end
@@ -1551,7 +1787,7 @@ local function update_mechanisms(dt)
                 S.boulder_dust_t = 0.75
                 S.boulder_dust_x = bx
             end
-            if S.boulder_landed == 1 and bx < GAP_X0 - 4.0 then
+            if S.boulder_landed == 1 and bx < BOULDER_PIT_X0 - 4.0 then
                 -- Running outpaces the boulder; walking or waiting lets it catch up.
                 S.boulder_speed = math.min(220.0, S.boulder_speed + 45.0 * dt)
                 local vx = S.boulder_speed
@@ -1565,13 +1801,22 @@ local function update_mechanisms(dt)
                 phys_set_vel(S.boulder, vx, vy)
                 phys_set_ang_vel(S.boulder, vx / BOULDER_R)
             end
-            if by > 900.0 or bx > GAP_X0 - 10.0 then
-                if bx > GAP_X0 - 10.0 and by < 565.0 and bx < GAP_X0 + 70.0 then
-                    -- Let it visibly tumble off the edge into the gap before resetting.
-                    phys_set_vel(S.boulder, 170.0, phys_vy(S.boulder))
-                else
-                    reset_boulder()
+            if bx >= BOULDER_PIT_X0 - 10.0 then
+                if bx < BOULDER_PIT_X0 + 48.0 and by < 580.0 then
+                    phys_set_vel(S.boulder, math.max(175.0, phys_vx(S.boulder)), phys_vy(S.boulder))
                 end
+                if bx >= BOULDER_PIT_X0 + 6.0 then
+                    -- Plunge freely into the abyss without snagging on the ferry platform.
+                    phys_set_sensor(S.boulder, true)
+                end
+            end
+            if by > 960.0 then
+                S.boulder_live = 2
+                phys_set_kinematic(S.boulder, true)
+                phys_set_sensor(S.boulder, true)
+                phys_set_pos(S.boulder, -9999.0, -9999.0)
+                phys_set_vel(S.boulder, 0.0, 0.0)
+                phys_set_ang_vel(S.boulder, 0.0)
             end
             if S.boulder_live == 1 and S.alive == 1 and S.hd_torso ~= 0 then
                 local dx = phys_x(S.hd_torso) - bx
@@ -1827,22 +2072,23 @@ local function update_controls(dt)
         S.climbing = 0
     end
 
-    -- Climb up / down along the rope while grabbed using W/S or Up/Down.
+    -- Smooth continuous climbing up/down along the rope while grabbed (W/S or Up/Down).
     if S.grabbed == 1 then
         local vax = vertical_axis()
         if vax ~= 0.0 then
-            S.rope_climb_t = S.rope_climb_t - dt
-            if S.rope_climb_t <= 0.0 then
-                local step_dir = vax < 0.0 and -1 or 1
-                local next_idx = clamp(S.rope_grab_idx + step_dir, 2, ent_count(TAG_ROPE) - 1)
-                if next_idx ~= S.rope_grab_idx then
-                    attach_rope_segment(next_idx)
-                    audio_play_pitched("paddle", 0.22, 0.9)
+            local n = ent_count(TAG_ROPE)
+            local cur_pos = S.rope_climb_pos >= 0.0 and S.rope_climb_pos or S.rope_grab_idx
+            local next_pos = clamp(cur_pos + vax * 5.2 * dt, 2.0, n - 1.0)
+            if math.abs(next_pos - cur_pos) > 1e-4 then
+                attach_rope_segment(next_pos, true)
+                S.rope_climb_sfx_t = S.rope_climb_sfx_t - dt
+                if S.rope_climb_sfx_t <= 0.0 then
+                    audio_play_pitched("paddle", 0.18, 0.92)
+                    S.rope_climb_sfx_t = 0.24
                 end
-                S.rope_climb_t = 0.13
             end
         else
-            S.rope_climb_t = 0.0
+            S.rope_climb_sfx_t = 0.0
         end
     end
 
@@ -1943,13 +2189,20 @@ local function apply_hero_buoyancy(body, dt)
 end
 
 local function apply_water(dt)
-    local parts = {S.hd_head, S.hd_torso, S.hd_arm_l, S.hd_arm_r, S.hd_leg_l, S.hd_leg_r}
-    for i = 1, 6 do
-        if S.alive == 1 then
-            apply_hero_buoyancy(parts[i], dt)
-        else
-            apply_buoyancy(parts[i], 1.56, dt)
-        end
+    if S.alive == 1 then
+        apply_hero_buoyancy(S.hd_head, dt)
+        apply_hero_buoyancy(S.hd_torso, dt)
+        apply_hero_buoyancy(S.hd_arm_l, dt)
+        apply_hero_buoyancy(S.hd_arm_r, dt)
+        apply_hero_buoyancy(S.hd_leg_l, dt)
+        apply_hero_buoyancy(S.hd_leg_r, dt)
+    else
+        apply_buoyancy(S.hd_head, 1.56, dt)
+        apply_buoyancy(S.hd_torso, 1.56, dt)
+        apply_buoyancy(S.hd_arm_l, 1.56, dt)
+        apply_buoyancy(S.hd_arm_r, 1.56, dt)
+        apply_buoyancy(S.hd_leg_l, 1.56, dt)
+        apply_buoyancy(S.hd_leg_r, 1.56, dt)
     end
     local n = ent_count(TAG_PROP)
     for i = 0, n - 1 do
@@ -2048,6 +2301,42 @@ end
 
 local CAM_RAMP = 160.0
 
+local function cam_target_zoom(hx)
+    local want = 1.0
+    local h = CAM_RAMP * 0.5
+    want = want + (1.04 - want) * zone_weight(hx, 1160.0 - h, 1160.0 + h, 3200.0 - h, 3200.0 + h)
+    want = want + (1.03 - want) * zone_weight(hx, 3200.0 - h, 3200.0 + h, SLOPE_X0 - h, SLOPE_X0 + h)
+    want = want + (0.90 - want) * zone_weight(hx, SLOPE_X0 - h, SLOPE_X0 + h, WATER_X0 - h, WATER_X0 + h)
+    want = want + (0.88 - want) * zone_weight(hx, WATER_X0 - h, WATER_X0 + h, FAR_SHORE_X0 - h, FAR_SHORE_X0 + h)
+    if hx > FAR_SHORE_X0 - h then
+        want = want + (0.96 - want) * smoothstep(FAR_SHORE_X0 - h, FAR_SHORE_X0 + h, hx)
+    end
+    want = want + (0.68 - want) * zone_weight(hx, 1680.0 - h, 1680.0 + h, 2540.0 - h, 2540.0 + h)
+    want = want + (0.80 - want) * zone_weight(hx, 8440.0, 8680.0, 9310.0, 9470.0)
+    if S.portrait ~= 1 then
+        -- Widen the cavern framing so the rope and vault remain visible above
+        -- the deeper view into each abyss.
+        h = zone_weight(hx, CHASM_X0 - 480.0, CHASM_X0 - 80.0, CHASM_X1 + 100.0, CHASM_X1 + 480.0)
+        want = want + (0.53 - want) * h
+        h = zone_weight(hx, GAP_X0 - 480.0, GAP_X0 - 80.0, GAP_X1 + 100.0, GAP_X1 + 480.0)
+        want = want + (0.74 - want) * h
+    end
+    return want
+end
+
+local function abyss_camera_offset(hx, hy)
+    local rope_w = zone_weight(hx, CHASM_X0 - 480.0, CHASM_X0 - 80.0, CHASM_X1 + 100.0, CHASM_X1 + 480.0)
+    local pit_w = zone_weight(hx, BOULDER_PIT_X0 - 400.0, BOULDER_PIT_X0 - 70.0,
+                              BOULDER_PIT_X1 + 100.0, BOULDER_PIT_X1 + 480.0)
+    local ferry_w = zone_weight(hx, GAP_X0 - 480.0, GAP_X0 - 80.0, GAP_X1 + 100.0, GAP_X1 + 480.0)
+    -- Follow a hero climbing high up the rope without a sudden change.
+    rope_w = rope_w * (0.25 + 0.75 * smoothstep(140.0, 330.0, hy))
+    if S.portrait == 1 then
+        return 95.0 * math.max(rope_w, pit_w, ferry_w)
+    end
+    return 176.0 * rope_w + 124.0 * pit_w + 151.0 * ferry_w
+end
+
 local function update_camera(dt)
     S.vw = viewport_logical_w()
     S.vh = viewport_logical_h()
@@ -2106,14 +2395,18 @@ local function update_camera(dt)
     local target_cy = ref_ground - (ground_frac - 0.5) * S.vh
     -- Grand chamber: lift the framing so the high vault stays in view.
     if S.portrait == 0 then
-        local chamber_w = zone_weight(hx, 1280.0 - CAM_RAMP * 0.5, 1280.0 + CAM_RAMP * 0.5,
-                                      2140.0 - CAM_RAMP * 0.5, 2140.0 + CAM_RAMP * 0.5)
+        local chamber_w = zone_weight(hx, 1680.0 - CAM_RAMP * 0.5, 1680.0 + CAM_RAMP * 0.5,
+                                      2540.0 - CAM_RAMP * 0.5, 2540.0 + CAM_RAMP * 0.5)
         target_cy = target_cy - 110.0 * chamber_w
-        local ferry_w = zone_weight(hx, 3640.0, 3880.0, 4510.0, 4670.0)
+        local ferry_w = zone_weight(hx, 8440.0, 8680.0, 9310.0, 9470.0)
         target_cy = target_cy - 45.0 * ferry_w
     end
 
-    if S.frame <= 2 then
+    -- Ease downward on approaching every chasm to reveal a deep vertical drop.
+    target_cy = target_cy + abyss_camera_offset(hx, hy)
+
+    local snap = S.frame <= 2 or S.cam_snap == 1
+    if snap then
         S.cam_x = target_cx
         S.cam_y = target_cy
     else
@@ -2124,23 +2417,10 @@ local function update_camera(dt)
     -- Zone zoom: 1.0 in the start glade (keeps smoke framing), closer in the
     -- cavern, slightly wider on the boulder slope and the open river valley.
     -- Zone edges blend over CAM_RAMP so zoom never steps.
-    local want_zoom = 1.0
-    local function blend_zone(zoom, a, b, c, d)
-        want_zoom = want_zoom + (zoom - want_zoom) * zone_weight(hx, a, b, c, d)
-    end
-    local h = CAM_RAMP * 0.5
-    blend_zone(1.04, 760.0 - h, 760.0 + h, 2720.0 - h, 2720.0 + h)
-    blend_zone(1.03, 2720.0 - h, 2720.0 + h, 3180.0 - h, 3180.0 + h)
-    blend_zone(0.90, 3180.0 - h, 3180.0 + h, WATER_X0 - h, WATER_X0 + h)
-    blend_zone(0.88, WATER_X0 - h, WATER_X0 + h, FAR_SHORE_X0 - h, FAR_SHORE_X0 + h)
-    if hx > FAR_SHORE_X0 - h then
-        want_zoom = want_zoom + (0.96 - want_zoom) * smoothstep(FAR_SHORE_X0 - h, FAR_SHORE_X0 + h, hx)
-    end
-    -- Grand chamber zoom overrides the cavern zoom, blended at its edges.
-    blend_zone(0.68, 1280.0 - h, 1280.0 + h, 2140.0 - h, 2140.0 + h)
-    blend_zone(0.80, 3640.0, 3880.0, 4510.0, 4670.0)
-    if S.frame <= 2 then
+    local want_zoom = cam_target_zoom(hx)
+    if snap then
         S.zoom = want_zoom
+        S.cam_snap = 0
     else
         S.zoom = S.zoom + (want_zoom - S.zoom) * exp_k(2.4, dt)
     end
@@ -2208,39 +2488,64 @@ local function draw_parallax_strip_clipped(tex, factor, y, tile_w, tile_h, r, g,
     end
 end
 
--- Continues a cavern parallax strip below y = 520 (where the art ends): the
--- bottom rows of the texture are repeated downward in short bands, each tinted
--- darker than the last, so the stone pillars descend into the chasm gloom.
-local function draw_cave_depth_pillars(tex, factor, r, g, b, a, left, vw, deep_bot)
-    if tex == 0 then
-        return
+-- Both caverns use one continuous mountain wall from the vault into the abyss.
+-- Depth shading is baked into the same textures, so there is no break at the rim.
+local function draw_cave_mountain(left, vw)
+    local _, top, _, vh = view_rect()
+    local c0, c1 = S.cave_clip0, S.cave_clip1
+    local bottom = math.max(1080.0, top + vh + 200.0)
+    if top < -520.0 then
+        draw_quad(c0, top - 40.0, c1 - c0, -480.0 - top + 1.0, 0.075, 0.082, 0.096, 1.0)
     end
-    local tw, th = sprite_width(tex), sprite_height(tex)
-    local src_h = th * 0.10
-    local scroll = left * factor
-    local x0 = left - ((left - scroll) % 1024.0) - 1024.0
-    local v0 = math.max(S.cave_clip0, left - 20.0)
-    local v1 = math.min(S.cave_clip1, left + vw + 20.0)
-    local band = 36.0
-    local y = 518.0
-    local i = 0
-    while y < deep_bot do
-        local fade = math.max(0.18, 1.0 - i * 0.075)
-        local x = x0
-        while x < v1 do
-            local cx0 = math.max(x, v0)
-            local cx1 = math.min(x + 1024.0, v1)
-            if cx1 > cx0 then
-                sprite_draw_flip_tinted(tex, ((cx0 - x) / 1024.0) * tw, th - src_h,
-                                        ((cx1 - cx0) / 1024.0) * tw, src_h,
-                                        cx0, y, cx1 - cx0, band + 1.0, 0.0, 0.0,
-                                        r * fade, g * fade, b * fade, a)
+    if S.cave_bg_far_tex == 0 then
+        draw_quad(c0, -520.0, c1 - c0, 1600.0, 0.09, 0.10, 0.12, 1.0)
+    end
+    if bottom > 1080.0 then
+        draw_quad(c0, 1079.0, c1 - c0, bottom - 1079.0, 0.008, 0.009, 0.012, 1.0)
+    end
+    -- Specify each full layer once; horizontal clipping only trims cave mouths.
+    draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -520.0, 1280.0, 1600.0, 1.0, 1.0, 1.0, 1.0, left, vw)
+    draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -520.0, 1280.0, 1600.0, 1.0, 1.0, 1.0, 1.0, left, vw)
+end
+
+local function draw_first_cave_shell()
+        sprite_draw_region(S.cave_tex, 0.0, 0.0, 1760.0, 1720.0, 1000.0, -1200.0, 1760.0, 1720.0)
+        -- Mirror a low tunnel segment and reverse it back to keep the ceiling continuous.
+        sprite_draw_corners(S.cave_tex, 1640.0, 0.0, 120.0, 1720.0,
+            2880.0, -1200.0, 2760.0, -1200.0, 2760.0, 520.0, 2880.0, 520.0, 1.0, 1.0, 1.0, 1.0)
+        sprite_draw_region(S.cave_tex, 1640.0, 0.0, 120.0, 1720.0, 2880.0, -1200.0, 120.5, 1720.0)
+        sprite_draw_region(S.cave_tex, 1760.0, 0.0, 380.0, 1720.0, 3000.0, -1200.0, 380.0, 1720.0)
+end
+
+local function draw_ferry_cave_shell()
+    local fc = CAV_SHAFTS.ferry
+            for i = 1, #fc.slices do
+                local q = fc.slices[i]
+                -- Slight overlap prevents hairline seams between adjacent slices.
+                local overlap = i < #fc.slices and 0.5 or 0.0
+                for j = 1, #fc.rows do
+                    local row = fc.rows[j]
+                    local oy = j < #fc.rows and 0.5 or 0.0
+                    if q[5] == 1 then
+                        sprite_draw_corners(S.cave_tex, q[1], row[1], q[2], row[2],
+                            q[3] + q[4] + overlap, row[3], q[3], row[3],
+                            q[3], row[3] + row[4] + oy, q[3] + q[4] + overlap, row[3] + row[4] + oy,
+                            1.0, 1.0, 1.0, 1.0)
+                    else
+                        sprite_draw_region(S.cave_tex, q[1], row[1], q[2], row[2],
+                                           q[3], row[3], q[4] + overlap, row[4] + oy)
+                    end
+                end
             end
-            x = x + 1024.0
-        end
-        y = y + band
-        i = i + 1
-    end
+end
+
+local function outdoor_scenery_visible(x)
+    if x > 1138.0 and x < 3058.0 then return false end
+    if x > CAV_SHAFTS.ferry.x0 and x < CAV_SHAFTS.ferry.x1 then return false end
+    if x > CHASM_X0 and x < CHASM_X1 then return false end
+    if x > BOULDER_PIT_X0 and x < BOULDER_PIT_X1 then return false end
+    if x > GAP_X0 and x < GAP_X1 then return false end
+    return true
 end
 
 local function draw_background()
@@ -2290,8 +2595,10 @@ local function draw_background()
             local t = FAR_TREES[i]
             local tw = 160.0 * t.s
             local th = 320.0 * t.s
+            if outdoor_scenery_visible(t.x) then
             sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 16.0,
                                tw, th, 0.46, 0.58, 0.74, 0.66)
+            end
         end
     end
 
@@ -2310,102 +2617,51 @@ local function draw_background()
             local t = MID_TREES[i]
             local tw = 210.0 * t.s
             local th = 420.0 * t.s
-            sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 18.0,
-                               tw, th, 0.76, 0.84, 0.95, 0.90)
+            if not outdoor_scenery_visible(t.x) then
+                -- Keep outdoor forest scenery out of caves and chasms.
+            elseif t.dark == 1 then
+                sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 18.0,
+                                   tw, th, 0.30, 0.38, 0.52, 0.96)
+            else
+                sprite_draw_tinted(S.tree_tex, t.x - tw * 0.5, t.gy - th + 18.0,
+                                   tw, th, 0.76, 0.84, 0.95, 0.90)
+            end
         end
     end
 
-    -- Playable midground: Limbo / Hollow Knight multi-layer parallax cavern
-    -- (0.25x far mist & volumetric light shafts -> 0.45x distant pillars ->
-    --  0.70x mid-near rock columns -> 1.0x darkest near-black solid mountain shell).
+    -- Playable midground: distant stratified mountain wall, nearer craggy
+    -- buttresses, and the darkest near-black solid mountain shell in front.
     if S.cave_tex ~= 0 then
-        if left + vw > 718.0 and left < 2438.0 then
-            draw_quad(738.0, -138.0, 1680.0, 658.0, 0.115, 0.162, 0.238, 1.0)
-            if S.glow_tex ~= 0 then
-                local p25 = (left + vw * 0.5 - 1700.0) * 0.30
-                sprite_draw_tinted(S.glow_tex, 1180.0 + p25, -90.0, 1040.0, 560.0, 0.29, 0.41, 0.58, 0.62)
-                draw_set_blend(1)
-                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
-                for i = 1, 3 do
-                    local sh = CAV_SHAFTS[i]
-                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x + p25, -120.0,
-                                               sh.w, 640.0, 0.22, sh.w * 0.5, 320.0, 0.56, 0.74, 0.94, sh.a)
-                end
-                draw_set_blend(0)
-            end
-            S.cave_clip0 = 738.0
-            S.cave_clip1 = 2418.0
-            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, 1080.0, 200.0, 1180.0, 310.0, 0.30, 0.43, 0.60, 0.18)
-            end
-            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
-            -- The cavern backdrop art ends at y = 520. Continue the misty
-            -- interior and its parallax pillars down into the cliff chasm so
-            -- the abyss shows depth instead of a seam or outdoor sky.
-            local _, deep_top, _, deep_vh = view_rect()
-            local deep_bot = math.max(GROUND_Y + 900.0, deep_top + deep_vh + 200.0)
-            draw_quad(738.0, 516.0, 1680.0, deep_bot - 516.0, 0.115, 0.162, 0.238, 1.0)
-            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, deep_bot)
-            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, deep_bot)
+        if left + vw > 1118.0 and left < 3078.0 then
+            S.cave_clip0 = 1138.0
+            S.cave_clip1 = 3058.0
+            draw_cave_mountain(left, vw)
         end
+
 
         -- Tall (portrait) viewports can look above the cave texture's top edge
         -- (world y = -1200). Continue the dark charcoal mountain rock upward so
         -- outdoor sky never peeks out above the mountain.
         local _, cave_top = view_rect()
         if cave_top < -1198.0 then
-            draw_quad(750.0, cave_top - 40.0, 1656.0, -1200.0 - (cave_top - 40.0) + 3.0,
+            draw_quad(1150.0, cave_top - 40.0, 1896.0, -1200.0 - (cave_top - 40.0) + 3.0,
                       0.038, 0.052, 0.082, 1.0)
         end
         -- Layer 1.0x: Darkest near-black solid mountain cross-section shell
         -- (cavern interior is transparent so the parallax layers above shine through).
-        sprite_draw_tinted(S.cave_tex, 600.0, -1200.0, 2140.0, 1720.0, 1.0, 1.0, 1.0, 1.0)
+        draw_first_cave_shell()
         -- Second cavern encloses the ferry gorge between the boulder slope
         -- and the open moonlit river valley.
-        if left + vw > 3660.0 and left < 4610.0 then
-            local fc = CAV_SHAFTS.ferry
-            local f0, f1 = 3748.6, 4516.3
-            local fw = f1 - f0
-            local _, ftop, _, fvh = view_rect()
-            local fbot = math.max(GROUND_Y + 900.0, ftop + fvh + 200.0)
-            draw_quad(f0, -138.0, fw, fbot + 138.0, 0.115, 0.162, 0.238, 1.0)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, f0, -110.0, fw, 650.0, 0.29, 0.41, 0.58, 0.62)
-                sprite_draw_tinted(S.glow_tex, f0, 480.0, fw, 420.0, 0.27, 0.38, 0.54, 0.28)
-                draw_set_blend(1)
-                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
-                for i = 1, #fc.shafts do
-                    local sh = fc.shafts[i]
-                    local pulse = sh.a * (0.90 + 0.10 * math.sin(S.time * 0.6 + i))
-                    sprite_draw_rotated_tinted(S.glow_tex, 0.0, 0.0, gw, gh, sh.x, -120.0,
-                                               sh.w, 760.0, 0.22, sh.w * 0.5, 380.0, 0.56, 0.74, 0.94, pulse)
-                end
-                draw_set_blend(0)
-            end
+        if left + vw > 7960.0 and left < 10050.0 then
+            local f0, f1 = 8048.6, 9956.3
+            local _, ftop = view_rect()
             S.cave_clip0 = f0
             S.cave_clip1 = f1
-            draw_parallax_strip_clipped(S.cave_bg_far_tex, 0.45, -138.0, 1024.0, 658.0, 0.95, 0.98, 1.0, 0.92, left, vw)
-            draw_cave_depth_pillars(S.cave_bg_far_tex, 0.45, 0.95, 0.98, 1.0, 0.80, left, vw, fbot)
-            if S.glow_tex ~= 0 then
-                sprite_draw_tinted(S.glow_tex, f0 + 40.0, 220.0, fw - 80.0, 430.0, 0.30, 0.43, 0.60, 0.18)
-            end
-            draw_parallax_strip_clipped(S.cave_bg_mid_tex, 0.70, -138.0, 1024.0, 658.0, 0.96, 0.98, 1.0, 0.96, left, vw)
-            draw_cave_depth_pillars(S.cave_bg_mid_tex, 0.70, 0.96, 0.98, 1.0, 0.86, left, vw, fbot)
+            draw_cave_mountain(left, vw)
 
-            for i = 1, #fc.slices do
-                local q = fc.slices[i]
-                -- Slight overlap prevents hairline seams between adjacent slices.
-                local overlap = i < #fc.slices and 0.5 or 0.0
-                for j = 1, #fc.rows do
-                    local row = fc.rows[j]
-                    local oy = j < #fc.rows and 0.5 or 0.0
-                    sprite_draw_region(S.cave_tex, q[1], row[1], q[2], row[2],
-                                       q[3], row[3], q[4] + overlap, row[4] + oy)
-                end
-            end
+                draw_ferry_cave_shell()
             if ftop < -1198.0 then
-                draw_quad(3753.2, ftop - 40.0, 752.1, -1200.0 - (ftop - 40.0) + 3.0,
+                draw_quad(8053.2, ftop - 40.0, 1892.1, -1200.0 - (ftop - 40.0) + 3.0,
                           0.038, 0.052, 0.082, 1.0)
             end
         end
@@ -2415,16 +2671,43 @@ local function draw_background()
     -- Drifting twilight mist bands near ground
     if S.glow_tex ~= 0 then
         local drift = (S.time * 14.0) % 420.0
-        for i = -1, 10 do
+        local first = math.floor((left - 520.0 + drift) / 420.0)
+        local last = math.ceil((left + vw + drift) / 420.0)
+        for i = first, last do
             local mx = i * 420.0 - drift
-            sprite_draw_tinted(S.glow_tex, mx, GROUND_Y - 110.0, 520.0, 145.0,
-                               0.58, 0.74, 0.90, 0.12)
+            local me = mx + 520.0
+            if S.cave_tex == 0 or me <= 1138.0
+               or (mx >= 3058.0 and me <= 8048.6) or mx >= 9956.3 then
+                sprite_draw_tinted(S.glow_tex, mx, GROUND_Y - 110.0, 520.0, 145.0,
+                                   0.58, 0.74, 0.90, 0.12)
+            else
+                -- Outdoor ground mist stops at the mountain mouths. The caves
+                -- carry their own faint mist within the continuous rock artwork.
+                local gw, gh = sprite_width(S.glow_tex), sprite_height(S.glow_tex)
+                for part = 1, 3 do
+                    local a0, a1 = mx, me
+                    if part == 1 then
+                        a1 = math.min(me, 1138.0)
+                    elseif part == 2 then
+                        a0 = math.max(mx, 3058.0)
+                        a1 = math.min(me, 8048.6)
+                    else
+                        a0 = math.max(mx, 9956.3)
+                    end
+                    if a1 > a0 then
+                        sprite_draw_flip_tinted(S.glow_tex, (a0 - mx) / 520.0 * gw, 0.0,
+                            (a1 - a0) / 520.0 * gw, gh,
+                            a0, GROUND_Y - 110.0, a1 - a0, 145.0, 0.0, 0.0,
+                            0.58, 0.74, 0.90, 0.12)
+                    end
+                end
+            end
         end
     end
 end
 
 local function draw_chasm_lip(edge_x, side, bot_edge)
-    local top = (edge_x == GAP_X0) and PLAT_TOP or ground_profile(edge_x - side * 2.0)
+    local top = (edge_x == GAP_X0 or edge_x == BOULDER_PIT_X0) and PLAT_TOP or ground_profile(edge_x - side * 2.0)
     local step = 6.0
     local y = top - 2.0
     local depth = 0.0
@@ -2433,7 +2716,7 @@ local function draw_chasm_lip(edge_x, side, bot_edge)
         -- and breaking into irregular teeth.
         local jag = 9.0 * math.sin(depth * 0.071 + side * 1.3) + 5.0 * math.sin(depth * 0.173 + side * 0.4)
             + 3.0 * math.sin(depth * 0.41 + side)
-        local inset = 6.0 + jag - depth * 0.035
+        local inset = 6.0 + jag - math.min(depth, 160.0) * 0.025
         if depth < 14.0 then
             inset = inset + (14.0 - depth) * 0.9  -- rounded, overhanging lip
         end
@@ -2442,11 +2725,16 @@ local function draw_chasm_lip(edge_x, side, bot_edge)
         local inner = edge_x - side * inset
         local x = math.min(outer, inner)
         local w = math.abs(inner - outer)
-        local shade = math.max(0.45, 1.0 - depth / 520.0)
+        local shade = 1.0 - smoothstep(15.0, 285.0, depth)
         draw_quad(x, y, w, step + 1.0, 0.030 * shade + 0.006, 0.040 * shade + 0.008, 0.066 * shade + 0.012, 1.0)
         -- Faint moonlit rim on the broken edge facing the abyss.
         local rim = side < 0.0 and inner - 2.5 or inner
         draw_quad(rim, y, 2.5, step + 1.0, 0.20, 0.29, 0.42, 0.30 * shade)
+        -- Inner rock face distinguishes the vertical wall from the flat ground.
+        local face_w = 12.0 + 6.0 * (0.5 + 0.5 * math.sin(depth * 0.087 + side))
+        local face_x = side < 0.0 and inner - face_w - 2.5 or inner + 2.5
+        draw_quad(face_x, y, face_w, step + 1.0,
+                  0.055 * shade + 0.004, 0.072 * shade + 0.006, 0.108 * shade + 0.011, 1.0)
         y = y + step
         depth = depth + step
     end
@@ -2460,30 +2748,304 @@ local function draw_chasm_lip(edge_x, side, bot_edge)
     end
 end
 
+-- Natural elevated ground, shared by the ladder terrace, boulder slope
+-- and other landings. Collision geometry remains unchanged.
+local function natural_surface_y(x)
+    local y = S.ns_y
+    if S.ns_kind == 1 then
+        local dl = x - STEP_X0
+        local fade = clamp(math.min(dl, SLOPE_X0 - x) / 45.0, 0.0, 1.0)
+        y = STEP_Y + fade * (1.8 * math.sin(x * 0.018) + 1.2 * math.sin(x * 0.047 + 0.8))
+        if dl < 18.0 then
+            local t = 1.0 - clamp(dl / 18.0, 0.0, 1.0)
+            y = y + 5.0 * t * t
+        end
+    elseif S.ns_kind == 2 then
+        local fade = clamp(math.min(x - SLOPE_X0, SLOPE_X1 - x) / 45.0, 0.0, 1.0)
+        y = slope_y(x) + fade * (1.4 * math.sin(x * 0.023) + math.sin(x * 0.061))
+    end
+    return y
+end
+
+local function draw_natural_surface()
+    local left, top, vw, vh = view_rect()
+    local bottom = math.max(S.ns_bottom, top + vh + 80.0)
+    local gx = math.max(S.ns_x0, math.floor((left - 30.0) / 12.0) * 12.0)
+    local ex = math.min(S.ns_x1, left + vw + 30.0)
+    while gx < ex do
+        local nx = math.min(gx + 12.0, ex)
+        local y0 = natural_surface_y(gx)
+        local y1 = natural_surface_y(nx)
+        local gy = (y0 + y1) * 0.5
+        if S.white_tex ~= 0 then
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                gx, y0, nx + 0.6, y1, nx + 0.6, bottom, gx, bottom,
+                0.031, 0.043, 0.071, 1.0)
+        else
+            draw_quad(gx, gy, nx - gx + 0.6, bottom - gy, 0.031, 0.043, 0.071, 1.0)
+        end
+        if S.ground_tex ~= 0 then
+            local u = gx % 512.0
+            local uw = math.min(nx - gx, 512.0 - u)
+            if S.white_tex ~= 0 then
+                local yu = y0 + (y1 - y0) * uw / (nx - gx)
+                sprite_draw_corners(S.ground_tex, u, 0.0, uw, 128.0,
+                    gx, y0 - 8.0, gx + uw, yu - 8.0,
+                    gx + uw, yu + 120.0, gx, y0 + 120.0,
+                    1.0, 1.0, 1.0, 1.0)
+                if uw < nx - gx then
+                    local rest = nx - gx - uw
+                    sprite_draw_corners(S.ground_tex, 0.0, 0.0, rest, 128.0,
+                        gx + uw, yu - 8.0, nx, y1 - 8.0,
+                        nx, y1 + 120.0, gx + uw, yu + 120.0,
+                        1.0, 1.0, 1.0, 1.0)
+                end
+            else
+                sprite_draw_region(S.ground_tex, u, 0.0, uw, 128.0, gx, gy - 8.0, uw, 128.0)
+            end
+            -- Blend the lower edge of the soil texture into the same dark earth.
+            draw_quad(gx, math.max(y0, y1) + 112.0, nx - gx + 0.6, 9.0,
+                      0.031, 0.043, 0.071, 0.65)
+        end
+        draw_line(gx, y0, nx, y1, 0.24, 0.35, 0.50, 0.22)
+
+        local variation = math.sin(gx * 0.071) * math.sin(gx * 0.019 + 1.7)
+        if variation > 0.62 then
+            draw_quad(gx + 2.0, gy - 3.0, 9.0, 4.0, 0.10, 0.14, 0.20, 0.95)
+            draw_quad(gx + 4.0, gy - 5.0, 5.0, 2.0, 0.10, 0.14, 0.20, 0.95)
+        elseif variation < -0.55 and S.white_tex ~= 0 then
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                gx + 1.0, gy + 2.0, gx - 3.0, gy - 8.0,
+                gx + 5.0, gy - 2.0, gx + 8.0, gy + 2.0,
+                0.055, 0.085, 0.105, 1.0)
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                gx + 4.0, gy + 2.0, gx + 10.0, gy - 12.0,
+                gx + 9.0, gy - 3.0, gx + 9.0, gy + 2.0,
+                0.070, 0.110, 0.130, 1.0)
+        end
+        -- Scattered subsurface pebbles and broken soil strata.
+        local pebble = math.sin(gx * 0.137 + 0.4)
+        if pebble > 0.86 and S.white_tex ~= 0 then
+            local py = gy + 24.0 + 48.0 * (0.5 + 0.5 * math.sin(gx * 0.043))
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                gx, py + 2.0, gx + 5.0, py - 2.0,
+                gx + 15.0, py + 1.0, gx + 10.0, py + 5.0,
+                0.060, 0.078, 0.112, 0.85)
+        end
+        gx = nx
+    end
+end
+
+local function terrace_cliff_x(depth)
+    local t = clamp(depth / (GROUND_Y - STEP_Y), 0.0, 1.0)
+    local x = STEP_X0 + 2.0 + 4.0 * math.sin(depth * 0.075)
+        + 2.5 * math.sin(depth * 0.173 + 1.2)
+    if depth < 12.0 then
+        x = x + (12.0 - depth) * 0.65
+    end
+    x = x - 22.0 * t * t * t
+    if depth > GROUND_Y - STEP_Y then
+        x = x - math.min(35.0, (depth - (GROUND_Y - STEP_Y)) * 0.65)
+    end
+    return x
+end
+
+local function draw_terrace_cliff()
+    local left, top, vw, vh = view_rect()
+    if left > STEP_X0 + 100.0 or left + vw < STEP_X0 - 100.0 then return end
+    local bottom = math.max(S.ns_bottom, top + vh + 80.0)
+    local depth = 0.0
+    while STEP_Y + depth < bottom do
+        local d1 = math.min(depth + 6.0, bottom - STEP_Y)
+        local x0 = terrace_cliff_x(depth)
+        local x1 = terrace_cliff_x(d1)
+        local y0 = STEP_Y + depth
+        local y1 = STEP_Y + d1
+        if S.white_tex ~= 0 then
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                x0, y0, STEP_X0 + 36.0, y0,
+                STEP_X0 + 36.0, y1 + 0.5, x1, y1 + 0.5,
+                0.031, 0.043, 0.071, 1.0)
+        else
+            draw_quad(x0, y0, STEP_X0 + 36.0 - x0, d1 - depth + 0.5,
+                      0.031, 0.043, 0.071, 1.0)
+        end
+        -- Soft moonlit edge fades into the lower ground.
+        local fade = clamp((GROUND_Y - y0) / (GROUND_Y - STEP_Y), 0.0, 1.0)
+        if fade > 0.0 then
+            draw_line(x0, y0, x1, y1, 0.20, 0.29, 0.42, 0.30 * fade)
+        end
+        depth = d1
+    end
+
+    if S.white_tex ~= 0 then
+        -- Irregular weathered rock facets, with no rectangular outline.
+        for i = 1, 15 do
+            local row = math.floor((i - 1) / 3)
+            local col = (i - 1) % 3
+            local rx = STEP_X0 + 25.0 + col * (58.0 + row * 9.0) + 17.0 * math.sin(i * 2.3)
+            local ry = STEP_Y + 28.0 + row * 25.0 + 7.0 * math.sin(i * 1.7)
+            local rw = 24.0 + 12.0 * (0.5 + 0.5 * math.sin(i * 3.1))
+            local rh = 12.0 + 8.0 * (0.5 + 0.5 * math.cos(i * 1.9))
+            local shade = 1.0 - row * 0.12
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                rx - rw * 0.5, ry, rx + rw * 0.15, ry - rh * 0.5,
+                rx + rw * 0.5, ry + rh * 0.25, rx - rw * 0.2, ry + rh * 0.65,
+                0.065 * shade, 0.085 * shade, 0.122 * shade, 0.72)
+            draw_line(rx - rw * 0.5, ry, rx + rw * 0.15, ry - rh * 0.5,
+                      0.12, 0.16, 0.22, 0.40 * (1.0 - row / 5.0))
+        end
+        -- Moss and hanging roots under the rounded upper lip.
+        for i = 0, 8 do
+            local rx = STEP_X0 + 8.0 + i * 19.0
+            local ry = STEP_Y + 3.0
+            local len = 10.0 + 12.0 * (0.5 + 0.5 * math.sin(i * 2.7 + 1.0))
+            sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                rx - 5.0, ry, rx + 6.0, ry,
+                rx + 2.0, ry + len * 0.55, rx - 1.0, ry + len,
+                0.075, 0.120, 0.130, 0.85)
+        end
+        -- Earthy talus merges the foot of the cliff into the lower path.
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            STEP_X0 - 8.0, GROUND_Y - 23.0, STEP_X0 + 30.0, GROUND_Y - 35.0,
+            STEP_X0 + 85.0, GROUND_Y + 15.0, STEP_X0 - 55.0, GROUND_Y + 15.0,
+            0.031, 0.043, 0.071, 1.0)
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            STEP_X0 - 35.0, GROUND_Y + 1.0, STEP_X0 - 25.0, GROUND_Y - 7.0,
+            STEP_X0 - 12.0, GROUND_Y - 4.0, STEP_X0 - 8.0, GROUND_Y + 2.0,
+            0.085, 0.112, 0.155, 1.0)
+    end
+end
+
+local function draw_elevated_terrain()
+    S.ns_x0 = STEP_X0 + 10.0
+    S.ns_x1 = SLOPE_X0
+    S.ns_y = STEP_Y
+    S.ns_kind = 1
+    draw_natural_surface()
+    draw_terrace_cliff()
+
+    S.ns_x0 = SLOPE_X0
+    S.ns_x1 = SLOPE_X1
+    S.ns_y = SLOPE_Y0
+    S.ns_kind = 2
+    draw_natural_surface()
+end
+
+-- Every chasm descends through recessed rock into an opaque black void.
+-- The gradient is fixed to world depth, so camera movement cannot shift it.
+local function draw_abyss_backdrop(x0, x1, rim, bottom, opaque)
+    local left, top, vw, vh = view_rect()
+    if x1 < left - 20.0 or x0 > left + vw + 20.0 then return end
+    bottom = math.max(bottom, top + vh + 120.0)
+    x0 = x0 - 8.0
+    x1 = x1 + 8.0
+    local span = x1 - x0
+    if opaque then
+        draw_quad(x0, rim, span, bottom - rim, 0.055, 0.077, 0.119, 1.0)
+        for i = 0, 11 do
+            local fade = 1.0 - (i + 0.5) / 12.0
+            draw_quad(x0, rim + i * 5.0, span, 5.0, 0.120, 0.165, 0.245, fade)
+        end
+    end
+
+    -- Successive recessed rock buttresses recede into the darkness.
+    if S.white_tex ~= 0 then
+        for layer = 1, 2 do
+            local width = math.min(span * 0.30, layer == 1 and 105.0 or 62.0)
+            for side = -1, 1, 2 do
+                local edge = side < 0 and x0 or x1
+                local y = rim
+                while y < bottom do
+                    local d0 = y - rim
+                    local ny = math.min(y + 12.0, bottom)
+                    local d1 = ny - rim
+                    local w0 = width * (0.70 + 0.18 * math.sin(d0 * 0.043 + side * 1.7 + layer)
+                                      + 0.12 * math.sin(d0 * 0.119 + layer * 2.3 + side))
+                    local w1 = width * (0.70 + 0.18 * math.sin(d1 * 0.043 + side * 1.7 + layer)
+                                      + 0.12 * math.sin(d1 * 0.119 + layer * 2.3 + side))
+                    local shade = layer == 1 and 0.055 or 0.030
+                    local a = smoothstep(0.0, 35.0, d0) * 0.86
+                    sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                        edge, y, edge - side * w0, y,
+                        edge - side * w1, ny + 0.4, edge, ny + 0.4,
+                        shade * 0.65, shade * 0.85, shade * 1.35, a)
+                    y = ny
+                end
+            end
+        end
+    end
+
+    local y = rim
+    while y < math.min(bottom, rim + 285.0) do
+        local h = math.min(6.0, rim + 285.0 - y, bottom - y)
+        local alpha = smoothstep(0.0, 285.0, y - rim + h * 0.5)
+        draw_quad(x0, y, span, h, 0.004, 0.006, 0.011, alpha)
+        y = y + h
+    end
+    if bottom > y then
+        draw_quad(x0, y, span, bottom - y, 0.004, 0.006, 0.011, 1.0)
+    end
+
+    -- Faint cool mist suspended in the upper part of the drop.
+    for i = 0, 23 do
+        local t = (i + 0.5) / 24.0
+        local a = math.sin(t * math.pi)
+        draw_quad(x0, rim + 28.0 + i * 5.0, span, 5.0,
+                  0.20, 0.28, 0.40, 0.065 * a * a)
+    end
+end
+
+local function draw_all_abyss_backdrops()
+    local left, top, vw, vh = view_rect()
+    local bottom = math.max(S.ns_bottom, top + vh + 120.0)
+    -- Cave chasms already show the continuous mountain wall and its deep fade.
+    -- Only the outdoor boulder pit needs a separate abyss backdrop.
+    if S.cave_tex == 0 then
+        draw_abyss_backdrop(CHASM_X0, CHASM_X1, GROUND_Y - 2.0, bottom, false)
+        draw_abyss_backdrop(GAP_X0, GAP_X1, GROUND_Y - 2.0, bottom, false)
+    end
+    draw_abyss_backdrop(BOULDER_PIT_X0, BOULDER_PIT_X1, GROUND_Y - 2.0, bottom, true)
+end
+
+local function draw_abyss_surroundings()
+    local bot_edge = S.ns_bottom
+    -- Let the surrounding earth sink into the same darkness below each rim.
+    do
+        local zones = CAV_SHAFTS.abyss_zones
+        local vl, vt, vw, vh = view_rect()
+        local bottom = math.max(bot_edge, vt + vh + 120.0)
+        for zi = 1, #zones do
+            local z = zones[zi]
+            if z[2] + 220.0 >= vl and z[1] - 220.0 <= vl + vw then
+                local y = GROUND_Y + 24.0
+                while y < bottom do
+                    local a = smoothstep(GROUND_Y + 24.0, GROUND_Y + 270.0, y)
+                    local h = math.min(15.0, bottom - y)
+                    for k = 0, 3 do
+                        local fade = 1.0 - (k + 0.5) / 4.0
+                        fade = fade * fade * (3.0 - 2.0 * fade)
+                        draw_quad(z[1] - (k + 1) * 56.0, y, 56.0, h + 0.1,
+                                  0.004, 0.006, 0.011, a * 0.82 * fade)
+                        draw_quad(z[2] + k * 56.0, y, 56.0, h + 0.1,
+                                  0.004, 0.006, 0.011, a * 0.82 * fade)
+                    end
+                    y = y + 15.0
+                end
+            end
+        end
+    end
+
+end
+
 local function draw_ground_and_shrines()
     local cy = camera_y()
     draw_set_layer(2)
 
-    local bot_edge = math.max(GROUND_Y + 260.0, cy + S.vh + 80.0)
-
-    -- Cliff chasm: open to the misty cavern parallax behind; only a soft
-    -- deepening gloom toward the bottom of the abyss.
-    do
-        local mist_top = GROUND_Y + 120.0
-        local mist_bot = bot_edge + 40.0
-        local bands = 14
-        local bh = (mist_bot - mist_top) / bands
-        for i = 0, bands - 1 do
-            local t = i / (bands - 1)
-            draw_quad(CHASM_X0 - 40.0, mist_top + i * bh, (CHASM_X1 - CHASM_X0) + 80.0, bh + 1.0,
-                      0.020, 0.030, 0.055, 0.62 * t * t)
-        end
-        if S.glow_tex ~= 0 then
-            sprite_draw_tinted(S.glow_tex, CHASM_X0 - 30.0, GROUND_Y + 60.0,
-                               (CHASM_X1 - CHASM_X0) + 60.0, 200.0,
-                               0.30, 0.44, 0.64, 0.16)
-        end
-    end
+    local _, view_top, _, view_h = view_rect()
+    local bot_edge = math.max(GROUND_Y + 260.0, cy + S.vh + 80.0, view_top + view_h + 120.0)
+    S.ns_bottom = bot_edge
+    draw_all_abyss_backdrops()
 
     -- Draw every solid terrain block (start ground, terrace, high step, far shore).
     -- The sunken river basin (x 3020..3880) is rendered as an organic carved valley
@@ -2494,17 +3056,17 @@ local function draw_ground_and_shrines()
             local rx0 = r.x0
             local rx1 = r.x1
             -- Trim the edges where the organic carved river basin takes over seamlessly.
-            if rx0 == 4440.0 and rx1 == 4550.0 then
-                rx1 = 4526.0
-            elseif rx0 == 5190.0 and rx1 == 5800.0 then
-                rx0 = 5206.0
+            if rx0 == 9240.0 and rx1 == 10690.0 then
+                rx1 = 10666.0
+            elseif rx0 == 11330.0 and rx1 == 12440.0 then
+                rx0 = 11346.0
             end
             local w = rx1 - rx0
             local h = bot_edge - r.top
             if w > 0.0 and r.kind == "ground" and r.top == GROUND_Y then
                 local left = view_rect()
                 local sx = math.max(rx0, left - 20.0)
-                local ex = math.min(rx1, left + 1400.0)
+                local ex = math.min(rx1, left + math.max(1400.0, S.vw / math.max(S.zoom, 0.01) + 20.0))
                 local step = 14.0
                 local gx = sx
                 while gx < ex do
@@ -2526,28 +3088,16 @@ local function draw_ground_and_shrines()
                     gx = gx + step
                 end
             elseif w > 0.0 then
-                draw_quad(rx0, r.top, w, h, 0.048, 0.068, 0.110, 1.0)
                 if r.kind == "step" then
-                    -- Dressed twilight stonework on the high step.
-                    draw_quad(rx0 + 2.0, r.top + 4.0, w - 4.0, 134.0, 0.078, 0.106, 0.160, 1.0)
-                    draw_quad(rx0, r.top, w, 6.0, 0.34, 0.46, 0.62, 0.78)
-                    draw_quad(rx0, r.top, 5.0, 140.0, 0.26, 0.36, 0.50, 0.65)
-                    for row = 1, 3 do
-                        local ry = r.top + row * 34.0
-                        draw_quad(rx0 + 4.0, ry, w - 8.0, 2.0, 0.032, 0.045, 0.075, 0.85)
-                    end
+                    S.ns_bottom = bot_edge
+                    draw_elevated_terrain()
                 else
-                    -- Textured twilight turf / rocky ledge top.
-                    if S.ground_tex ~= 0 then
-                        local tx = rx0
-                        while tx < rx1 do
-                            local seg_w = math.min(512.0, rx1 - tx)
-                            sprite_draw_tinted(S.ground_tex, tx, r.top - 8.0, seg_w, 128.0,
-                                               0.95, 0.98, 1.0, 1.0)
-                            tx = tx + 512.0
-                        end
-                    end
-                    draw_quad(rx0, r.top, w, 4.0, 0.30, 0.42, 0.58, 0.55)
+                    S.ns_x0 = rx0
+                    S.ns_x1 = rx1
+                    S.ns_y = r.top
+                    S.ns_kind = 0
+                    S.ns_bottom = bot_edge
+                    draw_natural_surface()
                 end
             end
         end
@@ -2555,34 +3105,37 @@ local function draw_ground_and_shrines()
 
     -- Organic carved river valley (sloped earthen/rocky banks + submerged riverbed).
     if S.river_basin_tex ~= 0 then
-        draw_quad(4440.0, 696.0, 860.0, math.max(40.0, bot_edge - 696.0), 0.036, 0.052, 0.088, 1.0)
-        sprite_draw_tinted(S.river_basin_tex, 4440.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
+        draw_quad(10580.0, 696.0, 860.0, math.max(40.0, bot_edge - 696.0), 0.036, 0.052, 0.088, 1.0)
+        sprite_draw_tinted(S.river_basin_tex, 10580.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
     else
-        draw_quad(4600.0, 585.0, 540.0, bot_edge - 585.0, 0.070, 0.092, 0.128, 1.0)
+        draw_quad(10740.0, 585.0, 540.0, bot_edge - 585.0, 0.070, 0.092, 0.128, 1.0)
     end
 
-    -- Ferry gorge: open cliff drop (no opaque black block) with deepening abyss mist
-    -- and organic jagged rock cliff lips on both sides.
-    do
-        local g_top = PLAT_TOP + 90.0
-        local g_bot = bot_edge + 40.0
-        local bands = 14
-        local bh = (g_bot - g_top) / bands
-        for i = 0, bands - 1 do
-            local t = i / (bands - 1)
-            draw_quad(GAP_X0 - 30.0, g_top + i * bh, (GAP_X1 - GAP_X0) + 60.0, bh + 1.0,
-                      0.020, 0.030, 0.055, 0.62 * t * t)
-        end
-        if S.glow_tex ~= 0 then
-            sprite_draw_tinted(S.glow_tex, GAP_X0 - 20.0, PLAT_TOP + 40.0,
-                               (GAP_X1 - GAP_X0) + 40.0, 210.0,
-                               0.26, 0.38, 0.56, 0.16)
+    -- Quiet fern silhouettes along the forest corridors.
+    if S.white_tex ~= 0 then
+        local fern_left, _, fern_w = view_rect()
+        for i = 1, #CAV_SHAFTS.ferns do
+            local f = CAV_SHAFTS.ferns[i]
+            if f.x > fern_left - 60.0 and f.x < fern_left + fern_w + 60.0 then
+                for j = -2, 2 do
+                    local tip_x = f.x + j * 13.0 * f.s
+                    local tip_y = f.gy - (34.0 - math.abs(j) * 8.0) * f.s
+                    sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+                        f.x - 3.0, f.gy + 2.0, tip_x - 4.0, tip_y + 9.0,
+                        tip_x, tip_y, tip_x + 4.0, tip_y + 10.0,
+                        0.035, 0.058, 0.078, 1.0)
+                end
+            end
         end
     end
+
+    draw_abyss_surroundings()
 
     -- Organic jagged charcoal cliff lips framing the cave chasm and ferry gorge.
     draw_chasm_lip(CHASM_X0, -1.0, bot_edge)
     draw_chasm_lip(CHASM_X1, 1.0, bot_edge)
+    draw_chasm_lip(BOULDER_PIT_X0, -1.0, bot_edge)
+    draw_chasm_lip(BOULDER_PIT_X1, 1.0, bot_edge)
     draw_chasm_lip(GAP_X0, -1.0, bot_edge)
     draw_chasm_lip(GAP_X1, 1.0, bot_edge)
 
@@ -2595,11 +3148,20 @@ local function draw_ground_and_shrines()
         local flicker = 0.88 + 0.12 * math.sin(S.time * 4.5 + i * 1.9)
         if S.glow_tex ~= 0 then
             draw_set_blend(1)
-            sprite_draw_tinted(S.glow_tex, sl.x - 56.0, sl.y - 46.0, 112.0, 112.0,
-                               1.0, 0.68, 0.26, 0.24 * flicker)
+            if sl.dim == 1 then
+                sprite_draw_tinted(S.glow_tex, sl.x - 36.0, sl.y - 30.0, 72.0, 72.0,
+                                   0.65, 0.78, 0.95, 0.16 * flicker)
+            else
+                sprite_draw_tinted(S.glow_tex, sl.x - 56.0, sl.y - 46.0, 112.0, 112.0,
+                                   1.0, 0.68, 0.26, 0.24 * flicker)
+            end
             draw_set_blend(0)
         end
-        draw_quad(sl.x - 4.0, sl.y + 2.0, 8.0, 11.0, 1.0, 0.82, 0.42, 0.95)
+        if sl.dim == 1 then
+            draw_quad(sl.x - 3.0, sl.y + 3.0, 6.0, 9.0, 0.43, 0.53, 0.65, 0.90)
+        else
+            draw_quad(sl.x - 4.0, sl.y + 2.0, 8.0, 11.0, 1.0, 0.82, 0.42, 0.95)
+        end
     end
 end
 
@@ -2840,17 +3402,11 @@ local function draw_hero()
         -- While swinging on the rope, align the character's raised hands directly
         -- onto the actual grabbed rope segment (not always the bottom tip).
         if S.grabbed == 1 then
-            local rb = S.rope_grab_body ~= 0 and S.rope_grab_body or S.rope_tip
-            local rprev = S.rope_grab_prev ~= 0 and S.rope_grab_prev or S.rope_prev
-            if rb ~= 0 then
-                local rx = phys_smooth_x(rb)
-                local ry = phys_smooth_y(rb)
-                local rope_tilt = 0.0
-                if rprev ~= 0 then
-                    local px = phys_smooth_x(rprev)
-                    local py = phys_smooth_y(rprev)
-                    rope_tilt = clamp(math.atan2(px - rx, ry - py) * 57.2958 * 0.65, -24.0, 24.0)
-                end
+            local cpos = S.rope_climb_pos
+            if cpos < 0.0 then cpos = S.rope_grab_idx end
+            if cpos < 0.0 then cpos = ent_count(TAG_ROPE) - 1.0 end
+            local rx, ry, rope_tilt = rope_point_at(cpos, true)
+            if rx ~= 0.0 or ry ~= 0.0 then
                 lean_deg = rope_tilt
                 local rad = lean_deg * 0.0174533
                 local c = math.cos(rad)
@@ -2928,26 +3484,26 @@ local function draw_water_glints()
     if S.glow_tex == 0 then return end
     draw_set_blend(1)
     for i = 1, 5 do
-        local gx = 4610.0 + ((i * 118.0 + S.time * (9.0 + i * 1.5)) % 480.0)
+        local gx = 10750.0 + ((i * 118.0 + S.time * (9.0 + i * 1.5)) % 480.0)
         local gw = 68.0 + (i % 3) * 26.0
         local ga = 0.13 + 0.07 * math.sin(S.time * 2.1 + i * 1.7)
         sprite_draw_tinted(S.glow_tex, gx - gw * 0.5, WATER_Y - 6.0, gw, 12.0, 0.72, 0.90, 1.0, ga)
     end
     for i = 1, 8 do
-        local ux = 4630.0 + ((i * 97.0 + S.time * (5.5 + i)) % 450.0)
+        local ux = 10770.0 + ((i * 97.0 + S.time * (5.5 + i)) % 450.0)
         local uy = WATER_Y + 24.0 + ((i * 31.0) % 68.0)
         sprite_draw_tinted(S.glow_tex, ux - 5.0, uy - 5.0, 10.0, 10.0, 0.58, 0.82, 0.96, 0.11)
     end
     local sa = 0.16 + 0.06 * math.sin(S.time * 2.0)
-    sprite_draw_tinted(S.glow_tex, 4522.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
-    sprite_draw_tinted(S.glow_tex, 5146.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
+    sprite_draw_tinted(S.glow_tex, 10662.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
+    sprite_draw_tinted(S.glow_tex, 11286.0, WATER_Y - 12.0, 56.0, 24.0, 0.62, 0.82, 0.96, sa)
     draw_set_blend(0)
 end
 
 local function draw_water_and_atmosphere()
     draw_set_layer(4)
-    local vis_x0 = 4524.0
-    local vis_x1 = 5204.0
+    local vis_x0 = 10664.0
+    local vis_x1 = 11344.0
     local ww = vis_x1 - vis_x0
     local wh = (RIVER_BED_Y + 36.0) - WATER_Y
     if S.water_tex ~= 0 then
@@ -2959,7 +3515,7 @@ local function draw_water_and_atmosphere()
     draw_water_surface(vis_x0, vis_x1)
     draw_water_glints()
     if S.river_banks_fg_tex ~= 0 then
-        sprite_draw_tinted(S.river_banks_fg_tex, 4440.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
+        sprite_draw_tinted(S.river_banks_fg_tex, 10580.0, 445.0, 860.0, 260.0, 1.0, 1.0, 1.0, 1.0)
     end
 
     if S.splash_t > 0.0 and S.glow_tex ~= 0 then
@@ -2987,11 +3543,13 @@ end
 
 local function current_zone_name()
     local hx = S.hd_torso ~= 0 and phys_x(S.hd_torso) or SPAWN_X
-    if hx < 790.0 then return "TWILIGHT GLADE" end
-    if hx < 2720.0 then return "CAVERN CHASM" end
-    if hx < 3180.0 then return "STONE TERRACE" end
-    if hx < CAV_SHAFTS.ferry.x0 then return "BOULDER SLOPE" end
+    if hx < 1190.0 then return "TWILIGHT GLADE" end
+    if hx < 3200.0 then return "CAVERN CHASM" end
+    if hx < SLOPE_X0 then return "STONE TERRACE" end
+    if hx < BOULDER_PIT_X1 then return "BOULDER SLOPE" end
+    if hx < CAV_SHAFTS.ferry.x0 then return "MOONLIT FOREST" end
     if hx < CAV_SHAFTS.ferry.x1 then return "FERRY CAVERN" end
+    if hx < WATER_X0 - 80.0 then return "RIVERBANK FOREST" end
     if hx < FAR_SHORE_X0 then return "SUNKEN RIVER" end
     return "VOID SHORE"
 end
@@ -3214,6 +3772,71 @@ local function fg_x(world_x, left)
     return world_x - left * (FG_FACTOR - 1.0)
 end
 
+local function draw_fg_grass()
+    local excluded = CAV_SHAFTS.fg_excluded
+    local gx, gy, gw, gh = S.fg_x, S.fg_y, S.fg_w, S.fg_h
+    local flip = S.fg_flip
+    local tw, th = sprite_width(S.fg_grass_tex), sprite_height(S.fg_grass_tex)
+    local cursor = gx
+    local finish = gx + gw
+    while cursor < finish do
+        local blocked = false
+        for i = 1, #excluded do
+            local e = excluded[i]
+            if cursor >= e[1] and cursor < e[2] then
+                cursor = e[2]
+                blocked = true
+            end
+        end
+        if not blocked then
+            local segment_end = finish
+            local near_edge = false
+            for i = 1, #excluded do
+                local e = excluded[i]
+                if e[1] > cursor and e[1] < segment_end then
+                    segment_end = e[1]
+                end
+                if (cursor >= e[2] and cursor < e[2] + 60.0)
+                    or (cursor < e[1] and cursor >= e[1] - 60.0) then
+                    near_edge = true
+                end
+            end
+            local next_x = segment_end
+            if near_edge then
+                next_x = math.min(segment_end, cursor + 10.0)
+            else
+                for i = 1, #excluded do
+                    local fade_start = excluded[i][1] - 60.0
+                    if fade_start > cursor and fade_start < next_x then
+                        next_x = fade_start
+                    end
+                end
+            end
+            local mid = (cursor + next_x) * 0.5
+            local alpha = 1.0
+            for i = 1, #excluded do
+                local e = excluded[i]
+                if mid < e[1] then
+                    alpha = math.min(alpha, smoothstep(0.0, 60.0, e[1] - mid))
+                else
+                    alpha = math.min(alpha, smoothstep(0.0, 60.0, mid - e[2]))
+                end
+            end
+            if alpha > 0.001 then
+                local u0 = (cursor - gx) / gw
+                local u1 = (next_x - gx) / gw
+                if flip == 1.0 then
+                    u0, u1 = 1.0 - u1, 1.0 - u0
+                end
+                sprite_draw_flip_tinted(S.fg_grass_tex, u0 * tw, 0.0, (u1 - u0) * tw, th,
+                    cursor, gy, next_x - cursor, gh, flip, 0.0,
+                    S.fg_r, S.fg_g, S.fg_b, S.fg_a * alpha)
+            end
+            cursor = next_x
+        end
+    end
+end
+
 local function draw_foreground()
     local left, top, vw, vh = view_rect()
     local right = left + vw
@@ -3228,34 +3851,48 @@ local function draw_foreground()
         local x = left - ((left - scroll) % tile) - tile
         while x < right + tile do
             local world_at = x + left * (FG_FACTOR - 1.0)
-            local river = world_at > 4520.0 and world_at < 5220.0
+            local river = world_at > 10660.0 and world_at < 11360.0
             local hgt = river and 92.0 or 70.0
-            sprite_draw_tinted(S.fg_grass_tex, x, bottom - hgt + 6.0, tile, hgt,
-                               0.55, 0.66, 0.82, river and 0.92 or 0.86)
+            S.fg_x = x; S.fg_y = bottom - hgt + 6.0; S.fg_w = tile; S.fg_h = hgt
+            S.fg_flip = 0.0
+            S.fg_r = 0.55; S.fg_g = 0.66; S.fg_b = 0.82
+            S.fg_a = river and 0.92 or 0.86
+            draw_fg_grass()
             x = x + tile
         end
     end
 
+    if S.fg_grass_tex ~= 0 and cam_mid > 3200.0 and cam_mid < SLOPE_X0 then
+        local tile = 256.0
+        local x = left - ((left * 0.22) % tile) - tile
+        while x < right + tile do
+            S.fg_x = x + 40.0; S.fg_y = bottom - 44.0; S.fg_w = 190.0; S.fg_h = 50.0
+            S.fg_flip = 1.0
+            S.fg_r = 0.30; S.fg_g = 0.38; S.fg_b = 0.50; S.fg_a = 0.80
+            draw_fg_grass()
+            x = x + tile
+        end
+    end
 
     -- Tunnel portal lips in front of the hero: walking through the mouth, the
     -- front cliff face passes over the character like a train entering a tunnel.
     if S.portal_tex ~= 0 then
         local pw = sprite_width(S.portal_tex)
         local ph = sprite_height(S.portal_tex)
-        sprite_draw_tinted(S.portal_tex, 600.0, 160.0, 280.0, 360.0, 1.0, 1.0, 1.0, 1.0)
-        sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 2276.0, 160.0, 280.0, 360.0, 1.0, 0.0,
+        sprite_draw_tinted(S.portal_tex, 1000.0, 160.0, 280.0, 360.0, 1.0, 1.0, 1.0, 1.0)
+        sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 2916.0, 160.0, 280.0, 360.0, 1.0, 0.0,
                                  1.0, 1.0, 1.0, 1.0)
-        if right > 3660.0 and left < 4610.0 then
+        if right > 7960.0 and left < 10050.0 then
             -- Narrow foreground tunnel mouths; the widened vault stays clear
             -- above the ferry and the right-hand checkpoint remains visible.
-            sprite_draw_tinted(S.portal_tex, 3680.0, 160.0, 180.0, 360.0, 1.0, 1.0, 1.0, 1.0)
-            sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 4432.0, 160.0, 140.0, 360.0, 1.0, 0.0,
+            sprite_draw_tinted(S.portal_tex, 7980.0, 160.0, 180.0, 360.0, 1.0, 1.0, 1.0, 1.0)
+            sprite_draw_flip_tinted(S.portal_tex, 0.0, 0.0, pw, ph, 9872.0, 160.0, 140.0, 360.0, 1.0, 0.0,
                                     1.0, 1.0, 1.0, 1.0)
         end
     end
 
     -- Top corners: hanging pine boughs outside the cave, cave rock ribs inside it.
-    local in_cave = (cam_mid > 760.0 and cam_mid < 2480.0)
+    local in_cave = (cam_mid > 1160.0 and cam_mid < 3120.0)
         or (cam_mid > CAV_SHAFTS.ferry.x0 and cam_mid < CAV_SHAFTS.ferry.x1)
     if in_cave then
         if S.fg_rock_tex ~= 0 then
@@ -3420,44 +4057,7 @@ local MD = {
         {4, 22.0, 23.0, 29.0, 17.0, 28.0, 25.0, 21.0, 28.0, 5},
         {4, -32.0, 13.0, -25.0, 15.0, -22.0, 22.0, -29.0, 21.0, 3},
     },
-    deck = {
-        {1, -62.0, -6.0, 62.0, -6.0, 12.0, 1},
-        {4, -62.0, -11.0, 62.0, -11.0, 58.0, 8.0, -58.0, 8.0, 1},
-        {4, -59.0, -9.0, 59.0, -9.0, 55.0, 5.0, -55.0, 5.0, 3},
-        {1, -62.0, -10.0, 62.0, -10.0, 3.0, 8},
-        {1, -56.0, 6.0, 56.0, 6.0, 2.0, 4},
-        {1, -31.0, -7.0, -31.0, 4.0, 2.0, 1},
-        {1, 0.0, -7.0, 0.0, 4.0, 2.0, 1},
-        {1, 31.0, -7.0, 31.0, 4.0, 2.0, 1},
-        {2, -50.0, -2.0, 2.2, 0.0, 0.0, 8},
-        {2, -39.0, -2.0, 2.2, 0.0, 0.0, 4},
-        {2, -16.0, -2.0, 2.2, 0.0, 0.0, 4},
-        {2, 16.0, -2.0, 2.2, 0.0, 0.0, 4},
-        {2, 39.0, -2.0, 2.2, 0.0, 0.0, 4},
-        {2, 50.0, -2.0, 2.2, 0.0, 0.0, 8},
-        {4, -44.0, 7.0, 44.0, 7.0, 34.0, 17.0, -34.0, 17.0, 2},
-    },
-    wheel = {
-        {2, 0.0, 0.0, 9.0, 0.0, 0.0, 1},
-        {2, 0.0, 0.0, 7.5, 0.0, 0.0, 4},
-        {2, 0.0, 0.0, 5.0, 0.0, 0.0, 2},
-        {1, -5.0, 0.0, 5.0, 0.0, 1.8, 5},
-        {1, 0.0, -5.0, 0.0, 5.0, 1.8, 5},
-        {2, 0.0, 0.0, 2.0, 0.0, 0.0, 8},
-    },
-    anchor = {
-        {1, 0.0, -78.0, 0.0, 48.0, 13.0, 1},
-        {1, 0.0, -76.0, 0.0, 46.0, 7.0, 3},
-        {1, -3.0, -76.0, -3.0, 46.0, 1.5, 4},
-        {1, -12.0, -76.0, 12.0, -76.0, 8.0, 1},
-        {1, -11.0, -77.0, 11.0, -77.0, 3.0, 4},
-        {1, 0.0, 15.0, 26.0, 15.0, 13.0, 1},
-        {1, 0.0, -70.0, 24.0, -54.0, 4.0, 5},
-        {2, 0.0, 15.0, 4.0, 0.0, 0.0, 4},
-        {2, 0.0, 38.0, 2.5, 0.0, 0.0, 4},
-    },
 }
-
 
 -- Thick beam using the absolute coordinates stored in S.
 local function md_beam()
@@ -3557,8 +4157,8 @@ local function md_chain()
             S.md_y0 = y0 + uy * pos
             S.md_x1 = x0 + ux * e
             S.md_y1 = y0 + uy * e
-            S.md_w = (idx % 2 == 0) and 4.2 or 2.4
-            S.md_k = (idx % 2 == 0) and 4 or 5
+            S.md_w = (idx % 2 == 0) and 3.8 or 2.2
+            S.md_k = (idx % 2 == 0) and 3 or 6
             md_beam()
             pos = pos + 9.0
             idx = idx + 1
@@ -3570,14 +4170,14 @@ local function md_lamp()
     local x = S.md_ox
     local y = S.md_oy
     local on = S.md_on
-    local col = MD.pal[5]
-    draw_glow(x, y, on and 24.0 or 11.0, 0.42, 0.60, 0.78, on and 0.42 or 0.10)
-    draw_disc(x, y, 8.5, 0.022, 0.030, 0.052, 1.0)
-    draw_disc(x, y, 7.0, col[1], col[2], col[3], on and 0.92 or 0.60)
+    local col = MD.pal[3]
+    draw_glow(x, y, on and 15.0 or 7.0, 0.30, 0.44, 0.58, on and 0.22 or 0.04)
+    draw_disc(x, y, 8.0, 0.020, 0.028, 0.048, 1.0)
+    draw_disc(x, y, 6.5, col[1], col[2], col[3], on and 0.82 or 0.55)
     if on then
-        draw_disc(x, y, 5.0, 0.56, 0.68, 0.80, 1.0)
+        draw_disc(x, y, 4.5, 0.38, 0.50, 0.62, 1.0)
     else
-        draw_disc(x, y, 5.0, 0.16, 0.23, 0.32, 1.0)
+        draw_disc(x, y, 4.5, 0.10, 0.14, 0.21, 1.0)
     end
 end
 
@@ -3594,9 +4194,9 @@ local function draw_clear_mechanisms()
     local gl = GATE_X
     local open = S.gate_open
 
-    -- Very subtle cool mist behind mechanisms so they sit naturally in depth.
-    draw_glow(PLATE_X, GROUND_Y - 30.0, 95.0, 0.30, 0.42, 0.58, 0.10)
-    draw_glow(TRAP_X, GROUND_Y - 18.0, 50.0, 0.32, 0.44, 0.60, 0.11)
+    -- Keep mechanism backdrop dark so the switch and gate blend into twilight depth.
+    draw_glow(PLATE_X, GROUND_Y - 26.0, 62.0, 0.20, 0.30, 0.42, 0.03)
+    draw_glow(TRAP_X, GROUND_Y - 18.0, 44.0, 0.24, 0.34, 0.48, 0.045)
 
     -- Bear trap.
     for side = -1, 1, 2 do
@@ -3625,29 +4225,32 @@ local function draw_clear_mechanisms()
                   0.48, 0.60, 0.74, 0.08 + 0.14 * pulse)
     end
 
-    -- Pressure plate: recessed steel housing, springs and a raised deck.
+    -- Pressure plate: recessed dark steel housing, springs and a low-key deck.
     local pl = PLATE_X - PLATE_HALF
-    local pr = PLATE_X + PLATE_HALF
     local plate_y = GROUND_Y - (on and 5.0 or 14.0)
-    draw_quad(pl - 4.0, GROUND_Y - 4.0, PLATE_HALF * 2.0 + 8.0, 10.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(pl - 2.0, GROUND_Y - 2.0, PLATE_HALF * 2.0 + 4.0, 5.0, 0.15, 0.20, 0.27, 1.0)
+    draw_quad(pl - 4.0, GROUND_Y - 4.0, PLATE_HALF * 2.0 + 8.0, 10.0, 0.022, 0.030, 0.052, 1.0)
+    draw_quad(pl - 2.0, GROUND_Y - 2.0, PLATE_HALF * 2.0 + 4.0, 5.0, 0.09, 0.12, 0.17, 1.0)
     for k = -1, 1 do
         local sx = PLATE_X + k * 19.0
         if on then
-            draw_line(sx - 5.0, GROUND_Y - 1.0, sx + 5.0, plate_y + 3.0, 0.38, 0.47, 0.58, 1.0)
+            draw_line(sx - 5.0, GROUND_Y - 1.0, sx + 5.0, plate_y + 3.0, 0.20, 0.26, 0.34, 1.0)
         else
             local mid = (plate_y + 4.0 + GROUND_Y) * 0.5
-            draw_line(sx - 4.0, plate_y + 4.0, sx + 4.0, plate_y + 6.5, 0.38, 0.47, 0.58, 1.0)
-            draw_line(sx + 4.0, plate_y + 6.5, sx - 4.0, mid + 1.0, 0.38, 0.47, 0.58, 1.0)
-            draw_line(sx - 4.0, mid + 1.0, sx + 4.0, GROUND_Y - 1.0, 0.38, 0.47, 0.58, 1.0)
+            draw_line(sx - 4.0, plate_y + 4.0, sx + 4.0, plate_y + 6.5, 0.20, 0.26, 0.34, 1.0)
+            draw_line(sx + 4.0, plate_y + 6.5, sx - 4.0, mid + 1.0, 0.20, 0.26, 0.34, 1.0)
+            draw_line(sx - 4.0, mid + 1.0, sx + 4.0, GROUND_Y - 1.0, 0.20, 0.26, 0.34, 1.0)
         end
     end
-    draw_quad(pl - 2.0, plate_y - 1.0, PLATE_HALF * 2.0 + 4.0, 8.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(pl, plate_y, PLATE_HALF * 2.0, 5.0, 0.24, 0.31, 0.40, 1.0)
-    draw_quad(pl, plate_y, PLATE_HALF * 2.0, 2.0, 0.48, 0.58, 0.69, 1.0)
-    draw_quad(pl, plate_y + 5.0, PLATE_HALF * 2.0, 1.5, 0.32, 0.41, 0.51, 1.0)
+    draw_quad(pl - 2.0, plate_y - 1.0, PLATE_HALF * 2.0 + 4.0, 8.0, 0.022, 0.030, 0.052, 1.0)
+    draw_quad(pl, plate_y, PLATE_HALF * 2.0, 5.0, 0.14, 0.19, 0.25, 1.0)
+    if on then
+        draw_quad(pl, plate_y, PLATE_HALF * 2.0, 2.0, 0.34, 0.43, 0.54, 1.0)
+    else
+        draw_quad(pl, plate_y, PLATE_HALF * 2.0, 2.0, 0.26, 0.33, 0.42, 1.0)
+    end
+    draw_quad(pl, plate_y + 5.0, PLATE_HALF * 2.0, 1.5, 0.17, 0.23, 0.30, 1.0)
     for k = -2, 2 do
-        draw_quad(PLATE_X + k * 11.0 - 1.0, plate_y + 3.0, 3.0, 1.5, 0.08, 0.11, 0.17, 1.0)
+        draw_quad(PLATE_X + k * 11.0 - 1.0, plate_y + 3.0, 3.0, 1.5, 0.05, 0.07, 0.11, 1.0)
     end
 
     -- Linkage: plate -> indicator post -> riser beside the gate -> overhead
@@ -3656,7 +4259,6 @@ local function draw_clear_mechanisms()
     local top = GATE_TOP
     local wy = top - 31.0
     local cw = gl + GATE_HALF + 20.0
-    -- Counterweight hangs beside the gate, above the ladder.
     S.md_phase = open * 60.0
 
     -- Continuous above-ground chain: indicator post -> overhead cable ->
@@ -3671,26 +4273,26 @@ local function draw_clear_mechanisms()
     S.md_cx0 = riser; S.md_cy0 = GROUND_Y - 190.0
     S.md_cx1 = riser; S.md_cy1 = wy
     md_chain()
-    draw_disc(lx0, GROUND_Y - 132.0, 6.5, 0.025, 0.035, 0.060, 1.0)
-    draw_circle_outline(lx0, GROUND_Y - 132.0, 6.0, 16, 0.38, 0.47, 0.58, 1.0)
-    draw_disc(riser, GROUND_Y - 190.0, 6.5, 0.025, 0.035, 0.060, 1.0)
-    draw_circle_outline(riser, GROUND_Y - 190.0, 6.0, 16, 0.38, 0.47, 0.58, 1.0)
+    draw_disc(lx0, GROUND_Y - 132.0, 6.5, 0.022, 0.030, 0.052, 1.0)
+    draw_circle_outline(lx0, GROUND_Y - 132.0, 6.0, 16, 0.22, 0.28, 0.37, 1.0)
+    draw_disc(riser, GROUND_Y - 190.0, 6.5, 0.022, 0.030, 0.052, 1.0)
+    draw_circle_outline(riser, GROUND_Y - 190.0, 6.0, 16, 0.22, 0.28, 0.37, 1.0)
 
     -- Plate indicator post on the left edge of the plate.
     local lx = pl - 9.0
-    draw_quad(lx - 3.0, GROUND_Y - 43.0, 6.0, 44.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(lx - 1.0, GROUND_Y - 43.0, 2.0, 44.0, 0.24, 0.31, 0.40, 1.0)
-    draw_line(lx, GROUND_Y - 2.0, pl, GROUND_Y - 2.0, 0.38, 0.47, 0.58, 1.0)
+    draw_quad(lx - 3.0, GROUND_Y - 43.0, 6.0, 44.0, 0.022, 0.030, 0.052, 1.0)
+    draw_quad(lx - 1.0, GROUND_Y - 43.0, 2.0, 44.0, 0.14, 0.19, 0.26, 1.0)
+    draw_line(lx, GROUND_Y - 2.0, pl, GROUND_Y - 2.0, 0.20, 0.26, 0.34, 1.0)
     S.md_ox = lx
     S.md_oy = GROUND_Y - 49.0
     S.md_on = on
     md_lamp()
 
-    -- Gate frame, with a dark recess behind the portcullis.
+    -- Gate frame, with a deep dark shadow recess behind the portcullis.
     draw_quad(gl - GATE_HALF - 9.0, top - 12.0, GATE_HALF * 2.0 + 18.0,
-              GROUND_Y - top + 12.0, 0.025, 0.035, 0.060, 0.96)
+              GROUND_Y - top + 12.0, 0.020, 0.028, 0.048, 0.96)
     draw_quad(gl - GATE_HALF, top, GATE_HALF * 2.0, GROUND_Y - top,
-              0.10, 0.14, 0.21, 0.55 + 0.30 * (1.0 - open))
+              0.045, 0.065, 0.105, 0.60 + 0.25 * (1.0 - open))
 
     -- Stone gate, lowered into the floor when open.
     local gate_h = (GROUND_Y - top) * (1.0 - open)
@@ -3699,45 +4301,45 @@ local function draw_clear_mechanisms()
         -- Three vertical iron bars.
         for k = -1, 1 do
             local bx = gl + k * 8.0
-            draw_quad(bx - 2.5, gtop, 5.0, gate_h, 0.20, 0.27, 0.37, 1.0)
-            draw_quad(bx - 2.5, gtop, 1.7, gate_h, 0.38, 0.47, 0.58, 1.0)
+            draw_quad(bx - 2.5, gtop, 5.0, gate_h, 0.12, 0.16, 0.23, 1.0)
+            draw_quad(bx - 2.5, gtop, 1.5, gate_h, 0.23, 0.30, 0.39, 1.0)
         end
         for gy = gtop + 20.0, GROUND_Y - 6.0, 38.0 do
-            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 7.0, 0.18, 0.23, 0.31, 1.0)
-            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 1.5, 0.38, 0.47, 0.58, 1.0)
-            draw_quad(gl - 1.2, gy + 2.5, 2.4, 2.4, 0.04, 0.05, 0.08, 1.0)
+            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 7.0, 0.10, 0.14, 0.20, 1.0)
+            draw_quad(gl - GATE_HALF - 1.0, gy, GATE_HALF * 2.0 + 2.0, 1.5, 0.22, 0.29, 0.38, 1.0)
+            draw_quad(gl - 1.2, gy + 2.5, 2.4, 2.4, 0.03, 0.04, 0.07, 1.0)
         end
         draw_quad(gl - GATE_HALF - 2.0, gtop, GATE_HALF * 2.0 + 4.0, math.min(8.0, gate_h),
-                  0.24, 0.31, 0.40, 1.0)
-        draw_quad(gl - GATE_HALF - 2.0, gtop, GATE_HALF * 2.0 + 4.0, 2.0, 0.48, 0.58, 0.69, 1.0)
+                  0.14, 0.19, 0.26, 1.0)
+        draw_quad(gl - GATE_HALF - 2.0, gtop, GATE_HALF * 2.0 + 4.0, 2.0, 0.26, 0.33, 0.42, 1.0)
         for k = 0, 2 do
             local sx = gl - GATE_HALF + k * 8.0
             if gate_h > 16.0 and S.white_tex ~= 0 then
                 sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
                     sx, GROUND_Y - 12.0, sx + 7.0, GROUND_Y - 12.0,
                     sx + 3.5, GROUND_Y, sx + 3.5, GROUND_Y,
-                    0.38, 0.47, 0.58, 1.0)
+                    0.24, 0.31, 0.40, 1.0)
             end
         end
     end
 
-    -- Sturdy side posts and lintel.
+    -- Sturdy dark side posts and lintel.
     for side = -1, 1, 2 do
         local fx = side < 0 and gl - GATE_HALF - 8.0 or gl + GATE_HALF + 2.0
-        draw_quad(fx, top - 9.0, 6.0, GROUND_Y - top + 9.0, 0.18, 0.23, 0.31, 1.0)
+        draw_quad(fx, top - 9.0, 6.0, GROUND_Y - top + 9.0, 0.10, 0.14, 0.20, 1.0)
         draw_quad(side < 0 and fx or fx + 4.5, top - 9.0, 1.5, GROUND_Y - top + 9.0,
-                  0.38, 0.47, 0.58, 1.0)
+                  0.22, 0.28, 0.37, 1.0)
         for fy = top + 18.0, GROUND_Y - 12.0, 46.0 do
-            draw_quad(fx + 1.5, fy, 3.0, 3.0, 0.04, 0.06, 0.10, 1.0)
+            draw_quad(fx + 1.5, fy, 3.0, 3.0, 0.03, 0.05, 0.08, 1.0)
         end
     end
-    draw_quad(riser - 8.0, top - 15.0, cw - riser + 18.0, 17.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 13.0, 0.15, 0.20, 0.27, 1.0)
-    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 2.0, 0.34, 0.43, 0.54, 1.0)
+    draw_quad(riser - 8.0, top - 15.0, cw - riser + 18.0, 17.0, 0.020, 0.028, 0.048, 1.0)
+    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 13.0, 0.09, 0.13, 0.18, 1.0)
+    draw_quad(riser - 6.0, top - 13.0, cw - riser + 14.0, 2.0, 0.20, 0.26, 0.35, 1.0)
 
     -- Overhead gantry and pulley.
     S.md_x0 = gl; S.md_y0 = top - 14.0; S.md_x1 = gl; S.md_y1 = wy
-    S.md_w = 8.0; S.md_k = 3
+    S.md_w = 8.0; S.md_k = 2
     md_beam()
     S.md_cx0 = riser; S.md_cy0 = wy
     S.md_cx1 = gl; S.md_cy1 = wy - 14.0
@@ -3750,11 +4352,11 @@ local function draw_clear_mechanisms()
     S.md_cx0 = cw; S.md_cy0 = wy
     S.md_cx1 = cw; S.md_cy1 = weight_y
     md_chain()
-    draw_quad(cw - 9.0, weight_y - 2.0, 18.0, 34.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(cw - 7.0, weight_y, 14.0, 30.0, 0.18, 0.23, 0.31, 1.0)
-    draw_quad(cw - 7.0, weight_y, 14.0, 2.0, 0.34, 0.43, 0.54, 1.0)
-    draw_quad(cw - 7.0, weight_y, 1.5, 30.0, 0.38, 0.47, 0.58, 1.0)
-    draw_quad(cw - 7.0, weight_y + 14.0, 14.0, 2.0, 0.08, 0.11, 0.17, 1.0)
+    draw_quad(cw - 9.0, weight_y - 2.0, 18.0, 34.0, 0.020, 0.028, 0.048, 1.0)
+    draw_quad(cw - 7.0, weight_y, 14.0, 30.0, 0.10, 0.14, 0.20, 1.0)
+    draw_quad(cw - 7.0, weight_y, 14.0, 2.0, 0.20, 0.26, 0.35, 1.0)
+    draw_quad(cw - 7.0, weight_y, 1.5, 30.0, 0.22, 0.28, 0.37, 1.0)
+    draw_quad(cw - 7.0, weight_y + 14.0, 14.0, 2.0, 0.05, 0.07, 0.11, 1.0)
 
     local ang = open * 4.7124
     S.md_ox = gl; S.md_oy = wy
@@ -3772,92 +4374,31 @@ end
 local function draw_clear_platform()
     if S.platform == 0 then return end
     origin_reset()
-    local left = PLAT_X0 - PLAT_HX
-    local right = PLAT_X1 + PLAT_HX
     local px = phys_smooth_x(S.platform)
     local py = phys_smooth_y(S.platform)
+    local l = px - PLAT_HX
+    local r = px + PLAT_HX
+    local top = py - PLAT_HY
+    local bottom = py + PLAT_HY
 
-    -- Horizontal guide rail across the whole travel range.
-    local rail_y = PLAT_TOP + 34.0
-    draw_glow((left + right) * 0.5, PLAT_TOP, 110.0, 0.26, 0.38, 0.54, 0.09)
-    draw_quad(left, rail_y - 4.0, right - left, 14.0, 0.025, 0.035, 0.060, 1.0)
-    draw_quad(left, rail_y - 2.0, right - left, 3.0, 0.30, 0.39, 0.49, 1.0)
-    draw_quad(left, rail_y + 5.0, right - left, 2.0, 0.24, 0.31, 0.40, 1.0)
-    local tx = left + 8.0
-    while tx < right do
-        draw_quad(tx, rail_y + 1.0, 3.0, 10.0, 0.18, 0.23, 0.31, 1.0)
-        tx = tx + 18.0
+    -- A single dark stone slab; only a faint moonlit edge marks the standing surface.
+    draw_quad(l + 4.0, bottom - 2.0, PLAT_HX * 2.0 - 8.0, 7.0, 0.005, 0.008, 0.015, 0.22)
+    draw_quad(l + 8.0, bottom + 2.0, PLAT_HX * 2.0 - 16.0, 7.0, 0.005, 0.008, 0.015, 0.12)
+    if S.white_tex ~= 0 then
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            l, top, r, top, r - 9.0, bottom + 2.0, l + 9.0, bottom + 2.0,
+            0.016, 0.022, 0.038, 1.0)
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            l, top, r, top, r - 7.0, bottom - 3.0, l + 7.0, bottom - 3.0,
+            0.034, 0.043, 0.050, 1.0)
+        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
+            l + 2.0, top + 2.0, r - 2.0, top + 2.0,
+            r - 3.0, top + 5.0, l + 3.0, top + 5.0,
+            0.042, 0.048, 0.050, 1.0)
+    else
+        draw_quad(l, top, PLAT_HX * 2.0, PLAT_HY * 2.0, 0.034, 0.043, 0.050, 1.0)
     end
-    -- Lower truss supporting the rail.
-    tx = left
-    while tx < right - 1.0 do
-        local nx = math.min(right, tx + 36.0)
-        draw_line(tx, rail_y + 9.0, (tx + nx) * 0.5, rail_y + 27.0, 0.18, 0.24, 0.32, 0.85)
-        draw_line((tx + nx) * 0.5, rail_y + 27.0, nx, rail_y + 9.0, 0.18, 0.24, 0.32, 0.85)
-        tx = nx
-    end
-    draw_quad(left, rail_y + 27.0, right - left, 2.0, 0.18, 0.24, 0.32, 0.85)
-
-    -- Overhead suspension cable between two end anchors.
-    local cable_y = PLAT_TOP - 74.0
-    S.md_phase = 0.0
-    S.md_x0 = left; S.md_y0 = cable_y; S.md_x1 = right; S.md_y1 = cable_y
-    S.md_w = 5.0; S.md_k = 1
-    md_beam()
-    S.md_w = 2.0; S.md_k = 5
-    md_beam()
-
-    for side = -1, 1, 2 do
-        S.md_ox = side < 0 and left or right
-        S.md_oy = PLAT_TOP
-        S.md_flip = side < 0 and 1.0 or -1.0
-        S.md_shapes = MD.anchor
-        md_draw()
-    end
-    origin_reset()
-
-    -- Hanging straps and trolley.
-    S.md_cx0 = px - 43.0; S.md_cy0 = PLAT_TOP
-    S.md_cx1 = px - 43.0; S.md_cy1 = cable_y
-    md_chain()
-    S.md_cx0 = px + 43.0; S.md_cy0 = PLAT_TOP
-    S.md_cx1 = px + 43.0; S.md_cy1 = cable_y
-    md_chain()
-    draw_quad(px - 53.0, cable_y - 3.0, 106.0, 6.0, 0.15, 0.20, 0.27, 1.0)
-    local wa = (px - PLAT_X0) / 7.0
-    S.md_c = math.cos(wa); S.md_s = math.sin(wa)
-    S.md_shapes = MD.wheel
-    for side = -1, 1, 2 do
-        S.md_ox = px + side * 43.0
-        S.md_oy = cable_y
-        md_draw()
-    end
-    origin_reset()
-
-    -- Direction chevrons on the underside area, following current motion.
-    local dir = math.cos(S.time * 0.52) >= 0.0 and 1.0 or -1.0
-    for k = -1, 1, 2 do
-        local ax = (PLAT_X0 + PLAT_X1) * 0.5 + k * 16.0
-        local ay = rail_y + 44.0
-        local alpha = (k * dir > 0) and 0.95 or 0.40
-        draw_line(ax - k * 5.0, ay - 6.0, ax + k * 3.0, ay, 0.44, 0.54, 0.66, alpha * 0.65)
-        draw_line(ax + k * 3.0, ay, ax - k * 5.0, ay + 6.0, 0.44, 0.54, 0.66, alpha * 0.65)
-    end
-
-    -- Glowing carriage wheels.
-    for side = -1, 1, 2 do
-        S.md_ox = px + side * 36.0
-        S.md_oy = rail_y - 2.0
-        draw_glow(S.md_ox, S.md_oy, 14.0, 0.38, 0.52, 0.68, 0.20)
-        S.md_c = math.cos(wa); S.md_s = math.sin(wa)
-        S.md_shapes = MD.wheel
-        md_draw()
-    end
-    origin_reset()
-    S.md_ox = px
-    S.md_oy = py
-    S.md_shapes = MD.deck
-    md_draw()
+    draw_quad(l + 1.0, top, PLAT_HX * 2.0 - 2.0, 2.0, 0.25, 0.31, 0.39, 0.72)
 end
 
 local function draw_clear_boulder()
@@ -3931,6 +4472,9 @@ local function draw_clear_boulder()
         end
     end
 
+    if S.boulder_live == 2 then
+        return
+    end
     -- Dark body with a cool halo, rotating facets and fixed moonlit rim.
     draw_glow(bx, by, BOULDER_R * 2.0, 0.48, 0.64, 0.88, 0.48)
     draw_disc(bx, by, BOULDER_R + 1.5, 0.015, 0.022, 0.040, 1.0)
@@ -3967,28 +4511,39 @@ local function draw_mechanisms()
     draw_set_layer(3)
     local bot_edge = GROUND_Y + 420.0
 
-    -- Stone slope ramp.
-    if S.white_tex ~= 0 then
-        sprite_draw_corners(S.white_tex, 0.0, 0.0, 0.0, 0.0,
-            SLOPE_X0, SLOPE_Y0, SLOPE_X1, SLOPE_Y1, SLOPE_X1, bot_edge, SLOPE_X0, bot_edge,
-            0.055, 0.075, 0.115, 1.0)
-    else
-        draw_quad(SLOPE_X0, SLOPE_Y1, SLOPE_X1 - SLOPE_X0, bot_edge - SLOPE_Y1, 0.055, 0.075, 0.115, 1.0)
-    end
-    draw_line(SLOPE_X0, SLOPE_Y0, SLOPE_X1, SLOPE_Y1, 0.34, 0.46, 0.62, 0.85)
-    draw_line(SLOPE_X0, SLOPE_Y0 + 8.0, SLOPE_X1, SLOPE_Y1 + 8.0, 0.16, 0.22, 0.32, 0.7)
+    -- The boulder slope is rendered with the unified natural ground on layer 2.
 
     -- Gap abyss is rendered openly in draw_ground_and_shrines (no opaque black block).
 
     draw_clear_mechanisms()
 
-    -- Ladder against the high step.
-    draw_line(LADDER_X - 9.0, LADDER_TOP - 6.0, LADDER_X - 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
-    draw_line(LADDER_X + 9.0, LADDER_TOP - 6.0, LADDER_X + 9.0, LADDER_BOT, 0.42, 0.34, 0.24, 1.0)
-    local ry = LADDER_TOP + 6.0
-    while ry < LADDER_BOT - 4.0 do
-        draw_line(LADDER_X - 9.0, ry, LADDER_X + 9.0, ry, 0.55, 0.44, 0.30, 1.0)
-        ry = ry + 16.0
+    -- Ladder against the high step: solid rails, rungs and wall mounts.
+    draw_set_layer(3)
+    draw_set_blend(0)
+    local ry = LADDER_TOP + 18.0
+    for bracket = 1, 2 do
+        draw_quad(LADDER_X + 11.0, ry - 1.0, STEP_X0 - LADDER_X - 8.0, 9.0, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(LADDER_X + 12.0, ry, STEP_X0 - LADDER_X - 10.0, 7.0, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(LADDER_X + 12.0, ry, STEP_X0 - LADDER_X - 10.0, 1.2, 0.38, 0.46, 0.56, 0.90)
+        draw_quad(STEP_X0 - 1.0, ry + 2.5, 2.0, 2.0, 0.38, 0.46, 0.56, 0.90)
+        ry = LADDER_BOT - 26.0
+    end
+
+    ry = LADDER_TOP + 6.0
+    while ry <= LADDER_BOT - 8.0 do
+        draw_quad(LADDER_X - 8.0, ry - 1.0, 17.0, 5.5, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(LADDER_X - 7.5, ry, 15.5, 3.5, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(LADDER_X - 7.5, ry, 15.5, 1.3, 0.42, 0.50, 0.62, 0.92)
+        ry = ry + 18.0
+    end
+
+    for rail = 1, 2 do
+        ry = LADDER_X - 12.0
+        if rail == 2 then ry = LADDER_X + 8.0 end
+        draw_quad(ry - 1.0, LADDER_TOP - 11.0, 6.5, LADDER_BOT - LADDER_TOP + 14.0, 0.020, 0.028, 0.048, 1.0)
+        draw_quad(ry, LADDER_TOP - 10.0, 4.5, LADDER_BOT - LADDER_TOP + 12.0, 0.14, 0.17, 0.22, 1.0)
+        draw_quad(ry, LADDER_TOP - 10.0, 1.4, LADDER_BOT - LADDER_TOP + 12.0, 0.38, 0.46, 0.56, 0.90)
+        draw_quad(ry, LADDER_TOP - 10.0, 4.5, 1.2, 0.38, 0.46, 0.56, 0.90)
     end
 
     -- Checkpoint lanterns.
