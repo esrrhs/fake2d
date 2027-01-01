@@ -5,7 +5,7 @@
 -- reports. Controls:
 --
 --   A/D or arrows  move          Shift  run
---   Space/W/Up     jump          R      reset to the start
+--   Space          jump          R      reset to the start
 --   V              toggle the surface overlay
 --
 -- Headless hooks: SLOPE_TEST_RIGHT=1 holds right, SLOPE_TEST_JUMP=1 holds jump,
@@ -315,9 +315,8 @@ local function read_input()
     if input_key_down("left") or input_key_down("a") then move = -1.0 end
     if input_key_down("right") or input_key_down("d") then move = 1.0 end
     local running = input_key_down("left_shift") or input_key_down("right_shift")
-    local jp = input_key_pressed("space") or input_key_pressed("w")
-        or input_key_pressed("up")
-    local jh = input_key_down("space") or input_key_down("w") or input_key_down("up")
+    local jp = input_key_pressed("space")
+    local jh = input_key_down("space")
     -- Phase 9: gamepad controls mirror the keyboard layout.
     if input_pad_connected(0) then
         local lx = input_pad_axis(0, "left_x")

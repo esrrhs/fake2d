@@ -463,24 +463,8 @@ async function duskwardTouchScenario(kind) {
   await sleep(1000);
   const rect = await canvasRect();
   const L = duskwardLayout(rect);
-  const controls = JSON.parse(await evaluate("JSON.stringify((()=>{const box=q=>{const e=document.querySelector(q);if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,w:r.width,h:r.height};};return {visible:document.getElementById('touch-pad').classList.contains('visible'),stick:box('#touch-pad .tp-stick'),jump:box('#touch-pad .tp-action[data-key=space]'),reset:box('#touch-pad .tp-utility[data-key=r]')};})())"));
-  s.check(controls.visible && controls.stick && controls.jump && controls.reset, 'shared Duskward touch controls visible');
-  if (!controls.visible || !controls.stick || !controls.jump || !controls.reset) { await s.finish(); return; }
-  L.stick = { x: controls.stick.x, y: controls.stick.y };
-  L.jump = { x: controls.jump.x, y: controls.jump.y };
-  L.reset = { x: controls.reset.x, y: controls.reset.y };
-  L.travelCss = controls.stick.w * 0.35;
-  const viewport = JSON.parse(await evaluate('JSON.stringify({w: innerWidth, h: innerHeight})'));
-  L.scene = {
-    x0: (rect.left + 0.08 * rect.width) / viewport.w,
-    y0: (rect.top + 0.12 * rect.height) / viewport.h,
-    x1: (rect.left + 0.92 * rect.width) / viewport.w,
-    y1: (rect.top + 0.72 * rect.height) / viewport.h,
-  };
-  if (kind === 'portrait') {
-    const pad = JSON.parse(await evaluate("JSON.stringify(document.getElementById('touch-pad').getBoundingClientRect())"));
-    s.check(pad.top >= rect.bottom - 0.5, 'portrait touch deck does not overlap canvas');
-  }
+  const sharedPadVisible = await evaluate("(()=>{const e=document.getElementById('touch-pad');return !!e && (e.classList.contains('visible') || (getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'));})()");
+  s.check(!sharedPadVisible, 'shared web touch controls hidden for Duskward');
   s.notes.push('logical=' + Math.round(L.logical.lw) + 'x' + Math.round(L.logical.lh));
   const baseShot = await screenshot();
   const colors = pngColors(baseShot);
@@ -497,7 +481,7 @@ async function duskwardTouchScenario(kind) {
   // orientation change. Count canvas touch events and retry the drag if none arrived.
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await touch('touchCancel', []);
-  await evaluate("(()=>{window.__tc=0;const c=document.querySelector('#touch-pad .tp-stick');if(!c.__hook){c.__hook=1;for(const t of ['touchstart','touchmove','touchend','touchcancel'])c.addEventListener(t,()=>{window.__tc=(window.__tc||0)+1;},true);}return 1;})()");
+  await evaluate("(()=>{window.__tc=0;const c=document.getElementById('canvas');if(!c.__hook){c.__hook=1;for(const t of ['touchstart','touchmove','touchend','touchcancel'])c.addEventListener(t,()=>{window.__tc=(window.__tc||0)+1;},true);}return 1;})()");
   let walkShot, runShot, touchEvents = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {
     await evaluate('window.__tc = 0');
@@ -515,7 +499,7 @@ async function duskwardTouchScenario(kind) {
     await sleep(400);
     s.notes.push('joystick touch dropped (attempt ' + attempt + ')');
   }
-  s.check(touchEvents > 0, 'touch control events=' + touchEvents);
+  s.check(touchEvents > 0, 'canvas touch events=' + touchEvents);
   const walkDiff = pngDiffRatio(idleShot, walkShot, L.scene);
   const runDiff = pngDiffRatio(idleShot, runShot, L.scene);
   const vp = JSON.parse(await evaluate('JSON.stringify({w: innerWidth, h: innerHeight})'));
