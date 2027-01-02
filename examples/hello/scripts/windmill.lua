@@ -943,8 +943,14 @@ local function run_blocks_mode(dt)
 end
 
 -- ---------------------------------------------------------------------------
--- Rendering: 4-Layer Parallax, World, Props, Hero, Enemies, HUD
+-- Rendering: HD illustrated parallax, terrain atlas, props, hero, enemies, HUD
+-- The tilemap sheet (assets/w_tiles.png) is transparent: collision lives in
+-- assets/windmill.json and every visible tile is painted from the HD atlas.
 -- ---------------------------------------------------------------------------
+local TSCALE = 0.30          -- world px per terrain-atlas px
+local GRASS_SOIL = 50.0      -- atlas y of the soil line inside the grass strip
+local GRASS_BOT = 137.0      -- atlas y where the grass strip ends
+
 local function draw_tiled_layer(tex, tex_w, tex_h, cam_x, y, factor, vw)
     local ox = -math.fmod(cam_x * factor, tex_w)
     if ox > 0.0 then ox = ox - tex_w end
@@ -955,27 +961,197 @@ local function draw_tiled_layer(tex, tex_w, tex_h, cam_x, y, factor, vw)
     end
 end
 
+-- Horizontal textured span, repeating a seamless atlas band of width period.
+local function draw_band(sx0, sy, sw, sh, period, wx, dy, dw, dh, tint)
+    local u = math.fmod(wx / TSCALE, period)
+    if u < 0.0 then u = u + period end
+    local need = dw / TSCALE
+    local x = wx
+    while need > 0.05 do
+        local take = math.min(need, period - u)
+        sprite_draw_flip_tinted(S.tex_terrain, sx0 + u, sy, take, sh, x, dy, take * TSCALE, dh,
+                                0.0, 0.0, 1.0, 1.0, 1.0, tint)
+        x = x + take * TSCALE
+        need = need - take
+        u = 0.0
+    end
+end
+
+local function bump_offset(col, row)
+    local n = ent_count(TAG_BUMP)
+    local i = 0
+    while i < n do
+        local id = ent_at(i, TAG_BUMP)
+        if id ~= 0 and math.floor(ent_num(id, SL_X) / TILE + 0.5) == col
+            and math.floor(ent_num(id, SL_Y) / TILE + 0.5) == row then
+            return -math.sin(ent_num(id, SL_TIMER) / 0.16 * math.pi) * 7.0
+        end
+        i = i + 1
+    end
+    return 0.0
+end
+
+local function draw_prop_cell(cell, x, y, w, h, alpha)
+    sprite_draw_flip_tinted(S.tex_props, cell * 160.0, 0.0, 160.0, 160.0, x, y, w, h, 0.0, 0.0, 1.0, 1.0, 1.0, alpha)
+end
+
+local function draw_shadow(cx, feet, w, alpha)
+    sprite_draw_flip_tinted(S.tex_fx, 0.0, 0.0, 128.0, 64.0, cx - w * 0.5, feet - w * 0.16, w, w * 0.32,
+                            0.0, 0.0, 1.0, 1.0, 1.0, alpha)
+end
+
+local function draw_background(left, top, vw, vh)
+    local sw = 2048.0 * (vh + 40.0) / 576.0
+    draw_tiled_layer(S.tex_sky, sw, vh + 40.0, left, top - 20.0, 0.06, vw)
+    -- hills / windmills / aqueduct, bottom tucked behind the meadow
+    local hh = 330.0
+    local hw = 2560.0 * hh / 720.0
+    draw_tiled_layer(S.tex_hills, hw, hh, left, GROUND_TOP - hh + 46.0, 0.22, vw)
+    -- warm diagonal sunlight shafts
+    draw_set_blend(1)
+    local i = 0
+    while i < 3 do
+        local sx = left + math.fmod(i * 380.0 - left * 0.12 + S.clock * 4.0, vw + 420.0) - 160.0
+        sprite_draw_rotated_tinted(S.tex_fx, 128.0, 0.0, 128.0, 256.0, sx, top - 60.0, 150.0, vh + 120.0,
+                                   0.42, 75.0, 0.0, 1.0, 0.92, 0.70, 0.16)
+        i = i + 1
+    end
+    draw_set_blend(0)
+end
+
+local function draw_terrain(left, vw)
+    local c0 = math.max(0, math.floor(left / TILE) - 1)
+    local c1 = math.min(COLS - 1, math.floor((left + vw) / TILE) + 1)
+    local c = c0
+    -- creeks: water showing through the gaps in the meadow
+    while c <= c1 do
+        if map_tile(S.map_id, c, 13) == 0 and map_tile(S.map_id, c, 12) ~= G_SLOPE_UP then
+            local x = c * TILE
+            if (c >= 42 and c <= 43) or (c >= 73 and c <= 74) then
+                draw_quad(x, GROUND_TOP + 6.0, TILE, MAP_H - GROUND_TOP, 0.22, 0.52, 0.78, 0.92)
+                draw_quad(x, GROUND_TOP + 6.0 + math.sin(S.clock * 2.0 + c) * 1.5, TILE, 3.0, 0.72, 0.90, 1.0, 0.55)
+            end
+        end
+        c = c + 1
+    end
+    c = c0
+    while c <= c1 do
+        local x = c * TILE
+        if map_tile(S.map_id, c, 13) == G_GRASS then
+            draw_band(0.0, 160.0, 0.0, 160.0, 512.0, x, GROUND_TOP + 20.0, TILE, MAP_H - GROUND_TOP - 20.0, 1.0)
+            draw_band(0.0, 0.0, 0.0, GRASS_BOT, 1024.0, x, GROUND_TOP - GRASS_SOIL * TSCALE, TILE, GRASS_BOT * TSCALE, 1.0)
+        end
+        local r = 0
+        while r <= 12 do
+            local g = map_tile(S.map_id, c, r)
+            local y = r * TILE
+            if g == G_STONE then
+                local u = math.fmod(c * TILE / TSCALE, 480.0)
+                local v = math.fmod(r * TILE / TSCALE, 128.0)
+                local tw = math.min(TILE / TSCALE, 480.0 - u)
+                local th = math.min(TILE / TSCALE, 128.0 - v)
+                sprite_draw_region(S.tex_terrain, 530.0 + u, 160.0 + v, tw, th, x, y, tw * TSCALE, th * TSCALE)
+                if tw < TILE / TSCALE then
+                    sprite_draw_region(S.tex_terrain, 530.0, 160.0 + v, TILE / TSCALE - tw, th, x + tw * TSCALE, y, TILE - tw * TSCALE, th * TSCALE)
+                end
+                if map_tile(S.map_id, c, r - 1) ~= G_STONE then
+                    sprite_draw_region(S.tex_terrain, 1024.0, 330.0, 120.0, 90.0, x - 2.0, y - 16.0, 36.0, 22.0)
+                end
+            elseif g == G_BRIDGE then
+                draw_band(0.0, 330.0, 0.0, 80.0, 1024.0, x, y - 6.0 * TSCALE, TILE, 80.0 * TSCALE, 1.0)
+            elseif g == G_SLOPE_UP or g == G_SLOPE_DN then
+                local yl = (g == G_SLOPE_UP) and (y + TILE) or y
+                local yr = (g == G_SLOPE_UP) and y or (y + TILE)
+                local ov = GRASS_SOIL * TSCALE
+                sprite_draw_region(S.tex_slopes, (g == G_SLOPE_UP) and 0.0 or 107.0, 0.0, 107.0, 470.0,
+                                   x, y - GRASS_SOIL * TSCALE, TILE, 470.0 * TSCALE)
+            elseif g == G_DIRT then
+                if map_tile(S.map_id, c, 13) ~= G_GRASS then
+                    draw_band(0.0, 160.0, 0.0, 160.0, 512.0, x, y, TILE, TILE, 1.0)
+                end
+            end
+            r = r + 1
+        end
+        c = c + 1
+    end
+    -- props and decorations on top of terrain
+    c = c0
+    while c <= c1 do
+        local r = 0
+        while r <= 12 do
+            local g = map_tile(S.map_id, c, r)
+            local x = c * TILE
+            local y = r * TILE
+            if g == G_CRATE then
+                draw_prop_cell(0, x - 3.0, y - 3.0 + bump_offset(c, r), 38.0, 38.0, 1.0)
+            elseif g == G_CHEST then
+                local bob = math.sin(S.clock * 3.0 + c) * 1.2
+                draw_prop_cell(1, x - 4.0, y - 6.0 + bob + bump_offset(c, r), 40.0, 40.0, 1.0)
+            elseif g == G_USED then
+                draw_prop_cell(5, x - 4.0, y - 6.0 + bump_offset(c, r), 40.0, 40.0, 1.0)
+            elseif g == G_EMBLEM then
+                local bob = math.sin(S.clock * 4.0 + c * 0.7) * 3.0
+                draw_set_blend(1)
+                sprite_draw_flip_tinted(S.tex_fx, 256.0, 0.0, 128.0, 128.0, x - 8.0, y - 8.0 + bob, 48.0, 48.0, 0.0, 0.0, 1.0, 0.85, 0.4, 0.35)
+                draw_set_blend(0)
+                draw_prop_cell(2, x - 1.0, y - 1.0 + bob, 34.0, 34.0, 1.0)
+            elseif g == G_BARREL_T then
+                local rows = 1
+                while map_tile(S.map_id, c, r + rows) == G_BARREL_B do rows = rows + 1 end
+                local h = (rows + 1) * TILE + 4.0
+                draw_prop_cell(4, x - 5.0, y + (rows + 1) * TILE - h + 2.0, 42.0, h, 1.0)
+            elseif g == 16 then
+                sprite_draw_region(S.tex_terrain, 1024.0, 330.0, 120.0, 90.0, x - 6.0, y + TILE - 26.0, 44.0, 28.0)
+            end
+            r = r + 1
+        end
+        c = c + 1
+    end
+end
+
 local function draw_hero()
     if S.invuln > 0.0 and (S.frame_n % 6) < 3 then return end
-    local frame = 0
-    if S.mode == M_DYING then frame = 9
-    elseif S.mode == M_VICTORY or S.mode == M_CLEAR then frame = 10
-    elseif S.on_ground == 0 then frame = (S.vy < 0.0) and 6 or 7
-    elseif S.skidding == 1 then frame = 8
-    elseif math.abs(S.vx) > 15.0 then frame = 2 + (math.floor(S.run_anim) % 4)
-    else frame = (math.floor(S.clock * 2.2) % 2) end
+    local pose = 0
+    if S.mode == M_DYING then pose = 4
+    elseif S.mode == M_VICTORY or S.mode == M_CLEAR then pose = 5
+    elseif S.on_ground == 0 then pose = (S.vy < 0.0) and 3 or 4
+    elseif S.skidding == 1 then pose = 2
+    elseif math.abs(S.vx) > 15.0 then pose = 1 + (math.floor(S.run_anim * 0.5) % 2)
+    else pose = 0 end
 
-    local row = (S.big == 1) and 1 or 0
-    local dw = 40.0
-    local dh = (S.big == 1) and 50.0 or 44.0
-    if S.land_squash > 0.0 then
-        dw = dw + 4.0
-        dh = dh - 4.0
+    local mirror = (S.facing < 0)
+    local row = ((S.big == 1) and 1 or 0) + (mirror and 2 or 0)
+    local dh = (S.big == 1) and 66.0 or 56.0
+    local dw = dh
+    local sx, sy = 1.0, 1.0
+    local ang = 0.0
+    if S.on_ground == 0 and S.mode == M_PLAY then
+        sy = 1.0 + math.min(0.12, math.abs(S.vy) / 5400.0)
+        sx = 1.0 / sy
+    elseif math.abs(S.vx) > 15.0 and S.skidding == 0 then
+        sy = 1.0 + math.sin(S.run_anim * 1.6) * 0.035
+        sx = 1.0 - math.sin(S.run_anim * 1.6) * 0.025
+    else
+        sy = 1.0 + math.sin(S.clock * 2.4) * 0.015
     end
-    local dx = S.px + BOX_W * 0.5 - dw * 0.5
-    local dy = S.py + S.box_h - dh + 2.0
-    local flip_x = (S.facing < 0) and 1.0 or 0.0
-    sprite_draw_flip(S.tex_hero, frame * 40.0, row * 48.0, 40.0, 48.0, dx, dy, dw, dh, flip_x, 0.0)
+    if S.land_squash > 0.0 then
+        local k = S.land_squash / 0.12
+        sy = sy - 0.20 * k
+        sx = sx + 0.18 * k
+    end
+    if S.skidding == 1 then ang = mirror and 0.16 or -0.16 end
+    if S.mode == M_DYING then ang = S.mtime * 5.0 end
+    dw = dw * sx
+    dh = dh * sy
+    local feet = S.py + S.box_h + 1.0
+    local cx = S.px + BOX_W * 0.5
+    if S.on_ground == 1 and S.mode ~= M_DYING then
+        draw_shadow(cx, feet, dw * 0.78, 0.55)
+    end
+    local base = 154.0 / 160.0
+    sprite_draw_rotated_tinted(S.tex_hero, pose * 160.0, row * 160.0, 160.0, 160.0,
+                               cx - dw * 0.5, feet - dh * base, dw, dh, ang, dw * 0.5, dh * base,
+                               1.0, 1.0, 1.0, 1.0)
 end
 
 local function draw_enemies()
@@ -987,25 +1163,62 @@ local function draw_enemies()
             local kind = math.floor(ent_num(id, SL_EXTRA) + 0.5)
             local st = ent_num(id, SL_STATE)
             local ex, ey = ent_num(id, SL_X), ent_num(id, SL_Y)
-            local f = (st == 1) and 3 or (math.floor(ent_num(id, SL_TIMER) * 6.0) % 3)
-            local flip_x = (ent_num(id, SL_VX) > 0.0) and 1.0 or 0.0
-            sprite_draw_flip(S.tex_enemies, f * 36.0, kind * 36.0, 36.0, 36.0, ex - 5.0, ey - 8.0, 36.0, 36.0, flip_x, 0.0)
+            local t = ent_num(id, SL_TIMER)
+            local vx = ent_num(id, SL_VX)
+            local size = (kind == E_WISP) and 46.0 or 42.0
+            local cx = ex + 13.0
+            local feet = ey + 28.0
+            local sx, sy, ang, lift = 1.0, 1.0, 0.0, 0.0
+            if kind == E_BEETLE then
+                lift = -math.abs(math.sin(t * 7.0)) * 2.0
+                ang = math.sin(t * 7.0) * 0.07
+            elseif kind == E_BRAMBLE then
+                ang = t * ((vx > 0.0) and 5.0 or -5.0)
+                sy = 1.0 + math.sin(t * 9.0) * 0.05
+                sx = 1.0 - math.sin(t * 9.0) * 0.05
+            else
+                lift = math.sin(t * 2.3) * 2.5
+                ang = math.sin(t * 1.7) * 0.08
+            end
+            if st == 1 then sx = 1.35; sy = 0.38; ang = 0.0 end
+            if kind ~= E_WISP and st ~= 1 then draw_shadow(cx, feet + 1.0, size * 0.8, 0.5) end
+            if kind == E_WISP then
+                draw_set_blend(1)
+                sprite_draw_flip_tinted(S.tex_fx, 256.0, 0.0, 128.0, 128.0, cx - 30.0, feet - 40.0 + lift, 60.0, 60.0, 0.0, 0.0, 1.0, 0.9, 0.55, 0.35)
+                draw_set_blend(0)
+            end
+            local dw, dh = size * sx, size * sy
+            local base = 154.0 / 160.0
+            local flip = (kind ~= E_BRAMBLE and vx > 0.0) and -1.0 or 1.0
+            -- mirrored by negative width is not supported; draw unflipped rotated
+            sprite_draw_rotated_tinted(S.tex_enemies, kind * 160.0, 0.0, 160.0, 160.0,
+                                       cx - dw * 0.5, feet - dh * base + lift, dw, dh, ang,
+                                       dw * 0.5, dh * base, 1.0, 1.0, 1.0, 1.0)
         end
         i = i + 1
     end
 end
 
 local function draw_world_props_and_fx()
-    sprite_draw_region(S.tex_props, 128.0, 0.0, 32.0, 32.0, 3.8 * TILE, GROUND_TOP - 32.0, 32.0, 32.0)
+    local cp_src = (S.cp_active == 1) and 7 or 6
+    if S.cp_active == 1 then
+        draw_set_blend(1)
+        sprite_draw_flip_tinted(S.tex_fx, 256.0, 0.0, 128.0, 128.0, S.cp_x - 34.0, GROUND_TOP - 70.0, 68.0, 68.0, 0.0, 0.0, 1.0, 0.85, 0.4, 0.4)
+        draw_set_blend(0)
+    end
+    draw_shadow(S.cp_x, GROUND_TOP + 1.0, 30.0, 0.45)
+    draw_prop_cell(cp_src, S.cp_x - 26.0, GROUND_TOP - 56.0, 52.0, 56.0, 1.0)
 
-    local cp_src = (S.cp_active == 1) and 64.0 or 32.0
-    sprite_draw_region(S.tex_props, cp_src, 0.0, 32.0, 32.0, S.cp_x - 20.0, GROUND_TOP - 44.0, 40.0, 44.0)
-
-    local tx = 123.0 * TILE
-    local ty = GROUND_TOP - 236.0
-    sprite_draw(S.tex_tower, tx, ty, 160.0, 240.0)
-    sprite_draw_rotated(S.tex_sails, 0.0, 0.0, 160.0, 160.0,
-                        tx, ty + 6.0, 160.0, 160.0, S.sail_angle, 80.0, 80.0)
+    local tx = 123.0 * TILE - 6.0
+    local th = 262.0
+    local tw = th * 420.0 / 748.0
+    local ty = GROUND_TOP + 4.0 - th
+    -- sails behind the tower cap
+    local scx = tx + tw * 0.5
+    local scy = ty + th * 0.30
+    local ss = 176.0
+    sprite_draw_rotated(S.tex_sails, 0.0, 0.0, 512.0, 512.0, scx - ss * 0.5, scy - ss * 0.5, ss, ss, S.sail_angle, ss * 0.5, ss * 0.5)
+    sprite_draw(S.tex_tower, tx, ty, tw, th)
 
     local nf = ent_count(TAG_FEATHER)
     local i = 0
@@ -1013,7 +1226,11 @@ local function draw_world_props_and_fx()
         local id = ent_at(i, TAG_FEATHER)
         if id ~= 0 then
             local bob = math.sin(S.clock * 6.0) * 3.0
-            sprite_draw_region(S.tex_props, 0.0, 0.0, 32.0, 32.0, ent_num(id, SL_X) - 4.0, ent_num(id, SL_Y) - 4.0 + bob, 32.0, 32.0)
+            local fx, fy = ent_num(id, SL_X), ent_num(id, SL_Y) + bob
+            draw_set_blend(1)
+            sprite_draw_flip_tinted(S.tex_fx, 256.0, 0.0, 128.0, 128.0, fx - 10.0, fy - 10.0, 48.0, 48.0, 0.0, 0.0, 1.0, 0.9, 0.5, 0.45)
+            draw_set_blend(0)
+            draw_prop_cell(3, fx - 6.0, fy - 8.0, 40.0, 40.0, 1.0)
         end
         i = i + 1
     end
@@ -1026,13 +1243,15 @@ local function draw_world_props_and_fx()
             local kind = math.floor(ent_num(id, SL_EXTRA) + 0.5)
             local px, py = ent_num(id, SL_X), ent_num(id, SL_Y)
             if kind == P_DUST then
-                draw_quad(px - 3.0, py - 3.0, 6.0, 6.0, 0.96, 0.94, 0.86, 0.65)
+                sprite_draw_flip_tinted(S.tex_fx, 256.0, 128.0, 64.0, 64.0, px - 6.0, py - 6.0, 12.0, 12.0, 0.0, 0.0, 0.98, 0.95, 0.86, 0.7)
             elseif kind == P_SPLINTER then
                 draw_quad(px - 4.0, py - 3.0, 8.0, 6.0, 0.78, 0.52, 0.28, 0.95)
             elseif kind == P_RIBBON then
                 draw_quad(px - 5.0, py - 2.0, 10.0, 4.0, 1.0, 0.86, 0.32, 0.92)
             else
-                draw_quad(px - 3.0, py - 3.0, 6.0, 6.0, 1.0, 0.94, 0.52, 0.95)
+                draw_set_blend(1)
+                sprite_draw_flip_tinted(S.tex_fx, 256.0, 0.0, 128.0, 128.0, px - 8.0, py - 8.0, 16.0, 16.0, 0.0, 0.0, 1.0, 0.94, 0.52, 0.9)
+                draw_set_blend(0)
             end
         end
         i = i + 1
@@ -1044,7 +1263,7 @@ local function draw_world_props_and_fx()
         local id = ent_at(i, TAG_POPUP)
         if id ~= 0 then
             local val = math.floor(ent_num(id, SL_EXTRA) + 0.5)
-            draw_text_str("+" .. istr(val), ent_num(id, SL_X), ent_num(id, SL_Y), 0.52, 1.0, 0.94, 0.45)
+            draw_text_shadow("+" .. istr(val), ent_num(id, SL_X), ent_num(id, SL_Y), 0.56, 1.5, 1.5, 0.25, 0.14, 0.05, 0.7, 1.0, 0.94, 0.45, 1.0)
         end
         i = i + 1
     end
@@ -1055,42 +1274,47 @@ local function draw_dandelion_seeds(left, top, vw, vh)
     while i < 14 do
         local sx = left + math.fmod(i * 113.0 + S.clock * (22.0 + (i % 4) * 7.0), vw + 80.0) - 40.0
         local sy = top + 40.0 + math.fmod(i * 67.0 + math.sin(S.clock * 1.4 + i) * 26.0, vh - 90.0)
-        draw_quad(sx, sy, 4.0, 4.0, 1.0, 0.99, 0.88, 0.78)
-        draw_quad(sx - 6.0, sy + 1.0, 5.0, 2.0, 1.0, 0.97, 0.80, 0.35)
+        sprite_draw_flip_tinted(S.tex_fx, 256.0, 128.0, 64.0, 64.0, sx - 3.0, sy - 3.0, 7.0, 7.0, 0.0, 0.0, 1.0, 0.99, 0.90, 0.8)
         i = i + 1
     end
 end
 
+local function draw_pill(x, y, w, h, r, g, b, a)
+    sprite_draw_flip_tinted(S.tex_fx, 384.0, 0.0, 128.0, 64.0, x + 2.0, y + 3.0, w, h, 0.0, 0.0, 0.20, 0.12, 0.05, 0.35 * a)
+    sprite_draw_flip_tinted(S.tex_fx, 384.0, 0.0, 128.0, 64.0, x, y, w, h, 0.0, 0.0, r, g, b, a)
+end
+
 local function draw_hud(left, top, vw)
-    local bar_w = math.min(vw - 24.0, 680.0)
-    local bx = left + (vw - bar_w) * 0.5
-    local by = top + 10.0
-    draw_quad(bx, by, bar_w, 34.0, 0.12, 0.20, 0.22, 0.78)
-    draw_quad(bx, by, bar_w, 2.0, 0.96, 0.80, 0.36, 0.90)
-
-    sprite_draw_region(S.tex_hero, 0.0, (S.big == 1) and 48.0 or 0.0, 40.0, 48.0, bx + 8.0, by + 2.0, 24.0, 28.0)
-    draw_text_str("x" .. istr(S.lives), bx + 36.0, by + 10.0, 0.60, 0.98, 0.96, 0.88)
-
-    sprite_draw_region(S.tex_props, 96.0, 0.0, 32.0, 32.0, bx + 92.0, by + 5.0, 22.0, 22.0)
-    draw_text_str(istr(S.emblems), bx + 118.0, by + 10.0, 0.60, 1.0, 0.90, 0.42)
-
-    draw_text_str("SCORE " .. istr(S.score), bx + 178.0, by + 10.0, 0.58, 1.0, 1.0, 1.0)
-    draw_text_str("BEST " .. istr(S.best), bx + 356.0, by + 10.0, 0.54, 0.74, 0.94, 0.90)
-
+    local y = top + 10.0
+    local h = 38.0
+    -- lives
+    draw_pill(left + 14.0, y, 104.0, h, 1.0, 0.96, 0.86, 0.94)
+    sprite_draw_region(S.tex_hero, 0.0, (S.big == 1) and 160.0 or 0.0, 160.0, 160.0, left + 16.0, y - 1.0, 40.0, 40.0)
+    draw_text_shadow("x" .. istr(S.lives), left + 60.0, y + 10.0, 0.66, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.36, 0.22, 0.10, 1.0)
+    -- emblems
+    draw_pill(left + 126.0, y, 96.0, h, 1.0, 0.96, 0.86, 0.94)
+    draw_prop_cell(2, left + 134.0, y + 5.0, 28.0, 28.0, 1.0)
+    draw_text_shadow("x" .. istr(S.emblems), left + 168.0, y + 10.0, 0.66, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.62, 0.40, 0.08, 1.0)
+    -- score / best
+    draw_pill(left + 230.0, y, 250.0, h, 1.0, 0.96, 0.86, 0.94)
+    draw_text_shadow("SCORE " .. istr(S.score), left + 246.0, y + 11.0, 0.56, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.36, 0.22, 0.10, 1.0)
+    draw_text_shadow("BEST " .. istr(S.best), left + 372.0, y + 11.0, 0.52, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.30, 0.46, 0.36, 1.0)
+    -- timer
+    draw_pill(left + vw - 132.0, y, 118.0, h, 1.0, 0.96, 0.86, 0.94)
+    draw_text_shadow("TIME " .. istr(S.time_left), left + vw - 116.0, y + 11.0, 0.56, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.36, 0.22, 0.10, 1.0)
     if S.cp_active == 1 then
-        draw_text_str("VANE", bx + 506.0, by + 10.0, 0.50, 0.46, 0.96, 0.72)
+        draw_pill(left + vw - 214.0, y, 74.0, h, 0.86, 0.98, 0.90, 0.94)
+        draw_text_shadow("VANE", left + vw - 198.0, y + 11.0, 0.52, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.16, 0.48, 0.30, 1.0)
     end
-    draw_text_str("TIME " .. istr(S.time_left), bx + bar_w - 118.0, by + 10.0, 0.58, 1.0, 0.95, 0.78)
 end
 
 local function draw_banner(left, top, vw, vh, title, sub)
-    local bw, bh = 460.0, 118.0
+    local bw, bh = 480.0, 124.0
     local bx = left + (vw - bw) * 0.5
     local by = top + (vh - bh) * 0.45
-    draw_quad(bx, by, bw, bh, 0.11, 0.19, 0.21, 0.88)
-    draw_quad(bx, by, bw, 3.0, 0.98, 0.82, 0.36, 1.0)
-    draw_text_str(title, bx + 28.0, by + 24.0, 0.95, 1.0, 0.94, 0.52)
-    draw_text_str(sub, bx + 28.0, by + 72.0, 0.55, 0.96, 0.98, 0.94)
+    draw_pill(bx, by, bw, bh, 1.0, 0.96, 0.86, 0.96)
+    draw_text_shadow(title, bx + 36.0, by + 26.0, 0.95, 1.5, 1.5, 1.0, 1.0, 1.0, 0.7, 0.62, 0.36, 0.08, 1.0)
+    draw_text_shadow(sub, bx + 36.0, by + 76.0, 0.55, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.36, 0.22, 0.10, 1.0)
 end
 
 -- ---------------------------------------------------------------------------
@@ -1150,8 +1374,9 @@ function update(dt)
         S.tex_sails   = sprite_load("assets/art/windmill_sails.png")
         S.tex_sky     = sprite_load("assets/art/windmill_sky.png")
         S.tex_hills   = sprite_load("assets/art/windmill_hills_far.png")
-        S.tex_groves  = sprite_load("assets/art/windmill_groves_mid.png")
-        S.tex_fg      = sprite_load("assets/art/windmill_fg.png")
+        S.tex_terrain = sprite_load("assets/art/windmill_terrain.png")
+        S.tex_fx      = sprite_load("assets/art/windmill_fx.png")
+        S.tex_slopes  = sprite_load("assets/art/windmill_slopes.png")
         local n_en = reset_level(false)
         audio_music("windmill_bgm", 0.20, 0.0)
         log_number(100000 + map_cols(S.map_id))
@@ -1250,12 +1475,10 @@ function update(dt)
     local vh = camera_viewport_h()
 
     -- 4-Layer Sunlit Parallax Background
-    sprite_draw(S.tex_sky, left, top, vw, vh)
-    draw_tiled_layer(S.tex_hills, 640.0, 220.0, left, GROUND_TOP - 210.0, 0.20, vw)
-    draw_tiled_layer(S.tex_groves, 640.0, 200.0, left, GROUND_TOP - 175.0, 0.45, vw)
+    draw_background(left, top, vw, vh)
 
-    -- Tilemap world
-    map_draw(S.map_id)
+    -- HD terrain & props (tilemap sheet is transparent; collision unchanged)
+    draw_terrain(left, vw)
 
     -- World props, Grand Windmill Tower, enemies, Pip, particles
     draw_world_props_and_fx()
@@ -1263,15 +1486,16 @@ function update(dt)
     draw_hero()
 
     -- Foreground meadow grass & drifting dandelion seeds
-    draw_tiled_layer(S.tex_fg, 640.0, 120.0, left, GROUND_TOP - 24.0, 1.15, vw)
     draw_dandelion_seeds(left, top, vw, vh)
 
     -- Icon-backed HUD
     draw_hud(left, top, vw)
 
     if S.frame_n < 180 and S.mode == M_PLAY then
-        draw_text_str("A/D MOVE   SHIFT RUN   SPACE JUMP   ESC QUIT",
-                      left + 20.0, top + vh - 78.0, 0.52, 1.0, 0.99, 0.92)
+        local hint = "A/D MOVE    SHIFT RUN    SPACE JUMP    ESC QUIT"
+        local hw = text_width(hint, 0.50) + 44.0
+        draw_pill(left + (vw - hw) * 0.5, top + 56.0, hw, 30.0, 1.0, 0.96, 0.86, 0.88)
+        draw_text_shadow(hint, left + (vw - hw) * 0.5 + 22.0, top + 63.0, 0.50, 1.0, 1.0, 1.0, 1.0, 1.0, 0.6, 0.36, 0.22, 0.10, 1.0)
     end
 
     if S.mode == M_GAMEOVER then
