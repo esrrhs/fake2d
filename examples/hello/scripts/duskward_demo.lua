@@ -1530,9 +1530,6 @@ local function poll_pointer_controls()
         touch_pad_layout()
     local max_travel = base_r * 0.72
     local h_y, h_h, s_x, s_w, r_x, r_w = hud_button_rects()
-    if input_has_external_touch_controls() then
-        S.show_touch = 0
-    end
     local touch_ui = S.show_touch == 1
     local grab_visible = show_grab_button()
 
@@ -1560,10 +1557,8 @@ local function poll_pointer_controls()
     local stick_px, stick_py = nil, nil
     local tc = input_touch_count()
     if tc > 0 then
-        if not input_has_external_touch_controls() then
-            S.show_touch = 1
-            touch_ui = true
-        end
+        S.show_touch = 1
+        touch_ui = true
         S.mouse_role = nil
         local alive = {}
         for i = 1, tc do
@@ -2350,9 +2345,7 @@ local function update_camera(dt)
     S.sab = safe_area_bottom()
     S.sal = safe_area_left()
     S.portrait = (S.vh > S.vw * 1.05) and 1 or 0
-    if input_has_external_touch_controls() then
-        S.show_touch = 0
-    elseif input_is_touch_device() or S.portrait == 1 then
+    if input_is_touch_device() or S.portrait == 1 then
         S.show_touch = 1
     end
 
@@ -3709,7 +3702,7 @@ local function draw_hud()
     draw_rect_outline(hud_x(cx + rx), hud_y(cy + hy), hud_s(rw), hud_s(hh), 0.58, 0.78, 0.96, 0.78)
     draw_text("RESET", hud_x(cx + rx + 12.0 * u), hud_y(cy + hy + 7.0 * u), hud_s(0.38 * u), 0.88, 0.94, 1.0, 1.0)
 
-    if S.show_touch == 0 and not input_has_external_touch_controls() and S.vw >= 640.0 then
+    if S.show_touch == 0 and S.vw >= 640.0 then
         draw_text("A/D MOVE   SHIFT RUN   SPACE JUMP   J/E GRAB   X SEVER   R RESET",
                   hud_x(cx + S.sal + 14.0), hud_y(cy + S.vh - S.sab - 24.0), hud_s(0.36),
                   0.70, 0.80, 0.90, 0.72)

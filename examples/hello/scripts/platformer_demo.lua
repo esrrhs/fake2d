@@ -8,7 +8,7 @@
 -- and a summit campfire.
 --
 -- Controls: A/D or arrows move (W/S or Up/Down aim the dash),
--- Space/Z/C/W/Up jump, J/K/X/Shift dash, R restart. Gamepad supported.
+-- Space/Z/C jump, J/K/X/Shift dash, R restart. Gamepad supported.
 -- `--ai` hands the climb to the attract pilot (headless CI).
 --
 -- Collision is script-owned (axis-aligned snow-stone blocks), so the level
@@ -416,12 +416,10 @@ end
 -- ---------------------------------------------------------------------------
 local function key_jump_pressed()
     return input_key_pressed("space") or input_key_pressed("z") or input_key_pressed("c")
-        or input_key_pressed("w") or input_key_pressed("up")
 end
 
 local function key_jump_down()
     return input_key_down("space") or input_key_down("z") or input_key_down("c")
-        or input_key_down("w") or input_key_down("up")
 end
 
 local function key_dash_pressed()

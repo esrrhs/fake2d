@@ -18,7 +18,7 @@
 --                     (shader_load / shader_set_* / draw_use_shader); the band
 --                     travels down it as the frame counter advances.
 --
--- Controls: Left/Right or A/D move, Shift run, Space/W/Up jump.
+-- Controls: Left/Right or A/D move, Shift run, Space jump.
 -- The attract AI (runs right on its own and hops walls/pits/goombas) is a
 -- launch option: start with `--ai` and the plumber plays himself, without it
 -- a human keeps full control.
@@ -899,10 +899,8 @@ local function build_intent(dt)
         if lx > 0.5 or input_pad_down(0, "dpad_right") then move = 1.0 end
     end
 
-    local key_jump = input_key_pressed("space") or input_key_pressed("w")
-        or input_key_pressed("up")
-    local real_held = input_key_down("space") or input_key_down("w")
-        or input_key_down("up")
+    local key_jump = input_key_pressed("space")
+    local real_held = input_key_down("space")
     -- A jumps (edge + hold, mirroring the keyboard semantics).
     if pad then
         if input_pad_pressed(0, "a") then key_jump = true end

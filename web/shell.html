@@ -1634,7 +1634,7 @@ self.onmessage = async (ev) => {
     function updateTouchPadVisibility(flag) {
       if (!touchPadEl) return;
       const profile = resolveTouchProfile(flag);
-      const wantsPad = profile !== 'default' || (flag === 'app' && forceTouch);
+      const wantsPad = (profile !== 'default' && profile !== 'duskward') || (flag === 'app' && forceTouch && profile !== 'duskward');
       const show = isTouchCapable && (gamepadUserOverride !== null ? gamepadUserOverride : wantsPad);
       if (renderedTouchProfile !== profile) renderTouchControls(flag);
       if (!show) releaseTouchControls();
