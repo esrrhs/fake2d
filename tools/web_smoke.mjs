@@ -2,7 +2,7 @@
 // Browser smoke + interaction test for the fake2d web build (headless Chrome via CDP).
 //
 //   node tools/web_smoke.mjs [--base http://127.0.0.1:8123] [--page /index.html]
-//        [--demos launcher,mario,vn,text | all] [--interactive]
+//        [--demos launcher,windmill,vn,text | all] [--interactive]
 //        [--out DIR] [--chrome google-chrome] [--min-colors 32]
 //
 // Startup sweep: loads each demo, fails on exceptions, runtime errors, HTTP
@@ -29,7 +29,7 @@ const opt = (name, def) => { const i = argv.indexOf('--' + name); return i >= 0 
 const flag = name => argv.includes('--' + name);
 const base = opt('base', 'http://127.0.0.1:8123').replace(/\/$/, '');
 const page = opt('page', '/fake2d_hello.html');
-const requestedDemos = opt('demos', 'launcher,mario,vn,text,skeleton').split(',').map(s => s.trim()).filter(Boolean);
+const requestedDemos = opt('demos', 'launcher,windmill,vn,text,skeleton').split(',').map(s => s.trim()).filter(Boolean);
 const wantAll = requestedDemos.includes('all');
 const interactive = flag('interactive');
 const outDir = opt('out', '');

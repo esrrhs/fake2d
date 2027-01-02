@@ -97,7 +97,7 @@ jobs:
           # and the demo runs below never rely on the host filling gaps in.
           export LD_LIBRARY_PATH="$FLINSTALL/lib:${LD_LIBRARY_PATH:-}"
           ./build/bin/fake2d_hello --generate-assets
-          test -s assets/mario.json && test -s assets/platformer.json \
+          test -s assets/windmill.json && test -s assets/platformer.json \
             && test -s assets/slope.json && test -s assets/vn/bg/gate.png
           # The complete tree (maps, sheets, clips, language packs) for the web job.
           tar -C assets -cf "$RUNNER_TEMP/web-assets.tar" .
@@ -112,7 +112,7 @@ jobs:
         with:
           name: demo-assets
           path: |
-            assets/mario.json
+            assets/windmill.json
             assets/platformer.json
             assets/slope.json
 
@@ -185,7 +185,7 @@ jobs:
           # and the demo runs below never rely on the host filling gaps in.
           export LD_LIBRARY_PATH="$FLINSTALL/lib:${LD_LIBRARY_PATH:-}"
           ./build/bin/fake2d_hello --generate-assets
-          test -s assets/mario.json && test -s assets/platformer.json \
+          test -s assets/windmill.json && test -s assets/platformer.json \
             && test -s assets/slope.json && test -s assets/vn/bg/gate.png
 
       # Compile the Steamworks branch against tests/fake_steam: the SDK code
@@ -778,7 +778,7 @@ jobs:
         run: |
           set -eu
           tar -C assets -xf "$RUNNER_TEMP/web-assets.tar"
-          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+          test -s assets/windmill.json && test -s assets/vn/bg/gate.png
 
       - name: Build fake2d_hello_web
         run: |

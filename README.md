@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
-> 🎮 **Play online:** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) — try all 37 built-in demos right in your browser (WebAssembly), no install needed. Append `?demo=<name>` (for example [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)) to jump straight to a demo.
+> 🎮 **Play online:** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) — try all 37 built-in demos right in your browser (WebAssembly), no install needed. Append `?demo=<name>` (for example [`?demo=windmill`](https://esrrhs.github.io/fake2d/?demo=windmill)) to jump straight to a demo.
 
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
@@ -54,7 +54,7 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 ### 5. Developer Experience & Automated Testing
 - **JIT Script Hot-Reload**: GCC JIT backend with automatic interpreter fallback; edit Lua scripts live and see changes reflected instantly without restarting;
 - **Headless & CI-Ready**: First-class `--headless`, `--frames N`, `--screenshot`, `--ai`, and `--record`/`--replay` CLI flags allow visual regression tests and automated smoke validation in headless Linux/macOS/Windows environments;
-- **31 Built-in Self-Test Suites**: 5929 assertions covering rigid-body dynamics, joints, sleeping, anti-tunneling, physics queries, filters, timesteps, tilemap objects, A\* pathfinding, render targets, UI widgets, post-FX, fog of war, 2D lighting and shadow containment, bone hierarchy and clip playback with cross-fade, IK and timeline events, audio mixing, animated tiles, UTF-8/CJK text with fallback faces, the platform layer, segmented CJK i18n fallback and printf format-string validation, deterministic RNG, particle & audio mixer state, easing, entity snapshots, input actions, window controls, gameplay time scale / hit-stop, 16-slot entity actors, the 128-clip animation pool, the shmup sprite/background asset pipeline, the city-builder tileset/building atlas/base map, the RTS terrain/unit/building/map pipeline and the visual-novel background/portrait art (with mutation-tested legacy coverage and geometry/pixel UI regressions);
+- **31 Built-in Self-Test Suites**: 5930 assertions covering rigid-body dynamics, joints, sleeping, anti-tunneling, physics queries, filters, timesteps, tilemap objects, A\* pathfinding, render targets, UI widgets, post-FX, fog of war, 2D lighting and shadow containment, bone hierarchy and clip playback with cross-fade, IK and timeline events, audio mixing, animated tiles, UTF-8/CJK text with fallback faces, the platform layer, segmented CJK i18n fallback and printf format-string validation, deterministic RNG, particle & audio mixer state, easing, entity snapshots, input actions, window controls, gameplay time scale / hit-stop, 16-slot entity actors, the 128-clip animation pool, the shmup sprite/background asset pipeline, the city-builder tileset/building atlas/base map, the RTS terrain/unit/building/map pipeline and the visual-novel background/portrait art (with mutation-tested legacy coverage and geometry/pixel UI regressions);
 - **Standalone Packaging**: Bundling scripts under `tools/` generate self-contained archives on Linux, macOS, and Windows with all dependencies, shaders, and assets included.
 
 ---
@@ -92,7 +92,7 @@ Fake2D is a fully battery-included engine, not just a bare graphics library:
 
 ## 🎮 Runnable Demos Matrix
 
-**🌐 Online demo:** all of these demos run in the browser at [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/). The page opens the demo launcher; use `?demo=<name>` to open one directly, e.g. [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario) or [`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn) (`<name>` is the demo flag without the `--` and `-demo`).
+**🌐 Online demo:** all of these demos run in the browser at [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/). The page opens the demo launcher; use `?demo=<name>` to open one directly, e.g. [`?demo=windmill`](https://esrrhs.github.io/fake2d/?demo=windmill) or [`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn) (`<name>` is the demo flag without the `--` and `-demo`).
 
 Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for picking between them, demonstrating platformer mechanics, retro brawler and run-and-gun gameplay, cue-sport physics, city simulation, real-time strategy, dating-sim storytelling, real-time 2D lighting with projected shadows, keyframed 2D skeletal animation with IK, sprite stacking, spatial audio, immediate UI, and graphical post-processing:
 
@@ -100,7 +100,7 @@ Fake2D comes with 37 rich, self-contained demos plus an in-engine launcher for p
 |---|---|---|
 | `--launcher` | **Demo Launcher (default)** | Cover-art picker for all 37 demos: category filter, mouse and keyboard navigation, and the exact command line behind each entry; picking one starts it as a child process, so closing the game returns here |
 | `--breakout-demo` | **Breakout** | Ball physics reflections, brick destruction, particle debris, HUD text, and procedural audio chirps |
-| `--mario-demo` | **Super Mario Bros 1-1** | Faithful SMB 1-1 recreation; small/big Mario forms, Goomba patrols & squashing, ? blocks, brick shatter particles, flag pole sequence, attract AI |
+| `--windmill-demo` | **WINDMILL TRAIL** | Sunlit pastoral valley adventure; explorer forms, 3 original animated critters, dual routes, one-way bridges, rune chests, checkpoint & rotating windmill tower |
 | `--slingshot-demo` | **Slingshot Siege** | Original slingshot siege: stone/split/bomb orbs, multi-material fortresses, slime targets, responsive mobile camera & touch controls |
 | `--duskward-demo` | **DUSKWARD** | Twilight lantern physics sandbox: multi-bone skeletal character with smooth clip blending, 9-node rope swing, revolute bridge, buoyant water, and tethered sever ragdoll |
 | `--platformer-demo` | **Platformer Controller** | Kinematic tile platforming; coyote time, jump buffering, one-way ledges, coin pickups, smooth follow camera |
@@ -230,8 +230,8 @@ that round trip about a second instead of five; `--jit` compiles natively anyway
 ### Launching Demos
 
 ```bash
-# Super Mario Bros 1-1 (A/D to move, Shift to run, Space to jump, Gamepad supported)
-./build/bin/fake2d_hello --mario-demo
+# WINDMILL TRAIL (A/D to move, Shift to run, Space to jump, Gamepad supported)
+./build/bin/fake2d_hello --windmill-demo
 
 # Slingshot Siege (drag, release; tap/SPACE for orb ability; R restarts)
 ./build/bin/fake2d_hello --slingshot-demo
@@ -309,15 +309,15 @@ that round trip about a second instead of five; `--jit` compiles natively anyway
 # Pick the script backend. A windowed demo or launcher run uses the interpreter
 # so it starts in about a second; --jit compiles natively anyway, and a headless
 # run keeps the JIT whether or not you ask.
-./build/bin/fake2d_hello --jit --mario-demo
-./build/bin/fake2d_hello --interp --mario-demo
+./build/bin/fake2d_hello --jit --windmill-demo
+./build/bin/fake2d_hello --interp --windmill-demo
 
 # Execute a custom Lua entry script
-./build/bin/fake2d_hello --entry scripts/mario.lua
+./build/bin/fake2d_hello --entry scripts/windmill.lua
 
 # Adjust fixed physics simulation rate (default 60 Hz; or variable step)
-./build/bin/fake2d_hello --fixed-hz 120 --mario-demo
-./build/bin/fake2d_hello --variable-step --mario-demo
+./build/bin/fake2d_hello --fixed-hz 120 --windmill-demo
+./build/bin/fake2d_hello --variable-step --windmill-demo
 
 # Run graphics SpriteBatch benchmark (immediate vs sorted)
 ./build/bin/fake2d_benchmarks --benchmark_filter=SpriteBatchTrace
@@ -336,21 +336,21 @@ Fake2D supports first-class headless execution in display-less CI environments (
 xvfb-run ./build/bin/fake2d_hello --headless --frames 60
 
 # Capture framebuffer screenshot for visual regression testing
-xvfb-run ./build/bin/fake2d_hello --headless --mario-demo --shot-frame 60 --screenshot mario.png
+xvfb-run ./build/bin/fake2d_hello --headless --windmill-demo --shot-frame 60 --screenshot windmill.png
 
 # Native Google Test owns screenshot/colour/log assertions; the demo only emits GL telemetry.
 python3 tools/run_gpu_smoke.py --hello ./build/bin/fake2d_hello --profile core
 
 # Hand the controls to the attract driver. `--ai` presses the keys and drags the
 # pointer for demos that have no attract policy, and switches on the in-script
-# one for the demos that do (mario, contra, city, snooker, rts, vn, ...). It
+# one for the demos that do (windmill, contra, city, snooker, rts, vn, ...). It
 # works in a window too -- start a demo and watch it play itself.
-./build/bin/fake2d_hello --ai --mario-demo
+./build/bin/fake2d_hello --ai --windmill-demo
 xvfb-run ./build/bin/fake2d_hello --headless --ai --contra-demo --frames 2500
 
 # Record / replay the Input snapshot stream (Phase 52, F2IR fixtures)
-./build/bin/fake2d_hello --headless --ai --mario-demo --frames 120 --record /tmp/mario.f2ir
-./build/bin/fake2d_hello --headless --mario-demo --frames 120 --replay /tmp/mario.f2ir
+./build/bin/fake2d_hello --headless --ai --windmill-demo --frames 120 --record /tmp/windmill.f2ir
+./build/bin/fake2d_hello --headless --windmill-demo --frames 120 --replay /tmp/windmill.f2ir
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.replay
 # Pin RNG + assert matching world hashes across two seeded sessions (Phase 53)
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.determinism
@@ -496,7 +496,7 @@ fake2d/
 │   └── ui/                  # Immediate-mode UI layout & interaction
 ├── examples/hello/scripts/  # Hello demo Lua sources (copied to runtime scripts/)
 │   ├── game.lua             # Classic Breakout game
-│   ├── mario.lua            # Super Mario Bros 1-1 level
+│   ├── windmill.lua         # WINDMILL TRAIL sunlit valley adventure
 │   ├── slingshot_demo.lua # Original slingshot siege physics demo
 │   ├── duskward_demo.lua    # Skeletal twilight physics, rope, bridge & buoyancy sandbox
 │   ├── platformer_demo.lua  # Kinematic platformer demo

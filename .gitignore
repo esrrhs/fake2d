@@ -70,7 +70,7 @@ assets/*
 !assets/m_tiles.png
 !assets/p_tiles.png
 !assets/s_tiles.png
-!assets/m_goomba.png
+!assets/w_tiles.png
 !assets/m_mushroom.png
 !assets/m_player_s.png
 !assets/m_player_b.png
@@ -136,3 +136,4 @@ reports/coverage/
 
 # Local native/web build trees and release output.
 build-linux/
+!assets/windmill_bgm.wav

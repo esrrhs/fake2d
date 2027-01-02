@@ -2,7 +2,7 @@
 
 [English](README.md) | [中文说明](README_CN.md)
 
-> 🎮 **在线试玩：** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) —— 无需安装，在浏览器里即可直接试玩全部 37 个内置 Demo（WebAssembly）。在链接后加上 `?demo=<名称>`（例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)）可直接跳转到指定 Demo。
+> 🎮 **在线试玩：** [https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/) —— 无需安装，在浏览器里即可直接试玩全部 37 个内置 Demo（WebAssembly）。在链接后加上 `?demo=<名称>`（例如 [`?demo=windmill`](https://esrrhs.github.io/fake2d/?demo=windmill)）可直接跳转到指定 Demo。
 
 [![Build Status](https://github.com/esrrhs/fake2d/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/esrrhs/fake2d/actions)
 [![Codecov](https://codecov.io/gh/esrrhs/fake2d/branch/master/graph/badge.svg)](https://codecov.io/gh/esrrhs/fake2d)
@@ -54,7 +54,7 @@ Fake2D 不仅是渲染器，更是一套自洽完备的 2D 游戏开发平台：
 ### 5. 现代化工程化与极佳开发者体验
 - **JIT 脚本热重载**：支持 GCC JIT 与解释器双模式，在运行中修改 Lua 脚本保存即刻生效，无需重启进程；
 - **无头测试与 CI/CD**：内置原生 `--headless`、`--frames N`、`--screenshot`、`--ai` 与 `--record`/`--replay` 参数，可在无物理显示器的虚拟机、Docker 容器中运行自动化回归验证与帧缓冲像素级比对；
-- **31 项内置自测试套件**：5929 断言，涵盖刚体动力学、关节、休眠、防穿透、物理查询、碰撞过滤、时间步长、地图对象、A\* 寻路、离屏 FBO、即时 UI、后处理链、战争迷雾、2D 光照与阴影包含性、骨骼层级/剪辑播放/交叉淡入/IK/时间轴事件、音频混音、动画瓦片、UTF-8/CJK 文本与字体回退、平台能力层、CJK 分段回退翻译与 printf 格式串校验、确定性随机、粒子与音频混音器状态、缓动、实体快照、输入动作、窗口控制、游戏时间缩放/命中停顿、16 槽实体角色、128 剪辑动画池、飞机大战素材管线、城市建造地形/建筑图集/基础地图、RTS 地形/单位/建筑/地图管线与视觉小说背景/立绘素材等，既有用例包含变异测试（Mutation-tested）验证，新增 UI 盒模型用例覆盖几何与像素边界；
+- **31 项内置自测试套件**：5930 断言，涵盖刚体动力学、关节、休眠、防穿透、物理查询、碰撞过滤、时间步长、地图对象、A\* 寻路、离屏 FBO、即时 UI、后处理链、战争迷雾、2D 光照与阴影包含性、骨骼层级/剪辑播放/交叉淡入/IK/时间轴事件、音频混音、动画瓦片、UTF-8/CJK 文本与字体回退、平台能力层、CJK 分段回退翻译与 printf 格式串校验、确定性随机、粒子与音频混音器状态、缓动、实体快照、输入动作、窗口控制、游戏时间缩放/命中停顿、16 槽实体角色、128 剪辑动画池、飞机大战素材管线、城市建造地形/建筑图集/基础地图、RTS 地形/单位/建筑/地图管线与视觉小说背景/立绘素材等，既有用例包含变异测试（Mutation-tested）验证，新增 UI 盒模型用例覆盖几何与像素边界；
 - **开箱即用独立打包**：提供自动化打包脚本，一键生成包含依赖库的独立二进制压缩包，分发给玩家免安装环境。
 
 ---
@@ -92,7 +92,7 @@ Fake2D 不仅是渲染器，更是一套自洽完备的 2D 游戏开发平台：
 
 ## 🎮 精彩内置 Demo 矩阵
 
-**🌐 在线演示：** 下面这些 Demo 都可以在浏览器中直接运行：[https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/)。页面默认打开 Demo 启动器；用 `?demo=<名称>` 可直接打开某个 Demo，例如 [`?demo=mario`](https://esrrhs.github.io/fake2d/?demo=mario)、[`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn)（`<名称>` 即启动参数去掉 `--` 和 `-demo` 后的部分）。
+**🌐 在线演示：** 下面这些 Demo 都可以在浏览器中直接运行：[https://esrrhs.github.io/fake2d/](https://esrrhs.github.io/fake2d/)。页面默认打开 Demo 启动器；用 `?demo=<名称>` 可直接打开某个 Demo，例如 [`?demo=windmill`](https://esrrhs.github.io/fake2d/?demo=windmill)、[`?demo=vn`](https://esrrhs.github.io/fake2d/?demo=vn)（`<名称>` 即启动参数去掉 `--` 和 `-demo` 后的部分）。
 
 Fake2D 仓库自带 37 个可直接运行的高质量 Demo，并提供一个引擎内启动器供你自由挑选，涵盖平台跳跃、经典街机、清版动作、纵版弹幕射击、斯诺克台球物理、魂斗罗式横版射击、城市模拟经营、红警式即时战略、心跳回忆式视觉小说、迷宫寻路、即时 UI、战争迷雾、带投影阴影的实时 2D 光照、关键帧驱动的 2D 骨骼动画、精灵堆叠（sprite stacking）、多趟后处理与空间音频等各个维度：
 
@@ -100,7 +100,7 @@ Fake2D 仓库自带 37 个可直接运行的高质量 Demo，并提供一个引�
 |---|---|---|
 | `--launcher` | **Demo 启动器（默认入口）** | 37 个 Demo 的封面图选择界面：分类过滤、鼠标与键盘操作、并显示每项对应的命令行；选中后以子进程启动该 Demo，关掉游戏就回到这里继续挑 |
 | `--breakout-demo` | **经典打砖块 (Breakout)** | 物理反弹、砖块碰撞消除、粒子碎屑飞溅、HUD 文本与音效合成 |
-| `--mario-demo` | **超级马里奥兄弟 1-1** | 完整复刻 SMB 1-1；大/小双形态、板栗仔巡逻与踩扁、顶砖块碎裂粒子、问号箱、旗杆结算流程、Attract 自动巡航 |
+| `--windmill-demo` | **阳光风车谷（WINDMILL TRAIL）** | 原创田园横版冒险；探险家双形态、3 种原创动画生物、高低双路线、单向木桥、符文宝箱、风向标检查点与旋转风车塔 |
 | `--slingshot-demo` | **弹弓攻城** | 原创奇幻弹弓攻城：石弹/分裂弹/炸弹、三关木石玻璃堡垒、史莱姆靶标、多端相机与触控适配 |
 | `--duskward-demo` | **DUSKWARD 提灯古林** | 原创暗黑提灯古林物理解谜沙盒：多骨骼角色动画、9 节荡绳、铰链吊桥、浮力水体与断肢牵引布娃娃 |
 | `--platformer-demo` | **平台跳跃与手柄控制器** | 瓦片跳跃控制：土狼时间（Coyote Time）、跳跃预输入缓冲、单向板平台穿越、金币收集、平滑跟随相机 |
@@ -207,8 +207,8 @@ target_link_libraries(my_game PRIVATE fake2d::fake2d)   # GLFW/OpenGL/FakeLua �
 ### 体验精选 Demos
 
 ```bash
-# 超级马里奥兄弟 1-1（A/D 移动、Shift 奔跑加速、空格跳跃，也支持手柄）
-./build/bin/fake2d_hello --mario-demo
+# 阳光风车谷 WINDMILL TRAIL（A/D 移动、Shift 奔跑加速、空格跳跃，也支持手柄）
+./build/bin/fake2d_hello --windmill-demo
 
 # 愤怒的小鸟沙盒（拖拽发射，相机跟随 + 音效，R 重开）
 ./build/bin/fake2d_hello --slingshot-demo
@@ -284,15 +284,15 @@ target_link_libraries(my_game PRIVATE fake2d::fake2d)   # GLFW/OpenGL/FakeLua �
 
 # 选择脚本后端：窗口模式的 Demo 与启动器默认走解释器，一秒进入而非五秒；
 # --jit 强制原生编译，无头模式无论如何都用 JIT
-./build/bin/fake2d_hello --jit --mario-demo
-./build/bin/fake2d_hello --interp --mario-demo
+./build/bin/fake2d_hello --jit --windmill-demo
+./build/bin/fake2d_hello --interp --windmill-demo
 
 # 运行指定的 Lua 脚本
-./build/bin/fake2d_hello --entry scripts/mario.lua
+./build/bin/fake2d_hello --entry scripts/windmill.lua
 
 # 调整物理固定更新频率（默认 60 Hz，可调整为 120 Hz 或回退至变步长）
-./build/bin/fake2d_hello --fixed-hz 120 --mario-demo
-./build/bin/fake2d_hello --variable-step --mario-demo
+./build/bin/fake2d_hello --fixed-hz 120 --windmill-demo
+./build/bin/fake2d_hello --variable-step --windmill-demo
 
 # 运行图形合批性能基准测试（立即模式 vs 排序多键合批）
 ./build/bin/fake2d_benchmarks --benchmark_filter=SpriteBatchTrace
@@ -311,20 +311,20 @@ Fake2D 原生支持无头运行模式，可在无物理显示器的 CI 上完整
 xvfb-run ./build/bin/fake2d_hello --headless --frames 60
 
 # 无头截取指定帧缓冲导出为 PNG（用于视觉回归像素比对）
-xvfb-run ./build/bin/fake2d_hello --headless --mario-demo --shot-frame 60 --screenshot mario_snap.png
+xvfb-run ./build/bin/fake2d_hello --headless --windmill-demo --shot-frame 60 --screenshot windmill_snap.png
 
 # 截图/颜色/日志断言由原生 Google Test 管理；demo 只生成图像与 GL 采样数据。
 python3 tools/run_gpu_smoke.py --hello ./build/bin/fake2d_hello --profile core
 
 # 把手柄交给自动演示驱动。`--ai` 会为没有内置自动策略的 demo 模拟按键与鼠标拖动，
-# 并为已有策略的 demo（mario、contra、city、snooker、rts、vn 等）打开脚本内的自动 AI。
+# 并为已有策略的 demo（windmill、contra、city、snooker、rts、vn 等）打开脚本内的自动 AI。
 # 窗口模式下同样有效——启动 demo 即可看它自己玩。
-./build/bin/fake2d_hello --ai --mario-demo
+./build/bin/fake2d_hello --ai --windmill-demo
 xvfb-run ./build/bin/fake2d_hello --headless --ai --contra-demo --frames 2500
 
 # 录制 / 回放输入快照流（Phase 52，F2IR）
-./build/bin/fake2d_hello --headless --ai --mario-demo --frames 120 --record /tmp/mario.f2ir
-./build/bin/fake2d_hello --headless --mario-demo --frames 120 --replay /tmp/mario.f2ir
+./build/bin/fake2d_hello --headless --ai --windmill-demo --frames 120 --record /tmp/windmill.f2ir
+./build/bin/fake2d_hello --headless --windmill-demo --frames 120 --replay /tmp/windmill.f2ir
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.replay
 # 固定 RNG，并对两次同种子会话的世界哈希做断言（Phase 53）
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.determinism
@@ -470,7 +470,7 @@ fake2d/
 │   └── ui/                  # 即时模式 UI 几何计算与状态机
 ├── examples/hello/scripts/  # hello 示例 Lua 源码（构建时拷到运行时 scripts/）
 │   ├── game.lua             # 经典打砖块游戏
-│   ├── mario.lua            # 超级马里奥兄弟 1-1 关卡
+│   ├── windmill.lua         # 阳光风车谷（WINDMILL TRAIL）田园冒险关卡
 │   ├── slingshot_demo.lua # 原创弹弓攻城物理演示
 │   ├── duskward_demo.lua    # 骨骼动画 / 荡绳 / 吊桥 / 浮力 / 布娃娃沙盒
 │   ├── platformer_demo.lua  # 平台跳跃关卡

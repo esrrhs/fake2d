@@ -31,7 +31,7 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     bool tile_demo = false;
     bool platformer_demo = false;
     bool audio_clips = false;
-    bool mario_demo = false;
+    bool windmill_demo = false;
     bool slope_demo = false;
     bool path_demo = false;
     bool slingshot_demo = false;
@@ -69,8 +69,8 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
             tile_demo = true;
         } else if (flag == "platformer") {
             platformer_demo = true;
-        } else if (flag == "mario") {
-            mario_demo = true;
+        } else if (flag == "windmill") {
+            windmill_demo = true;
         } else if (flag == "slope") {
             slope_demo = true;
         } else if (flag == "path") {
@@ -204,7 +204,7 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
         // these painters only write files, which keeps the packaging job
         // cheap and lets every platform ship the same tree.
         EnsureGameAssets();
-        EnsureMarioAssets(false);
+        EnsureWindmillAssets(false);
         EnsureSlopeAssets(false);
         EnsurePathAssets(false);
         EnsureMapAssets();
@@ -280,8 +280,8 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     if (!cfg.strict_assets) {
         EnsureGameAssets();
 
-        if (mario_demo) {
-            EnsureMarioAssets(regen_assets);
+        if (windmill_demo) {
+            EnsureWindmillAssets(regen_assets);
         }
         if (slope_demo) {
             EnsureSlopeAssets(regen_assets);
@@ -321,6 +321,9 @@ int RunDemoSession(int argc, char **argv, SessionHooks *hooks) {
     }
     if (platformer_demo) {
         engine.GetAudio().AddClipWav("music", "assets/music.wav");
+    }
+    if (windmill_demo) {
+        engine.GetAudio().AddClipWav("windmill_bgm", "assets/windmill_bgm.wav");
     }
     if (beat_demo) {
         EnsureBeatEmUpAudio(engine.GetAudio());

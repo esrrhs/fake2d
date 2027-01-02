@@ -27,7 +27,7 @@ CORE_JOBS = [
     job("tile", ["--headless", "--frames", "120", "--tile-demo"]),
     job("map", ["--headless", "--frames", "120", "--map-demo"]),
     job("platformer", ["--headless", "--ai", "--frames", "180", "--platformer-demo"]),
-    job("mario", ["--headless", "--ai", "--frames", "180", "--mario-demo"]),
+    job("windmill", ["--headless", "--ai", "--frames", "180", "--windmill-demo"]),
     job("slope", ["--headless", "--ai", "--frames", "120", "--slope-demo"]),
     job("path", ["--headless", "--frames", "120", "--path-demo"]),
     job("rt", ["--headless", "--frames", "120", "--rt-demo"]),

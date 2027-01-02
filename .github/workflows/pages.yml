@@ -89,7 +89,7 @@ jobs:
         run: |
           export LD_LIBRARY_PATH="$FLINSTALL/lib:${LD_LIBRARY_PATH:-}"
           ./build/bin/fake2d_hello --generate-assets
-          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+          test -s assets/windmill.json && test -s assets/vn/bg/gate.png
 
       - uses: actions/setup-node@v4
         with:

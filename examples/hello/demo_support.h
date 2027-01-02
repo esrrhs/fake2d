@@ -2669,13 +2669,13 @@ Stereo MixStereo(fake2d::AudioEngine &audio, int frames) {
 
 
 // Defined later in this translation unit (marble asset scaffolding); the
-// object-layer test regenerates mario.json to check the production pipeline.
-void EnsureMarioAssets(bool regen);
+// object-layer test regenerates windmill.json to check the production pipeline.
+void EnsureWindmillAssets(bool regen);
 
 // Tiled object-layer self-test: parsing of objectgroups (points, rects,
 // ellipses, polylines, polygons), custom properties and layer/object queries
 // against an inline JSON document, plus an end-to-end check of the generated
-// assets/mario.json spawns layer. Prints [map-obj] lines; non-zero on fail.
+// assets/windmill.json spawns layer. Prints [map-obj] lines; non-zero on fail.
 // Headless-safe: parses JSON only, never touches the window or renderer.
 
 
@@ -3139,775 +3139,232 @@ void EnsurePlatformerAssets() {
 }
 
 // ---------------------------------------------------------------------------
-// Mario demo assets: a SMB 1-1 inspired tile sheet, sprites and level JSON.
-// Tile gids (firstgid = 1):
-//   1 ground top, 2 ground fill, 3 brick, 4 question, 5 used,
-//   6 pipe TL, 7 pipe TR, 8 pipe BL, 9 pipe BR, 10 coin,
-//   11 pole top (ball), 12 pole shaft, 13 flag cloth, 14 stone block,
-//   15 goomba spawn marker
+// Windmill Trail demo assets: sunlit valley tilemap JSON + fallback tilesheet
+// and original Valley Explorer strip for slope_demo (s_player.png).
 // ---------------------------------------------------------------------------
 
-constexpr int kMTile = 32;
-constexpr int kMCols = 112;
-constexpr int kMRows = 15;
-constexpr int kMSheetCols = 8;
-constexpr int kMSheetRows = 3;
+constexpr int kWTile = 32;
+constexpr int kWCols = 136;
+constexpr int kWRows = 15;
+constexpr int kWSheetCols = 8;
+constexpr int kWSheetRows = 2;
 
-constexpr std::uint32_t kMGroundTop = 1;
-constexpr std::uint32_t kMGroundFill = 2;
-constexpr std::uint32_t kMBrick = 3;
-constexpr std::uint32_t kMQuestion = 4;
-constexpr std::uint32_t kMUsed = 5;
-constexpr std::uint32_t kMPipeTL = 6;
-constexpr std::uint32_t kMPipeTR = 7;
-constexpr std::uint32_t kMPipeBL = 8;
-constexpr std::uint32_t kMPipeBR = 9;
-constexpr std::uint32_t kMCoin = 10;
-constexpr std::uint32_t kMPoleTop = 11;
-constexpr std::uint32_t kMPole = 12;
-constexpr std::uint32_t kMFlag = 13;
-constexpr std::uint32_t kMStone = 14;
-constexpr std::uint32_t kMGoomba = 15;
+// 1-based GIDs in assets/windmill.json (matching tools/make_windmill_assets.py)
+constexpr std::uint32_t kWGrass = 1;
+constexpr std::uint32_t kWDirt = 2;
+constexpr std::uint32_t kWCrate = 3;
+constexpr std::uint32_t kWChest = 4;
+constexpr std::uint32_t kWUsedChest = 5;
+constexpr std::uint32_t kWStone = 6;
+constexpr std::uint32_t kWBridge = 7;
+constexpr std::uint32_t kWBarrelTop = 8;
+constexpr std::uint32_t kWBarrelBody = 9;
+constexpr std::uint32_t kWEmblem = 10;
+constexpr std::uint32_t kWTowerWall = 11;
+constexpr std::uint32_t kWTowerRoof = 12;
+constexpr std::uint32_t kWTowerDoor = 13;
+constexpr std::uint32_t kWSlopeUp = 14;
+constexpr std::uint32_t kWSlopeDown = 15;
+constexpr std::uint32_t kWFlower = 16;
 
-void MPut(std::uint8_t *sheet, int id, int x, int y,
+void WPut(std::uint8_t *sheet, int id, int x, int y,
           std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
-    const int sheet_w = kMSheetCols * kMTile;
-    const int ox = (id % kMSheetCols) * kMTile;
-    const int oy = (id / kMSheetCols) * kMTile;
-    std::uint8_t *px = sheet + (static_cast<size_t>(oy + y) * sheet_w + ox + x) * 4;
+    if (x < 0 || x >= kWTile || y < 0 || y >= kWTile) return;
+    const int sheet_w = kWSheetCols * kWTile;
+    const int ox = (id % kWSheetCols) * kWTile;
+    const int oy = (id / kWSheetCols) * kWTile;
+    std::uint8_t *px = sheet + (static_cast<std::size_t>(oy + y) * sheet_w + ox + x) * 4;
     px[0] = r; px[1] = g; px[2] = b; px[3] = a;
 }
 
-// ---------------------------------------------------------------------------
-// Hand-authored pixel art: string rows + char palette. ' ' and '.' stay
-// transparent (or leave an already-painted base untouched).
-// ---------------------------------------------------------------------------
-struct Pix {
-    char ch;
-    std::uint8_t r, g, b;
-};
-
-void BlitArt(std::uint8_t *dst, int stride, int W, int H,
-             const std::vector<std::string> &art, const std::vector<Pix> &pal) {
-    for (int y = 0; y < H && y < static_cast<int>(art.size()); ++y) {
-        for (int x = 0; x < W && x < static_cast<int>(art[y].size()); ++x) {
-            const char c = art[y][x];
-            if (c == ' ' || c == '.') continue;
-            for (const auto &p : pal) {
-                if (p.ch == c) {
-                    std::uint8_t *q = dst + (static_cast<size_t>(y) * stride + x) * 4;
-                    q[0] = p.r; q[1] = p.g; q[2] = p.b; q[3] = 255;
-                    break;
-                }
-            }
+void PaintWindmillFallbackSheet(std::uint8_t *sheet) {
+    auto fill = [&](int id, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        for (int y = 0; y < kWTile; ++y)
+            for (int x = 0; x < kWTile; ++x)
+                WPut(sheet, id, x, y, r, g, b, 255);
+    };
+    fill(0, 152, 104, 64);
+    for (int y = 0; y < 7; ++y)
+        for (int x = 0; x < kWTile; ++x)
+            WPut(sheet, 0, x, y, 104, 186, 74, 255);
+    fill(1, 146, 98, 60);
+    fill(2, 196, 142, 82);
+    fill(3, 232, 184, 72);
+    fill(4, 132, 102, 74);
+    fill(5, 166, 172, 158);
+    for (int y = 0; y < 10; ++y)
+        for (int x = 0; x < kWTile; ++x)
+            WPut(sheet, 6, x, y, 198, 140, 82, 255);
+    fill(7, 168, 112, 62);
+    fill(8, 154, 102, 56);
+    for (int y = 8; y < 24; ++y)
+        for (int x = 8; x < 24; ++x)
+            WPut(sheet, 9, x, y, 250, 206, 72, 255);
+    fill(10, 240, 228, 200);
+    fill(11, 200, 96, 62);
+    fill(12, 102, 62, 36);
+    for (int x = 0; x < kWTile; ++x) {
+        const int line_up = kWTile - 1 - x;
+        const int line_dn = x;
+        for (int y = 0; y < kWTile; ++y) {
+            if (y >= line_up) WPut(sheet, 13, x, y, y - line_up < 5 ? 104 : 152, y - line_up < 5 ? 186 : 104, y - line_up < 5 ? 74 : 64, 255);
+            if (y >= line_dn) WPut(sheet, 14, x, y, y - line_dn < 5 ? 104 : 152, y - line_dn < 5 ? 186 : 104, y - line_dn < 5 ? 74 : 64, 255);
         }
     }
+    for (int y = 22; y < kWTile; ++y)
+        for (int x = 4; x < kWTile - 4; ++x)
+            WPut(sheet, 15, x, y, 96, 174, 68, 255);
 }
 
-void SheetArt(std::uint8_t *sheet, int id,
-              const std::vector<std::string> &art,
-              const std::vector<Pix> &pal) {
-    const int sheet_w = kMSheetCols * kMTile;
-    std::uint8_t *tile = sheet + (static_cast<size_t>(id / kMSheetCols) * kMTile *
-                                      sheet_w +
-                                  static_cast<size_t>(id % kMSheetCols) * kMTile) *
-                                 4;
-    // stride is the full sheet width, not the tile width: tiles share rows,
-    // so advancing by 32 would bleed the art across neighbouring tiles.
-    BlitArt(tile, sheet_w, kMTile, kMTile, art, pal);
-}
-
-void SheetFill(std::uint8_t *sheet, int id,
-               std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-    for (int y = 0; y < kMTile; ++y)
-        for (int x = 0; x < kMTile; ++x)
-            MPut(sheet, id, x, y, r, g, b);
-}
-
-void PaintMarioSheet(std::uint8_t *sheet) {
-    // 1-2 ground: orange earth with brick-course mortar; the top tile gets a
-    // sunlit cap so the surface edge reads against the sky.
-    const auto ground = [&](int id, bool cap) {
-        SheetFill(sheet, id, 214, 128, 48);
-        for (int y = 0; y < kMTile; ++y) {
-            for (int x = 0; x < kMTile; ++x) {
-                const bool mortar = y == 6 || y == 17 || y == 28 ||
-                                    (y >= 7 && y <= 16 && x == 15) ||
-                                    (y >= 18 && y <= 27 && (x == 5 || x == 25));
-                if (mortar) MPut(sheet, id, x, y, 146, 72, 22);
-                if ((x + y * 3) % 11 == 0 && !mortar)
-                    MPut(sheet, id, x, y, 188, 104, 32);
-            }
-        }
-        if (cap) {
-            for (int x = 0; x < kMTile; ++x) {
-                MPut(sheet, id, x, 0, 255, 216, 134);
-                MPut(sheet, id, x, 1, 250, 192, 96);
-                for (int y = 2; y <= 4; ++y)
-                    MPut(sheet, id, x, y, 240, 172, 80);
-                MPut(sheet, id, x, 5, 226, 146, 60);
-            }
-            MPut(sheet, id, 3, 2, 255, 226, 158);
-            MPut(sheet, id, 20, 1, 255, 226, 158);
-            MPut(sheet, id, 27, 3, 255, 226, 158);
-        }
+/// Original 4-frame Valley Explorer walk strip (80x28) for slope_demo (s_player.png):
+/// straw explorer hat, teal tunic, golden scarf — zero red cap or blue overalls.
+void PaintExplorerStrip(std::uint8_t *px, int sheet_w, int h) {
+    const int fw = sheet_w / 4;
+    auto put = [&](int fx, int x, int y, std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
+        if (x < 0 || x >= fw || y < 0 || y >= h) return;
+        std::uint8_t *p = px + (static_cast<std::size_t>(y) * sheet_w + fx * fw + x) * 4;
+        p[0] = r; p[1] = g; p[2] = b; p[3] = a;
     };
-    ground(0, true);
-    ground(1, false);
-
-    // 3 brick: classic red block, two half-courses per cell
-    SheetFill(sheet, 2, 214, 82, 50);
-    for (int y = 0; y < kMTile; ++y) {
-        for (int x = 0; x < kMTile; ++x) {
-            const bool edge = x == 0 || x == kMTile - 1 || y == 0 || y == kMTile - 1;
-            const bool mortar = y == 15 ||
-                                (y >= 1 && y <= 14 && x == 15) ||
-                                (y >= 16 && y <= 30 && (x == 7 || x == 23));
-            if (edge || mortar) {
-                MPut(sheet, 2, x, y, 96, 32, 20);
-            } else if (y == 1 || y == 2 || y == 16 || y == 17 ||
-                       (x == 1 && y < 14)) {
-                MPut(sheet, 2, x, y, 246, 138, 92);
-            } else if (y == 13 || y == 14 || y == 29) {
-                MPut(sheet, 2, x, y, 178, 60, 36);
-            }
-        }
-    }
-
-    // 4 question / 5 used: riveted panels with frame and bevel
-    const auto panel = [&](int id, std::uint8_t br, std::uint8_t bg,
-                           std::uint8_t bb, std::uint8_t dr, std::uint8_t dg,
-                           std::uint8_t db, std::uint8_t lr, std::uint8_t lg,
-                           std::uint8_t lb) {
-        SheetFill(sheet, id, br, bg, bb);
-        for (int y = 0; y < kMTile; ++y) {
-            for (int x = 0; x < kMTile; ++x) {
-                if (x < 2 || x > 29 || y < 2 || y > 29)
-                    MPut(sheet, id, x, y, dr, dg, db);
-                else if (x == 2 || y == 2)
-                    MPut(sheet, id, x, y, lr, lg, lb);
-                else if (x == 29 || y == 29)
-                    MPut(sheet, id, x, y, static_cast<std::uint8_t>((dr + br) / 2),
-                         static_cast<std::uint8_t>((dg + bg) / 2),
-                         static_cast<std::uint8_t>((db + bb) / 2));
-            }
-        }
-        const int riv[4][2] = {{4, 4}, {27, 4}, {4, 27}, {27, 27}};
-        for (auto &p : riv) {
-            MPut(sheet, id, p[0], p[1], dr, dg, db);
-            MPut(sheet, id, p[0] - 1, p[1] - 1, lr, lg, lb);
-        }
+    auto rect = [&](int fx, int x0, int y0, int w, int rh, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        for (int y = y0; y < y0 + rh; ++y)
+            for (int x = x0; x < x0 + w; ++x)
+                put(fx, x, y, r, g, b, 255);
     };
-    panel(3, 244, 176, 36, 122, 66, 12, 255, 222, 96);
-    panel(4, 170, 104, 38, 104, 60, 16, 214, 150, 82);
-    static const char *const kQ[] = {
-        "..####..",
-        ".##..##.",
-        "##....##",
-        ".....##.",
-        "....##..",
-        "...##...",
-        "..##....",
-        "..#.....",
-        "..#.....",
-        "...##...",
-        "....#...",
-        "........",
-        "..####..",
-    };
-    std::vector<std::string> qart;
-    for (const char *r : kQ) {
-        std::string row(r);
-        row = std::string((32 - static_cast<int>(row.size())) / 2, '.') + row;
-        while (static_cast<int>(row.size()) < 32) row.push_back('.');
-        qart.push_back(row);
-    }
-    std::vector<std::string> qfinal(32, std::string(32, '.'));
-    for (int y = 0; y < static_cast<int>(qart.size()); ++y)
-        qfinal[y + 9] = qart[y];
-    SheetArt(sheet, 3, qfinal, {{'#', 112, 60, 12}});
-    for (int i = 0; i < 5; ++i) MPut(sheet, 3, 6 + i, 5 - i, 255, 230, 140);
-
-    // 6-9 pipes: dark outer edges, lit left stripe, body stays continuous
-    // across the two-tile seam.
-    const auto pipe_body = [&](int id, bool left) {
-        SheetFill(sheet, id, 40, 180, 76);
-        for (int y = 0; y < kMTile; ++y) {
-            if (left) {
-                MPut(sheet, id, 0, y, 14, 84, 34);
-                MPut(sheet, id, 1, y, 14, 84, 34);
-                MPut(sheet, id, 2, y, 132, 236, 144);
-                MPut(sheet, id, 3, y, 176, 248, 180);
-                MPut(sheet, id, 4, y, 120, 228, 136);
-            } else {
-                MPut(sheet, id, 30, y, 14, 84, 34);
-                MPut(sheet, id, 31, y, 14, 84, 34);
-                MPut(sheet, id, 27, y, 84, 212, 108);
-                MPut(sheet, id, 28, y, 104, 222, 120);
-                MPut(sheet, id, 29, y, 84, 212, 108);
-            }
-        }
-    };
-    pipe_body(5, true);
-    pipe_body(6, false);
-    pipe_body(7, true);
-    pipe_body(8, false);
-    // lip caps on the top pair (band spans the seam)
-    for (int y = 0; y <= 9; ++y) {
-        for (int x = 0; x < kMTile; ++x) {
-            if (y <= 1) {
-                MPut(sheet, 5, x, y, 14, 84, 34);
-                MPut(sheet, 6, x, y, 14, 84, 34);
-            } else if (y >= 8) {
-                MPut(sheet, 5, x, y, 16, 96, 40);
-                MPut(sheet, 6, x, y, 16, 96, 40);
-            } else if (x >= 2 && x <= 7) {
-                MPut(sheet, 5, x, y, 150, 240, 158);
-            } else if (x >= 24 && x <= 29) {
-                MPut(sheet, 6, x, y, 116, 230, 132);
-            }
-        }
-    }
-    MPut(sheet, 5, 2, 2, 186, 250, 190);
-    MPut(sheet, 6, 29, 2, 186, 250, 190);
-
-    // 10 coin (centered oval, transparent corners)
-    static const char *const kCoin[] = {
-        "....kkkkkk....",
-        "..kkllllllkk..",
-        ".kllllllllllk.",
-        "kllllllllllllk",
-        "kloolllllllllk",
-        "kloooolllllolk",
-        "klooooollllolk",
-        "kloooooolllolk",
-        "kloooooolllolk",
-        "klooooollllolk",
-        "kloooolllllolk",
-        "kloolllllllllk",
-        "kllllllllllllk",
-        ".kllllllllllk.",
-        "..kkllllllkk..",
-        "....kkkkkk....",
-    };
-    std::vector<std::string> cart;
-    for (const char *r : kCoin) {
-        std::string row(r);
-        const int pad = (32 - static_cast<int>(row.size())) / 2;
-        row = std::string(pad, '.') + row;
-        while (static_cast<int>(row.size()) < 32) row.push_back('.');
-        cart.push_back(row);
-    }
-    std::vector<std::string> coin_final(32, std::string(32, '.'));
-    for (int y = 0; y < static_cast<int>(cart.size()); ++y)
-        coin_final[y + 8] = cart[y];
-    SheetArt(sheet, 9, coin_final,
-             {{'k', 126, 74, 0},
-              {'l', 252, 202, 44},
-              {'o', 202, 134, 18}});
-    for (int y = 3; y <= 12; ++y) {
-        MPut(sheet, 9, 11, y + 8, 255, 240, 160);
-        MPut(sheet, 9, 12, y + 8, 255, 232, 138);
-    }
-
-    // 11 pole top: shaft runs through, ball sits at the tile bottom
-    for (int y = 0; y < kMTile; ++y) {
-        MPut(sheet, 10, 13, y, 16, 96, 40);
-        MPut(sheet, 10, 14, y, 150, 230, 160);
-        MPut(sheet, 10, 15, y, 96, 214, 120);
-        MPut(sheet, 10, 16, y, 64, 196, 96);
-        MPut(sheet, 10, 17, y, 40, 172, 76);
-        MPut(sheet, 10, 18, y, 16, 96, 40);
-    }
-    for (int y = 16; y < kMTile; ++y) {
-        for (int x = 0; x < kMTile; ++x) {
-            const int dx = x - 16, dy = y - 24;
-            const int d2 = dx * dx + dy * dy;
-            if (d2 <= 42) MPut(sheet, 10, x, y, 40, 172, 76);
-            if (d2 <= 24 && dx <= 1 && dy <= 0)
-                MPut(sheet, 10, x, y, 150, 232, 160);
-            if (d2 > 42 && d2 <= 56) MPut(sheet, 10, x, y, 14, 80, 34);
-        }
-    }
-    // 12 pole shaft
-    for (int y = 0; y < kMTile; ++y) {
-        MPut(sheet, 11, 13, y, 16, 96, 40);
-        MPut(sheet, 11, 14, y, 150, 230, 160);
-        MPut(sheet, 11, 15, y, 96, 214, 120);
-        MPut(sheet, 11, 16, y, 64, 196, 96);
-        MPut(sheet, 11, 17, y, 40, 172, 76);
-        MPut(sheet, 11, 18, y, 16, 96, 40);
-    }
-    // 13 flag pennant (apex against the pole on the right)
-    static const char *const kFlag[] = {
-        "gggggggggggggggggggk",
-        "ggggggggggggggggggok",
-        "kggggggggggggggggok.",
-        ".kkkkkkwkkkkkkggok..",
-        "..kgggggggggggok....",
-        "...kggggggwgggok....",
-        "....kggggggggok.....",
-        ".....kggggggok......",
-        "......kggggok.......",
-        ".......kggok........",
-        "........kok.........",
-    };
-    std::vector<std::string> fart;
-    for (const char *r : kFlag) fart.emplace_back(r);
-    SheetArt(sheet, 12, fart,
-             {{'k', 22, 96, 40}, {'g', 58, 200, 96}, {'w', 238, 246, 238}});
-
-    // 14 stone stair block: beveled gray slab
-    SheetFill(sheet, 13, 172, 172, 184);
-    for (int y = 0; y < kMTile; ++y) {
-        for (int x = 0; x < kMTile; ++x) {
-            if (x <= 1 || y <= 1) MPut(sheet, 13, x, y, 224, 224, 236);
-            if (x >= 30 || y >= 30) MPut(sheet, 13, x, y, 104, 104, 118);
-        }
-    }
-    for (int i = 0; i < 4; ++i) {
-        MPut(sheet, 13, 6 + i * 7, 8, 146, 146, 160);
-        MPut(sheet, 13, 9 + i * 7, 22, 146, 146, 160);
-        MPut(sheet, 13, 6 + i * 7, 7, 196, 196, 208);
-    }
-
-    // 15 goomba spawn marker: never rendered; debug-only magenta X
-    for (int i = 4; i < kMTile - 4; ++i) {
-        MPut(sheet, 14, i, i, 220, 60, 200, 200);
-        MPut(sheet, 14, i, kMTile - 1 - i, 220, 60, 200, 200);
-    }
-
-}
-
-// ---------------------------------------------------------------------------
-// character sprites (native resolution, transparent background)
-// ---------------------------------------------------------------------------
-void PaintArt(std::uint8_t *px, int w, int h,
-              const std::vector<std::string> &art, const std::vector<Pix> &pal) {
-    std::fill(px, px + static_cast<size_t>(w) * h * 4, 0);
-    BlitArt(px, w, w, h, art, pal);
-}
-
-void PaintMarioGoomba(std::uint8_t *px, int w, int h) {
-    // k outline, b body, d dark foot, h dome highlight, s skin, w eye white
-    static const char *const kG[] = {
-        "............................",
-        "............................",
-        ".........kkkkkk............",
-        ".......kkbbbbbbbk..........",
-        "......kbbbbhbbbbbk.........",
-        ".....kbbbbbbbbbbbk.........",
-        "....kbbbhhhhbbbbbbk........",
-        "...kbbbbbbbbbbbbbbbk.......",
-        "..kbbbbbbbbbbbbbbbbk.......",
-        "..kbbbbkkkbbbbkkkbbk.......",
-        ".kbbbbkwwwkbkwwwkbbbk......",
-        ".kbbbkkwwwkbbkwwwkkbbk.....",
-        ".kbbkwwbkkbbkkbwwkbbk......",
-        ".kbbwwbbwkbbkbkwbbwwbk.....",
-        ".kbwssswwkbbkwwsssswk......",
-        ".kbssssssssssssssssk.......",
-        ".kssssssssssssssssssk......",
-        "..kssssssssssssssssk.......",
-        "..kksssssssssssssskk.......",
-        "...kkkkkkkkkkkkkkkk........",
-        "............................",
-        "....kkkkkk...kkkkkk........",
-        "...kddddddk.kddddddk.......",
-        "..kdddddddd kddddddddk.....",
-        "..kddddddddd kddddddddk....",
-        ".kddddddddddkddddddddddk...",
-        ".kdddddddddddddddddddddk...",
-        "..kkkkkkkkkkkkkkkkkkkk.....",
-    };
-    std::vector<std::string> art;
-    for (const char *r : kG) art.emplace_back(r);
-    PaintArt(px, w, h, art,
-             {{'k', 64, 36, 16},
-              {'b', 158, 90, 34},
-              {'d', 78, 44, 18},
-              {'h', 200, 130, 66},
-              {'s', 236, 200, 152},
-              {'w', 248, 244, 232}});
-}
-
-void PaintMushroom(std::uint8_t *px, int w, int h) {
-    // k outline, R red, r dark red, w white spot, s stem, t eye slit
-    static const char *const kM[] = {
-        "........................",
-        ".........kkkk...........",
-        ".......kkRRRRkk.........",
-        "......kRRRRRRRRk........",
-        ".....kRwwwwRRRRRk.......",
-        "....kRwwwwwRRwwwwRk.....",
-        "...kRwwwwwRRwwwwwwRk....",
-        "...kRRRRRRRRRRRRRRk.....",
-        "..kRRRRRkRRRRkRRRRRk....",
-        "..kRRRRRkkwwkkRRRRRk....",
-        "..kRRRRRRkwwkRRRRRRk....",
-        "..kRRRRRkRRRRkRRRRRk....",
-        "..krrrrrrrrrrrrrrrrk....",
-        "...kkkkkkkkkkkkkkkk.....",
-        "....ksssssssssssk.......",
-        "....ksstkssskttsk.......",
-        "....ksttkksskkttsk......",
-        "....ksstkssskttsk.......",
-        "....ksssssssssssk.......",
-        "....ksssssssssssk.......",
-        ".....ksssssssssk........",
-        "......kkkkkkkkkk........",
-        "........................",
-        "........................",
-    };
-    std::vector<std::string> art;
-    for (const char *r : kM) art.emplace_back(r);
-    PaintArt(px, w, h, art,
-             {{'k', 168, 28, 24},
-              {'R', 226, 44, 32},
-              {'r', 178, 28, 24},
-              {'w', 250, 248, 240},
-              {'s', 248, 224, 176},
-              {'t', 34, 28, 20}});
-}
-
-void PaintMarioPlayer(std::uint8_t *px, int w, int h) {
-    // k outline, R red, S skin, H hair, B blue, b dark blue, Y button, W shoe
-    const std::vector<Pix> pal = {
-        {'k', 34, 26, 18}, {'R', 214, 44, 32},
-        {'S', 250, 196, 146}, {'H', 116, 64, 26},
-        {'B', 40, 88, 208}, {'b', 24, 52, 140},
-        {'Y', 244, 196, 40}, {'W', 122, 68, 28},
-    };
-    if (w == 20 && h == 28) {
-        static const char *const kS[] = {
-            "....................",
-            ".....RRRRRR.........",
-            "....RRRRRRRRR.......",
-            "...RRRRRRRRRRRR.....",
-            "..kRRRRRRRRRRRRRR...",
-            "..kHHHRRRRRRRRRRR...",
-            "..kHSHHSSSSSSSSS....",
-            "..kHSSSSkSSSSSSSS...",
-            "..kHSSSSSSSSSSSSSS..",
-            "..kHSSSSSSSSSSSSS...",
-            "..kHSSSSSSSSSSSSSS..",
-            "..kkkSSkkkkkkkkk....",
-            "...kkkkkkkkkkkkk....",
-            "....RRRRRRRRRR......",
-            "...SRRRRBRBRRRRS....",
-            "...SRRRRBYBRRRRS....",
-            "....BBBBBBBBBB......",
-            "....BBBBBBBBBB......",
-            "....BBBBBBBBBB......",
-            "....BBBBBBBBB.......",
-            ".....BBBBBBBB.......",
-            ".....BBbbBBB........",
-            ".....BB...BB........",
-            "....BBB...BBB.......",
-            "...WWWW...WWWW......",
-            "..WWWWWW.WWWWWW.....",
-            ".kWWWWWWkWWWWWWk....",
-            "..kkkkkk.kkkkkk.....",
-        };
-        std::vector<std::string> art;
-        for (const char *r : kS) art.emplace_back(r);
-        PaintArt(px, w, h, art, pal);
-        return;
-    }
-
-    // big: 24 x 44
-    static const char *const kB[] = {
-        "........................",
-        "........................",
-        ".......RRRRRRRR.........",
-        "......RRRRRRRRRRR.......",
-        ".....RRRRRRRRRRRRRR.....",
-        "....kRRRRRRRRRRRRRRR....",
-        "...kRRRRRRRRRRRRRRRRR...",
-        "...kHHHRRRRRRRRRRRRRR...",
-        "...kHSHHSSSSSSSSSS......",
-        "...kHSSSSkSSSSSSSSSS....",
-        "...kHSSSSSSSSSSSSSSSS...",
-        "...kHSSSSSSSSSSSSSSS....",
-        "...kHSSSSSSSSSSSSSSS....",
-        "...kHSSSSSSSSSSSSSS.....",
-        "...kkkSSkkkkkkkkkkk.....",
-        "....kkkkkkkkkkkkkkk.....",
-        ".....RRRRRRRRRRRR.......",
-        "....SRRRRRRRRRRRRS......",
-        "....SRRRRRRRRRRRRS......",
-        "...SRRRRBBBBRRRRRS......",
-        "...SRRRBBYBBBRRRS.......",
-        "....BBBBBBBBBBBB........",
-        "....BBBBBBBBBBBB........",
-        "....BBBBBBBBBBBB........",
-        "....BBBBBBBBBBBB........",
-        "....BBBBBBBBBBBB........",
-        "....BBBBBBBBBBBB........",
-        ".....BBBBBBBBBB.........",
-        ".....BBBBBBBBBB.........",
-        ".....BBBBBBBBBB.........",
-        ".....BBBBBBBBBB.........",
-        ".....BBBBBBBBBB.........",
-        ".....BBb....bBBB........",
-        ".....BB......BBB........",
-        ".....BB......BBB........",
-        "....BBB......BBBB.......",
-        "....BBB......BBBB.......",
-        "...WWWW......WWWWW......",
-        "..WWWWWW....WWWWWW......",
-        ".kWWWWWWk..kWWWWWWk.....",
-        ".kWWWWWWk..kWWWWWWk.....",
-        "..kkkkkkk..kkkkkkk......",
-        "........................",
-        "........................",
-    };
-    std::vector<std::string> art;
-    for (const char *r : kB) art.emplace_back(r);
-    PaintArt(px, w, h, art, pal);
-}
-
-// --- walk-cycle sprite sheets ----------------------------------------------
-// Only the standing pose is hand-painted (PaintMarioPlayer /
-// PaintMarioGoomba). The moving frames are derived by shifting the opaque
-// pixels of the two leg/foot halves, so the art stays a single source of
-// truth and the frames always line up pixel-perfectly.
-
-/// Erase every opaque pixel in columns [x0,x1) from row y0 down.
-void EraseLegRegion(std::vector<std::uint8_t> &frame,
-                    int W, int H, int x0, int x1, int y0) {
-    for (int y = y0; y < H; ++y) {
-        for (int x = x0; x < x1; ++x) {
-            frame[(static_cast<size_t>(y) * W + x) * 4 + 3] = 0;
-        }
-    }
-}
-
-/// Copy opaque pixels of base's columns [x0,x1) (from row y0) offset by
-/// (dx,dy) into frame. Pixels leaving the frame are clipped.
-void StampShiftedRegion(const std::vector<std::uint8_t> &base,
-                        std::vector<std::uint8_t> &frame,
-                        int W, int H, int x0, int x1, int y0, int dx, int dy) {
-    for (int y = y0; y < H; ++y) {
-        for (int x = x0; x < x1; ++x) {
-            const size_t si = (static_cast<size_t>(y) * W + x) * 4;
-            if (base[si + 3] == 0) continue;
-            const int nx = x + dx;
-            const int ny = y + dy;
-            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
-            const size_t di = (static_cast<size_t>(ny) * W + nx) * 4;
-            frame[di + 0] = base[si + 0];
-            frame[di + 1] = base[si + 1];
-            frame[di + 2] = base[si + 2];
-            frame[di + 3] = 255;
-        }
-    }
-}
-
-/// Horizontal 4-frame strip: 0 idle, 1/2 alternating strides, 3 airborne.
-/// small form is 80x28 (4 x 20), big form 96x44 (4 x 24).
-void PaintMarioPlayerSheet(std::uint8_t *px, int sheet_w, int h) {
-    const int W = sheet_w / 4;
-    std::vector<std::uint8_t> base(static_cast<size_t>(W) * h * 4, 0);
-    PaintMarioPlayer(base.data(), W, h);
-
-    // Split the legs down the middle gap; shifts below are in pixels.
-    const int split = (W == 24) ? 11 : 9;
-    const int y0 = (W == 24) ? 32 : 20;
-    struct Shift {
-        int lx, ly, rx, ry; // left half, right half
-    };
-    // front (right half, art faces right) swings forward +2; back lifts -1.
-    const Shift kFrames[4] = {
-        {0, 0, 0, 0},   // idle
-        {-2, -1, 2, 0}, // stride A: back foot lifts, front foot plants
-        {2, 0, -2, -1}, // stride B
-        {-1, -2, 2, -1} // airborne: back leg tucked, front leg extended
-    };
-
-    std::fill(px, px + static_cast<size_t>(sheet_w) * h * 4, 0);
+    const int leg_l[4] = {0, -2, 0, 2};
+    const int leg_r[4] = {0, 2, 0, -2};
+    const int bob[4] = {0, -1, 0, -1};
     for (int f = 0; f < 4; ++f) {
-        std::vector<std::uint8_t> frame = base;
-        if (f != 0) {
-            // Erase both halves before stamping either, so a foot swinging
-            // across the middle is not wiped by the other half's erase.
-            EraseLegRegion(frame, W, h, 0, split, y0);
-            EraseLegRegion(frame, W, h, split, W, y0);
-            // Back half first: a crossing front foot wins overlap pixels.
-            StampShiftedRegion(base, frame, W, h, split, W, y0,
-                               kFrames[f].rx, kFrames[f].ry);
-            StampShiftedRegion(base, frame, W, h, 0, split, y0,
-                               kFrames[f].lx, kFrames[f].ly);
-        }
-        for (int y = 0; y < h; ++y) {
-            std::memcpy(px + (static_cast<size_t>(y) * sheet_w + f * W) * 4,
-                        frame.data() + static_cast<size_t>(y) * W * 4,
-                        static_cast<size_t>(W) * 4);
-        }
+        const int by = bob[f];
+        rect(f, 3, 4 + by, 14, 2, 196, 152, 92);
+        rect(f, 5, 1 + by, 10, 3, 212, 170, 104);
+        rect(f, 5, 3 + by, 10, 1, 44, 156, 148);
+        rect(f, 6, 6 + by, 8, 6, 252, 214, 178);
+        rect(f, 5, 6 + by, 3, 4, 104, 68, 42);
+        put(f, 10, 8 + by, 42, 34, 30);
+        put(f, 13, 8 + by, 42, 34, 30);
+        rect(f, 5, 12 + by, 10, 2, 245, 194, 66);
+        rect(f, 2, 12 + by + (f % 2), 4, 2, 232, 176, 52);
+        rect(f, 5, 14 + by, 10, 7, 42, 164, 164);
+        rect(f, 5, 18 + by, 10, 2, 124, 78, 42);
+        rect(f, 6 + leg_l[f], 21, 3, 4, 96, 76, 60);
+        rect(f, 5 + leg_l[f], 25, 4, 3, 118, 68, 38);
+        rect(f, 11 + leg_r[f], 21, 3, 4, 96, 76, 60);
+        rect(f, 10 + leg_r[f], 25, 4, 3, 118, 68, 38);
     }
 }
 
-/// Horizontal 2-frame goomba strip (56x28): standing/waddle. Frame 1 lifts
-/// the rear foot one pixel — enough for a readable side-to-side waddle.
-void PaintMarioGoombaSheet(std::uint8_t *px, int sheet_w, int h) {
-    const int W = sheet_w / 2;
-    std::vector<std::uint8_t> base(static_cast<size_t>(W) * h * 4, 0);
-    PaintMarioGoomba(base.data(), W, h);
-
-    constexpr int kSplit = 12;
-    constexpr int kFeetTop = 22;
-
-    std::fill(px, px + static_cast<size_t>(sheet_w) * h * 4, 0);
-    for (int f = 0; f < 2; ++f) {
-        std::vector<std::uint8_t> frame = base;
-        if (f == 1) {
-            EraseLegRegion(frame, W, h, 0, kSplit, kFeetTop);
-            EraseLegRegion(frame, W, h, kSplit, W, kFeetTop);
-            StampShiftedRegion(base, frame, W, h, kSplit, W, kFeetTop, 1, 0);
-            StampShiftedRegion(base, frame, W, h, 0, kSplit, kFeetTop, -1, -1);
-        }
-        for (int y = 0; y < h; ++y) {
-            std::memcpy(px + (static_cast<size_t>(y) * sheet_w + f * W) * 4,
-                        frame.data() + static_cast<size_t>(y) * W * 4,
-                        static_cast<size_t>(W) * 4);
-        }
-    }
-}
-
-// `regen` forces the generated assets to be rewritten even when they already
-// exist on disk. They are written once and then reused, which keeps start-up
-// fast — but it also means an edit to the painters or the level layout below
-// has no effect until the stale file is deleted. Pass --regen-assets after
-// changing either.
-void EnsureMarioAssets(bool regen = false) {
+/// Generate assets/windmill.json (original 136x15 Windmill Trail course + spawns object layer).
+void EnsureWindmillAssets(bool regen = false) {
     const std::filesystem::path dir = "assets";
     std::error_code ec;
     std::filesystem::create_directory(dir, ec);
 
-    const std::filesystem::path sheet_path = dir / "m_tiles.png";
-    if (regen || !std::filesystem::exists(sheet_path)) {
+    const std::filesystem::path sheet_path = dir / "w_tiles.png";
+    if (!std::filesystem::exists(sheet_path)) {
         std::vector<std::uint8_t> sheet(
-            static_cast<size_t>(kMSheetCols * kMSheetRows) * kMTile * kMTile * 4, 0);
-        PaintMarioSheet(sheet.data());
-        stbi_write_png(sheet_path.string().c_str(), kMSheetCols * kMTile,
-                       kMSheetRows * kMTile, 4, sheet.data(),
-                       kMSheetCols * kMTile * 4);
+            static_cast<std::size_t>(kWSheetCols * kWSheetRows) * kWTile * kWTile * 4, 0);
+        PaintWindmillFallbackSheet(sheet.data());
+        stbi_write_png(sheet_path.string().c_str(), kWSheetCols * kWTile,
+                       kWSheetRows * kWTile, 4, sheet.data(),
+                       kWSheetCols * kWTile * 4);
     }
-    const auto sprite = [&](const char *name, int w, int h,
-                           void (*paint)(std::uint8_t *, int, int)) {
-        const auto p = dir / name;
-        if (!regen && std::filesystem::exists(p)) return;
-        std::vector<std::uint8_t> buf(static_cast<size_t>(w) * h * 4, 0);
-        paint(buf.data(), w, h);
-        stbi_write_png(p.string().c_str(), w, h, 4, buf.data(), w * 4);
-    };
-    sprite("m_goomba.png", 56, 28, PaintMarioGoombaSheet);
-    sprite("m_mushroom.png", 24, 24, PaintMushroom);
-    sprite("m_player_s.png", 80, 28, PaintMarioPlayerSheet);
-    sprite("m_player_b.png", 96, 44, PaintMarioPlayerSheet);
 
-    // ---- Level layout (112 x 15) -----------------------------------------
-    std::vector<std::uint32_t> gids(
-        static_cast<size_t>(kMCols) * kMRows, 0);
+    std::vector<std::uint32_t> gids(static_cast<std::size_t>(kWCols) * kWRows, 0);
     auto at = [&](int c, int r) -> std::uint32_t & {
-        return gids[static_cast<size_t>(r) * kMCols + c];
+        return gids[static_cast<std::size_t>(r) * kWCols + c];
     };
-    const auto is_gap = [&](int c) {
-        return (c >= 16 && c <= 17) || (c >= 74 && c <= 76);
-    };
-    for (int c = 0; c < kMCols; ++c) {
-        if (!is_gap(c)) {
-            at(c, 13) = kMGroundTop;
-            at(c, 14) = kMGroundFill;
+
+    for (int c = 0; c < kWCols; ++c) {
+        const bool creek = (c >= 42 && c <= 43) || (c >= 73 && c <= 74);
+        if (!creek) {
+            at(c, 13) = kWGrass;
+            at(c, 14) = kWDirt;
         }
     }
-    // boundaries are open (no side walls in SMB)
+    for (int c : {4, 7, 16, 27, 46, 65, 70, 94, 116, 120}) {
+        at(c, 12) = kWFlower;
+    }
 
-    // First ? block (coin), classic lone block
-    at(14, 9) = kMQuestion;
-    // brick/question cluster: brick ?(mushroom) brick ? brick
-    at(20, 9) = kMBrick;
-    at(21, 9) = kMQuestion; // mushroom block
-    at(22, 9) = kMBrick;
-    at(23, 9) = kMQuestion; // coin block
-    at(24, 9) = kMBrick;
-    // high brick row with coins on top row later
-    at(21, 5) = kMBrick;
-    at(22, 5) = kMCoin;
-    at(23, 5) = kMBrick;
-    // post-pipe question blocks
-    at(44, 9) = kMQuestion;
-    at(45, 9) = kMBrick;
-    at(62, 5) = kMBrick;
-    at(63, 5) = kMQuestion;
-    at(64, 5) = kMBrick;
-    at(63, 9) = kMQuestion;
+    // Zone 1 (cols 0..28): Sunlit Meadow Trail
+    at(10, 9) = kWCrate;
+    at(11, 9) = kWChest;
+    at(12, 9) = kWCrate;
+    at(13, 9) = kWCrate;
+    for (int c = 15; c <= 20; ++c) at(c, 9) = kWBridge;
+    for (int c = 16; c <= 19; ++c) at(c, 7) = kWEmblem;
 
-    // pipes: two-cell-wide bodies of increasing height
-    auto pipe = [&](int c, int top_row) {
-        at(c, top_row) = kMPipeTL;
-        at(c + 1, top_row) = kMPipeTR;
-        for (int r = top_row + 1; r <= 12; ++r) {
-            at(c, r) = kMPipeBL;
-            at(c + 1, r) = kMPipeBR;
+    at(22, 12) = kWSlopeUp;
+    at(23, 11) = kWSlopeUp;
+    at(24, 11) = kWSlopeDown;
+    at(25, 12) = kWSlopeDown;
+    at(23, 12) = kWDirt;
+    at(24, 12) = kWDirt;
+
+    // Zone 2 (cols 29..64): Mossy Aqueduct & Dual Routes
+    at(32, 11) = kWBarrelTop;
+    at(32, 12) = kWBarrelBody;
+    at(38, 10) = kWBarrelTop;
+    at(38, 11) = kWBarrelBody;
+    at(38, 12) = kWBarrelBody;
+    at(41, 10) = kWEmblem;
+    at(42, 9) = kWEmblem;
+    at(43, 9) = kWEmblem;
+    at(44, 10) = kWEmblem;
+
+    for (int c = 46; c <= 53; ++c) at(c, 9) = kWBridge;
+    for (int c = 49; c <= 55; ++c) at(c, 6) = kWBridge;
+    for (int c = 50; c <= 54; ++c) at(c, 4) = kWEmblem;
+    at(57, 9) = kWCrate;
+    at(58, 9) = kWChest;
+    at(59, 9) = kWCrate;
+
+    // Zone 3 (cols 65..98): Windvane Checkpoint (col 68) & Terrace Climb
+    for (int c = 71; c <= 76; ++c) at(c, 9) = kWBridge;
+    at(73, 7) = kWEmblem;
+    at(74, 7) = kWEmblem;
+
+    at(79, 9) = kWCrate;
+    at(80, 9) = kWChest;
+    at(81, 9) = kWCrate;
+    for (int c = 84; c <= 91; ++c) at(c, 8) = kWBridge;
+    for (int c = 85; c <= 90; ++c) at(c, 6) = kWEmblem;
+    at(93, 11) = kWBarrelTop;
+    at(93, 12) = kWBarrelBody;
+
+    // Zone 4 (cols 99..135): Mill Hill Approach & Grand Windmill Plaza
+    for (int i = 0; i < 4; ++i) {
+        for (int r = 12 - i; r <= 12; ++r) {
+            at(102 + i, r) = kWStone;
         }
-    };
-    pipe(28, 11); // height 2
-    pipe(38, 10); // height 3
-    pipe(48, 9);  // height 4
-
-    // Loose coins arc over the second gap approach
-    if (at(55, 8) == 0) at(55, 8) = kMCoin;
-    if (at(56, 7) == 0) at(56, 7) = kMCoin;
-    if (at(57, 8) == 0) at(57, 8) = kMCoin;
-
-    // Goomba spawn points live in the "spawns" object layer below (Tiled
-    // point objects), not in the tile grid: the script sweeps them into
-    // EntityStore slots on every level reset.
-    static constexpr int kGoombaCols[] = {22, 40, 51, 53, 66, 84, 86};
-    constexpr int kGoombaRow = 12;
-
-    // staircase up (91..94) then down (96..99); col 95 stays flat
-    for (int i = 0; i < 4; ++i) {
-        for (int r = 12 - i; r <= 12; ++r)
-            at(91 + i, r) = kMStone;
     }
-    for (int i = 0; i < 4; ++i) {
-        for (int r = 12 - (3 - i); r <= 12; ++r)
-            at(96 + i, r) = kMStone;
-    }
+    for (int r = 9; r <= 12; ++r) at(106, r) = kWStone;
+    at(107, 9) = kWSlopeDown;
+    at(108, 10) = kWSlopeDown;
+    at(109, 11) = kWSlopeDown;
+    at(110, 12) = kWSlopeDown;
+    for (int r = 10; r <= 12; ++r) at(107, r) = kWDirt;
+    for (int r = 11; r <= 12; ++r) at(108, r) = kWDirt;
+    at(109, 12) = kWDirt;
 
-    // flagpole at col 102
-    at(102, 3) = kMPoleTop;
-    for (int r = 4; r <= 12; ++r)
-        at(102, r) = kMPole;
-    at(101, 4) = kMFlag;
+    at(117, 10) = kWEmblem;
+    at(118, 9) = kWEmblem;
+    at(119, 9) = kWEmblem;
+    at(120, 10) = kWEmblem;
 
-    // simple castle silhouette of stone beyond the pole
-    for (int c = 106; c <= 110; ++c)
-        at(c, 12) = kMStone;
-    for (int r = 9; r <= 12; ++r)
-        at(106, r) = kMStone;
-    for (int r = 9; r <= 12; ++r)
-        at(110, r) = kMStone;
-    for (int c = 107; c <= 109; ++c)
-        at(c, 11) = kMStone;
-    at(108, 9) = kMStone;
-    at(108, 10) = kMStone;
-
+    // Build Tiled JSON
     std::ostringstream json;
     json << "{\n"
          << "  \"orientation\": \"orthogonal\",\n"
-         << "  \"width\": " << kMCols << ", \"height\": " << kMRows << ",\n"
-         << "  \"tilewidth\": " << kMTile << ", \"tileheight\": " << kMTile << ",\n"
+         << "  \"width\": " << kWCols << ", \"height\": " << kWRows << ",\n"
+         << "  \"tilewidth\": " << kWTile << ", \"tileheight\": " << kWTile << ",\n"
          << "  \"tilesets\": [{\n"
-         << "    \"firstgid\": 1, \"name\": \"m_tiles\",\n"
-         << "    \"tilewidth\": " << kMTile << ", \"tileheight\": " << kMTile << ",\n"
-         << "    \"columns\": " << kMSheetCols
-         << ", \"tilecount\": " << kMSheetCols * kMSheetRows << ",\n"
-         << "    \"image\": \"m_tiles.png\",\n"
-         << "    \"imagewidth\": " << kMSheetCols * kMTile
-         << ", \"imageheight\": " << kMSheetRows * kMTile << ",\n"
+         << "    \"firstgid\": 1, \"name\": \"w_tiles\",\n"
+         << "    \"tilewidth\": " << kWTile << ", \"tileheight\": " << kWTile << ",\n"
+         << "    \"columns\": " << kWSheetCols
+         << ", \"tilecount\": " << kWSheetCols * kWSheetRows << ",\n"
+         << "    \"image\": \"w_tiles.png\",\n"
+         << "    \"imagewidth\": " << kWSheetCols * kWTile
+         << ", \"imageheight\": " << kWSheetRows * kWTile << ",\n"
          << "    \"tiles\": [\n"
          << "      {\"id\": 0, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 1, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
@@ -3915,45 +3372,58 @@ void EnsureMarioAssets(bool regen = false) {
          << "      {\"id\": 3, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 4, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 5, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
-         << "      {\"id\": 6, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 7, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 8, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
-         << "      {\"id\": 13, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]}\n"
+         << "      {\"id\": 13, \"properties\": [{\"name\": \"slope\", \"type\": \"string\", \"value\": \"up\"}, {\"name\": \"rise\", \"type\": \"int\", \"value\": 32}]},\n"
+         << "      {\"id\": 14, \"properties\": [{\"name\": \"slope\", \"type\": \"string\", \"value\": \"down\"}, {\"name\": \"rise\", \"type\": \"int\", \"value\": 32}]}\n"
          << "    ]\n"
          << "  }],\n"
          << "  \"layers\": [{\n"
          << "    \"name\": \"world\", \"type\": \"tilelayer\", \"visible\": true,\n"
          << "    \"opacity\": 1, \"data\": [";
     for (std::size_t i = 0; i < gids.size(); ++i) {
-        if (i % kMCols == 0) json << "\n      ";
-        json << gids[i] << (i + 1 == gids.size() ? "\n" : ", ");
+        if (i % kWCols == 0) json << "\n      ";
+        json << gids[i] << (i + 1 < gids.size() ? "," : "");
     }
-    json << "  ]}, {\n";
-    // Data-only object layer: point objects the Lua game sweeps into
-    // entities. Coordinates are world pixels; a point's x/y is the point.
-    json << "    \"name\": \"spawns\", \"type\": \"objectgroup\",\n"
-         << "    \"draworder\": \"topdown\", \"opacity\": 1, \"visible\": true,\n"
-         << "    \"objects\": [\n";
+    json << "\n    ]\n  }, {\n"
+         << "    \"name\": \"spawns\", \"type\": \"objectgroup\", \"visible\": true,\n"
+         << "    \"opacity\": 1, \"objects\": [\n";
+
+    struct SpawnDef { const char *name; const char *kind; int col; int row; int ox; int oy; };
+    static constexpr SpawnDef kSpawns[] = {
+        {"beetle", "enemy", 28, 12, 2, 4},
+        {"bramble", "enemy", 36, 12, 2, 4},
+        {"beetle", "enemy", 50, 12, 2, 4},
+        {"wisp", "enemy", 52, 6, 4, 4},
+        {"bramble", "enemy", 62, 12, 2, 4},
+        {"beetle", "enemy", 78, 12, 2, 4},
+        {"wisp", "enemy", 87, 6, 4, 4},
+        {"bramble", "enemy", 100, 12, 2, 4},
+        {"beetle", "enemy", 112, 12, 2, 4},
+    };
     int obj_id = 1;
-    for (int col : kGoombaCols) {
-        const int x = col * kMTile + 2;
-        const int y = kGoombaRow * kMTile + 4;
+    for (const SpawnDef &s : kSpawns) {
         json << "      {\"id\": " << obj_id++
-             << ", \"name\": \"goomba\", \"type\": \"enemy\","
-                " \"x\": " << x << ", \"y\": " << y
+             << ", \"name\": \"" << s.name << "\", \"type\": \"" << s.kind << "\","
+             << " \"x\": " << (s.col * kWTile + s.ox)
+             << ", \"y\": " << (s.row * kWTile + s.oy)
              << ", \"width\": 0, \"height\": 0, \"rotation\": 0,"
-                " \"visible\": true, \"point\": true},\n";
+             << " \"visible\": true, \"point\": true},\n";
     }
-    // Player spawn: feet position (2.5 tiles in, standing on the ground).
+    json << "      {\"id\": " << obj_id++
+         << ", \"name\": \"checkpoint\", \"type\": \"checkpoint\","
+         << " \"x\": " << (68 * kWTile + 16) << ", \"y\": " << (12 * kWTile)
+         << ", \"width\": 0, \"height\": 0, \"rotation\": 0,"
+         << " \"visible\": true, \"point\": true},\n";
     json << "      {\"id\": " << obj_id
          << ", \"name\": \"player_start\", \"type\": \"spawn\","
-            " \"x\": " << 2.5 * kMTile << ", \"y\": " << 13 * kMTile
+         << " \"x\": " << 2.5 * kWTile << ", \"y\": " << 13 * kWTile
          << ", \"width\": 0, \"height\": 0, \"rotation\": 0,"
-            " \"visible\": true, \"point\": true}\n";
+         << " \"visible\": true, \"point\": true}\n";
     json << "    ]\n"
          << "  }]\n}\n";
 
-    const std::filesystem::path level_path = dir / "mario.json";
+    const std::filesystem::path level_path = dir / "windmill.json";
     if (regen || !std::filesystem::exists(level_path)) {
         std::ofstream out(level_path, std::ios::binary);
         out << json.str();
@@ -3992,11 +3462,11 @@ constexpr std::uint32_t kSFill = 6;
 constexpr std::uint32_t kSFillDeep = 7;
 
 void PaintSlopeSheet(std::uint8_t *sheet) {
-    const int sw = kSlopeSheetCols * kMTile;
+    const int sw = kSlopeSheetCols * kWTile;
     const auto put = [&](int id, int x, int y, std::uint8_t r, std::uint8_t g,
                          std::uint8_t b, std::uint8_t a) {
-        const int ox = (id % kSlopeSheetCols) * kMTile;
-        const int oy = (id / kSlopeSheetCols) * kMTile;
+        const int ox = (id % kSlopeSheetCols) * kWTile;
+        const int oy = (id / kSlopeSheetCols) * kWTile;
         std::uint8_t *px = sheet + (static_cast<std::size_t>(oy + y) * sw + ox + x) * 4;
         px[0] = r;
         px[1] = g;
@@ -4004,8 +3474,8 @@ void PaintSlopeSheet(std::uint8_t *sheet) {
         px[3] = a;
     };
 
-    for (int x = 0; x < kMTile; ++x) {
-        for (int y = 0; y < kMTile; ++y) {
+    for (int x = 0; x < kWTile; ++x) {
+        for (int y = 0; y < kWTile; ++y) {
             // grass cap over dirt
             const bool cap = y < 6;
             const int d = (x + (cap ? 0 : 6)) % 16 < 2 ? 18 : 0;
@@ -4025,16 +3495,16 @@ void PaintSlopeSheet(std::uint8_t *sheet) {
     // hill reads as floating steps. A `rise=64` tile reuses this same cell —
     // Tilemap::Draw stretches the sprite over the rise so art and query agree.
     const auto wedge = [&](int id, bool rising) {
-        for (int x = 0; x < kMTile; ++x) {
+        for (int x = 0; x < kWTile; ++x) {
             const int line = rising
-                                 ? ((kMTile - 1) - (x * (kMTile - 1)) / (kMTile - 1))
-                                 : ((x * (kMTile - 1)) / (kMTile - 1));
-            for (int y = 0; y < kMTile; ++y) {
+                                 ? ((kWTile - 1) - (x * (kWTile - 1)) / (kWTile - 1))
+                                 : ((x * (kWTile - 1)) / (kWTile - 1));
+            for (int y = 0; y < kWTile; ++y) {
                 const int below = y - line;
                 if (below >= 0 && below <= 1) {
                     put(id, x, y, 255, 242, 192, 255);  // walkable lip
                 } else if (below > 1) {
-                    const int d = (below - 2) * 22 / kMTile;
+                    const int d = (below - 2) * 22 / kWTile;
                     put(id, x, y, static_cast<std::uint8_t>(150 - d),
                         static_cast<std::uint8_t>(104 - d),
                         static_cast<std::uint8_t>(58 - d), 255);
@@ -4054,8 +3524,8 @@ void PaintSlopeSheet(std::uint8_t *sheet) {
     // staircase again.
     for (int i = 0; i < 2; ++i) {
         const int id = kSFill + i;
-        for (int x = 0; x < kMTile; ++x) {
-            for (int y = 0; y < kMTile; ++y) {
+        for (int x = 0; x < kWTile; ++x) {
+            for (int y = 0; y < kWTile; ++y) {
                 const int grit = ((x * 7 + y * 13 + i * 5) % 11) == 0 ? 14 : 0;
                 const int base = i == 0 ? 150 : 132;
                 put(id, x, y, static_cast<std::uint8_t>(base - grit),
@@ -4074,20 +3544,20 @@ void EnsureSlopeAssets(bool regen) {
     const std::filesystem::path sheet_path = dir / "s_tiles.png";
     if (regen || !std::filesystem::exists(sheet_path)) {
         std::vector<std::uint8_t> sheet(
-            static_cast<std::size_t>(kSlopeSheetCols * kSlopeSheetRows) * kMTile * kMTile *
+            static_cast<std::size_t>(kSlopeSheetCols * kSlopeSheetRows) * kWTile * kWTile *
                 4,
             0);
         PaintSlopeSheet(sheet.data());
-        stbi_write_png(sheet_path.string().c_str(), kSlopeSheetCols * kMTile,
-                       kSlopeSheetRows * kMTile, 4, sheet.data(),
-                       kSlopeSheetCols * kMTile * 4);
+        stbi_write_png(sheet_path.string().c_str(), kSlopeSheetCols * kWTile,
+                       kSlopeSheetRows * kWTile, 4, sheet.data(),
+                       kSlopeSheetCols * kWTile * 4);
     }
     {
         const std::filesystem::path p = dir / "s_player.png";
         if (regen || !std::filesystem::exists(p)) {
-            // Same 4-frame walk strip as the small Mario form.
+            // Original 4-frame Valley Explorer walk strip.
             std::vector<std::uint8_t> buf(80 * 28 * 4, 0);
-            PaintMarioPlayerSheet(buf.data(), 80, 28);
+            PaintExplorerStrip(buf.data(), 80, 28);
             stbi_write_png(p.string().c_str(), 80, 28, 4, buf.data(), 80 * 4);
         }
     }
@@ -4172,15 +3642,15 @@ void EnsureSlopeAssets(bool regen) {
     json << "{\n"
          << "  \"orientation\": \"orthogonal\",\n"
          << "  \"width\": " << kSlopeCols << ", \"height\": " << kSlopeRows << ",\n"
-         << "  \"tilewidth\": " << kMTile << ", \"tileheight\": " << kMTile << ",\n"
+         << "  \"tilewidth\": " << kWTile << ", \"tileheight\": " << kWTile << ",\n"
          << "  \"tilesets\": [{\n"
          << "    \"firstgid\": 1, \"name\": \"s_tiles\",\n"
-         << "    \"tilewidth\": " << kMTile << ", \"tileheight\": " << kMTile << ",\n"
+         << "    \"tilewidth\": " << kWTile << ", \"tileheight\": " << kWTile << ",\n"
          << "    \"columns\": " << kSlopeSheetCols
          << ", \"tilecount\": " << kSlopeSheetCols * kSlopeSheetRows << ",\n"
          << "    \"image\": \"s_tiles.png\",\n"
-         << "    \"imagewidth\": " << kSlopeSheetCols * kMTile
-         << ", \"imageheight\": " << kSlopeSheetRows * kMTile << ",\n"
+         << "    \"imagewidth\": " << kSlopeSheetCols * kWTile
+         << ", \"imageheight\": " << kSlopeSheetRows * kWTile << ",\n"
          << "    \"tiles\": [\n"
          << "      {\"id\": 0, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
          << "      {\"id\": 1, \"properties\": [{\"name\": \"solid\", \"type\": \"bool\", \"value\": true}]},\n"
@@ -4539,7 +4009,7 @@ void AiRhythm(fake2d::Input &input, std::uint64_t frame, float w, float h) {
 /// and injects nothing.
 bool AiScriptDriven(std::string_view flag) {
     constexpr std::string_view kScriptDriven[] = {
-        "mario", "platformer", "contra", "beat-em-up", "shmup", "snooker",
+        "windmill", "platformer", "contra", "beat-em-up", "shmup", "snooker",
         "city", "rts", "vn",
     };
     for (std::string_view name : kScriptDriven) {

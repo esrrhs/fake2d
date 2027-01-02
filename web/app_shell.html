@@ -1216,7 +1216,7 @@ self.onmessage = async (ev) => {
     const touchProfiles = {
       platformer: { title: 'SNOWBOUND', actions: [['跳','space','primary'], ['冲刺','j','accent']], utility: [['重开','r'], touchBack] },
       duskward: { title: 'DUSKWARD', actions: [['跳','space','primary'], ['抓/推','j','accent'], ['跑','shift','secondary']], utility: [['重开','r'], touchBack] },
-      mario: { title: 'MARIO', actions: [['跳','space','primary'], ['跑/火','shift','accent']], utility: [touchBack] },
+      windmill: { title: 'WINDMILL', actions: [['跳','space','primary'], ['跑','shift','accent']], utility: [touchBack] },
       // Contra and the shooter use their existing, distinct gameplay bindings.
       contra: { title: 'CONTRA', actions: [['跳','space','primary'], ['射','j','accent']], utility: [touchBack] },
       shmup: { title: 'SHMUP', actions: [['射','space','primary'], ['炸弹','k','accent']], utility: [touchBack] },
@@ -1227,7 +1227,7 @@ self.onmessage = async (ev) => {
     function resolveTouchProfile(flag) {
       if (flag === 'app' && typeof appArgs !== 'undefined') {
         const scripts = {
-          platformer_demo: 'platformer', duskward_demo: 'duskward', mario: 'mario',
+          platformer_demo: 'platformer', duskward_demo: 'duskward', windmill: 'windmill',
           contra_demo: 'contra', shmup_demo: 'shmup', beat_em_up_demo: 'beat-em-up'
         };
         for (let i = 0; i + 1 < appArgs.length; i++) {
@@ -1401,7 +1401,7 @@ self.onmessage = async (ev) => {
         // Several demos do not implement Escape; the mobile Back button must
         // still return to the launcher.
         if (Object.prototype.hasOwnProperty.call(touchProfiles, currentFlag) &&
-            currentFlag !== 'mario' && currentFlag !== 'default') {
+            currentFlag !== 'windmill' && currentFlag !== 'default') {
           releaseTouchControls();
           launchDemo('launcher');
         }

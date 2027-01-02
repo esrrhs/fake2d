@@ -1,164 +1,140 @@
 {
-  "mario_smoke": [
+  "windmill_smoke": [
     {
       "kind": "expect",
-      "lo": 900112,
-      "hi": 900112,
-      "label": "mario: map loads 112 cols"
+      "lo": 100136,
+      "hi": 100136,
+      "label": "windmill: map loads 136 cols"
     },
     {
       "kind": "expect",
-      "lo": 900207,
-      "hi": 900207,
-      "label": "mario: 7 goombas read from spawns object layer"
+      "lo": 101009,
+      "hi": 101009,
+      "label": "windmill: 9 enemies read from spawns object layer"
     },
     {
       "kind": "expect",
-      "lo": 201001,
-      "hi": 201001,
-      "label": "mario: mode stays PLAY"
+      "lo": 201000,
+      "hi": 201000,
+      "label": "windmill: mode stays PLAY"
     },
     {
       "kind": "expect",
       "lo": 204080,
       "hi": 204080,
-      "label": "mario: idle player holds spawn px=80"
+      "label": "windmill: idle player holds spawn px=80"
     },
     {
       "kind": "forbid",
       "lo": 300010,
       "hi": 300010,
-      "label": "mario: no goomba death"
-    },
-    {
-      "kind": "forbid",
-      "lo": 300011,
-      "hi": 300011,
-      "label": "mario: no pit death"
-    },
-    {
-      "kind": "forbid",
-      "lo": 300012,
-      "hi": 300012,
-      "label": "mario: no timeout death"
+      "label": "windmill: no enemy death"
     }
   ],
-  "mario_death": [
+  "windmill_death": [
     {
       "kind": "expect",
-      "lo": 300004,
-      "hi": 300004,
-      "label": "mario: death sequence finished"
+      "lo": 300014,
+      "hi": 300014,
+      "label": "windmill: respawn after death"
     },
     {
       "kind": "expect",
-      "lo": 301002,
-      "hi": 301002,
-      "label": "mario: one life spent (lives=2)"
+      "lo": 202002,
+      "hi": 202002,
+      "label": "windmill: lives decremented to 2"
     }
   ],
-  "mario_win": [
+  "windmill_win": [
     {
       "kind": "expect",
-      "lo": 300005,
-      "hi": 300005,
-      "label": "mario: pole touch starts win"
-    },
-    {
-      "kind": "expect",
-      "lo": 300021,
-      "hi": 300021,
-      "label": "mario: slide reaches ground"
+      "lo": 300020,
+      "hi": 300020,
+      "label": "windmill: victory triggered"
     },
     {
       "kind": "expect",
       "lo": 300022,
       "hi": 300022,
-      "label": "mario: walk reaches castle -> clear"
+      "label": "windmill: level clear reached"
     },
     {
-      "kind": "expect_range",
-      "lo": 300023,
-      "hi": 304000,
-      "label": "mario: time bonus banked"
+      "kind": "expect",
+      "lo": 201003,
+      "hi": 201003,
+      "label": "windmill: mode is CLEAR"
     }
   ],
-  "mario_die3": [
+  "windmill_die3": [
     {
       "kind": "expect",
-      "lo": 301000,
-      "hi": 301000,
-      "label": "mario: third death reaches GAME OVER"
+      "lo": 300015,
+      "hi": 300015,
+      "label": "windmill: gameover after 3 deaths"
     },
     {
       "kind": "expect",
       "lo": 840000,
       "hi": 840000,
-      "label": "mario: reopen restores lives/score/tiles/goombas"
+      "label": "windmill: full reset restores lives/score/enemies/chests"
     }
   ],
-  "mario_phys": [
+  "windmill_phys": [
     {
-      "kind": "expect_range",
-      "lo": 820000,
-      "hi": 820999,
-      "label": "mario PHYS: walk plateau ~150"
+      "kind": "expect",
+      "lo": 810001,
+      "hi": 810001,
+      "label": "windmill: jump arc lifts player above ground"
     },
     {
-      "kind": "expect_range",
-      "lo": 821000,
-      "hi": 821999,
-      "label": "mario PHYS: full-hop apex ~130px"
+      "kind": "expect",
+      "lo": 810002,
+      "hi": 810002,
+      "label": "windmill: run crosses meadow cleanly"
     },
     {
-      "kind": "expect_range",
-      "lo": 822000,
-      "hi": 822999,
-      "label": "mario PHYS: run plateau ~235"
+      "kind": "expect",
+      "lo": 810003,
+      "hi": 810003,
+      "label": "windmill: lands back on ground"
     }
   ],
-  "mario_blocks": [
+  "windmill_blocks": [
     {
       "kind": "expect",
-      "lo": 830001,
-      "hi": 830001,
-      "label": "mario BLOCKS: ? block becomes USED"
+      "lo": 510011,
+      "hi": 510011,
+      "label": "windmill: rune chest spawns wind feather"
     },
     {
       "kind": "expect",
-      "lo": 830002,
-      "hi": 830002,
-      "label": "mario BLOCKS: USED block does not retrigger"
+      "lo": 530000,
+      "hi": 530000,
+      "label": "windmill: player collects wind feather power-up"
     },
     {
       "kind": "expect",
-      "lo": 830003,
-      "hi": 830003,
-      "label": "mario BLOCKS: mid block spawns mushroom"
+      "lo": 520012,
+      "hi": 520012,
+      "label": "windmill: powered player shatters timber crate"
     },
     {
       "kind": "expect",
-      "lo": 830004,
-      "hi": 830004,
-      "label": "mario BLOCKS: mushroom grows player"
+      "lo": 820001,
+      "hi": 820001,
+      "label": "windmill: chest becomes spent"
     },
     {
       "kind": "expect",
-      "lo": 830007,
-      "hi": 830007,
-      "label": "mario BLOCKS: bonk kills goomba above"
+      "lo": 820002,
+      "hi": 820002,
+      "label": "windmill: player is wind-powered"
     },
     {
       "kind": "expect",
-      "lo": 830005,
-      "hi": 830005,
-      "label": "mario BLOCKS: big form breaks brick"
-    },
-    {
-      "kind": "expect_range",
-      "lo": 830006,
-      "hi": 830106,
-      "label": "mario BLOCKS: bump offset anim played"
+      "lo": 820003,
+      "hi": 820003,
+      "label": "windmill: shattered crate tile cleared"
     }
   ],
   "slope_smoke": [

@@ -51,7 +51,7 @@ fi
 # --- generated demo assets ---------------------------------------------------
 assets_complete() {
     local f
-    for f in mario.json platformer.json slope.json path.json music.wav white.png lang/en.tsv vn/bg/gate.png; do
+    for f in windmill.json platformer.json slope.json path.json music.wav white.png lang/en.tsv vn/bg/gate.png; do
         [ -s "assets/$f" ] || return 1
     done
 }

@@ -14,7 +14,7 @@
 -- "cannot jump" regression) can be verified without a human at the keyboard.
 --
 -- Two rules decide whether a hill is walkable, and both were learned the hard
--- way by the first slope terrain that shipped in the mario demo:
+-- way by the first slope terrain that shipped in the Windmill Trail demo:
 --
 --   1. A ramp cell carries `slope` and nothing else, and the dirt packed under
 --      it is decorative — no `solid`. A solid cell under the ramp is what
