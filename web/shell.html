@@ -403,7 +403,7 @@
   </div>
 
   <footer>
-    <span>键盘 / 鼠标 / 触屏操作 · 在 launcher 中选择 Demo · 链接可分享：<code>?demo=mario</code></span>
+    <span>键盘 / 鼠标 / 触屏操作 · 在 launcher 中选择 Demo · 链接可分享：<code>?demo=windmill</code></span>
     <span id="audio-hint">点击画面启用声音</span>
   </footer>
   <div id="console"></div>
@@ -598,7 +598,7 @@ self.onmessage = async (ev) => {
     const stage = document.getElementById('stage');
     const canvas = document.getElementById('canvas');
 
-    const DEMOS = ["launcher","breakout","slingshot","duskward","platformer","mario","beat-em-up","shmup",
+    const DEMOS = ["launcher","breakout","slingshot","duskward","platformer","windmill","beat-em-up","shmup",
       "snooker","contra","city","rts","vn","skeleton","skeleton-mesh","skeleton-light","light","stack",
       "scene","slope","path","map","tile","rt","ui","ui2","ui-layout","ui-features","ui-variable",
       "ui-stress","ui3","fog","post","fx","audio","spatial","text","live2d"];
@@ -629,11 +629,11 @@ self.onmessage = async (ev) => {
       setTimeout(() => { loading.style.display = 'none'; }, 400);
     }
 
-    // Command-line arguments from the URL: ?demo=mario, ?args=--interp
+    // Command-line arguments from the URL: ?demo=windmill, ?args=--interp
     const params = new URLSearchParams(location.search);
     const urlArgs = [];
     const rawDemo = params.get('demo');
-    const demoParam = rawDemo === 'limbo' ? 'duskward' : rawDemo;
+    const demoParam = rawDemo === 'limbo' ? 'duskward' : (rawDemo === 'mario' ? 'windmill' : rawDemo);
     if (demoParam && demoParam !== 'launcher') urlArgs.push('--' + demoParam + '-demo');
     if (params.get('args')) urlArgs.push(...params.get('args').split(/\s+/).filter(Boolean));
 
@@ -1346,7 +1346,7 @@ self.onmessage = async (ev) => {
     const touchProfiles = {
       platformer: { title: 'SNOWBOUND', actions: [['跳','space','primary'], ['冲刺','j','accent']], utility: [['重开','r'], touchBack] },
       duskward: { title: 'DUSKWARD', actions: [['跳','space','primary'], ['抓/推','j','accent'], ['跑','shift','secondary']], utility: [['重开','r'], touchBack] },
-      mario: { title: 'MARIO', actions: [['跳','space','primary'], ['跑/火','shift','accent']], utility: [touchBack] },
+      windmill: { title: 'WINDMILL', actions: [['跳','space','primary'], ['跑','shift','accent']], utility: [touchBack] },
       // Contra and the shooter use their existing, distinct gameplay bindings.
       contra: { title: 'CONTRA', actions: [['跳','space','primary'], ['射','j','accent']], utility: [touchBack] },
       shmup: { title: 'SHMUP', actions: [['射','space','primary'], ['炸弹','k','accent']], utility: [touchBack] },
@@ -1357,7 +1357,7 @@ self.onmessage = async (ev) => {
     function resolveTouchProfile(flag) {
       if (flag === 'app' && typeof appArgs !== 'undefined') {
         const scripts = {
-          platformer_demo: 'platformer', duskward_demo: 'duskward', mario: 'mario',
+          platformer_demo: 'platformer', duskward_demo: 'duskward', windmill: 'windmill',
           contra_demo: 'contra', shmup_demo: 'shmup', beat_em_up_demo: 'beat-em-up'
         };
         for (let i = 0; i + 1 < appArgs.length; i++) {
@@ -1531,7 +1531,7 @@ self.onmessage = async (ev) => {
         // Several demos do not implement Escape; the mobile Back button must
         // still return to the launcher.
         if (Object.prototype.hasOwnProperty.call(touchProfiles, currentFlag) &&
-            currentFlag !== 'mario' && currentFlag !== 'default') {
+            currentFlag !== 'windmill' && currentFlag !== 'default') {
           releaseTouchControls();
           launchDemo('launcher');
         }

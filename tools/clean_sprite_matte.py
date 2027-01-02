@@ -13,7 +13,7 @@ isolated dots survive, since a sprite is one blob.
 
 Rewrites each file in place; git holds the original.
 
-Only safe on art whose subject is opaque. assets/art/goal_flag.png is not: the
+Only safe on art whose subject is opaque. semi-transparent glow art is not: the
 flag and its pole are themselves painted at alpha 44, inside the wash's own
 alpha range, so the key erases the subject along with the background. That one
 needs redrawing, not keying.

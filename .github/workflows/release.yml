@@ -154,7 +154,7 @@ jobs:
           # letting the demos fill gaps in at first run.
           export LD_LIBRARY_PATH="$FLINSTALL/lib:${LD_LIBRARY_PATH:-}"
           ./build/bin/fake2d_hello --generate-assets
-          for f in assets/mario.json assets/platformer.json assets/slope.json \
+          for f in assets/windmill.json assets/platformer.json assets/slope.json \
                    assets/white.png assets/vn/bg/gate.png assets/lang/en.tsv; do
             test -s "$f"
           done
@@ -324,7 +324,7 @@ jobs:
         run: |
           set -eux
           tar -C assets -xzf "$RUNNER_TEMP/assets.tar.gz"
-          test -s assets/mario.json
+          test -s assets/windmill.json
           test -s assets/vn/bg/gate.png
 
       - name: (linux) stage self-contained package
@@ -447,7 +447,7 @@ jobs:
         run: |
           set -eu
           tar -C assets -xzf "$RUNNER_TEMP/assets.tar.gz"
-          test -s assets/mario.json && test -s assets/vn/bg/gate.png
+          test -s assets/windmill.json && test -s assets/vn/bg/gate.png
 
       - name: Build and stage web package
         env:

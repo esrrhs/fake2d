@@ -870,7 +870,7 @@ camera_smoothing(10.0)
 camera_set_bounds(0.0, 0.0, map_w, map_h)
 camera_follow(player_cx, player_cy)
 
--- SMB 1-1 style scroll: never scrolls back, snaps instantly:
+-- Forward-only side-scroll lock: never scrolls back, snaps instantly:
 camera_forward_only(true)
 camera_smoothing(0.0)
 camera_set_bounds(0.0, 0.0, map_w, map_h)
@@ -935,12 +935,12 @@ format version 1). Unknown versions are rejected on load.
 
 ```bash
 # Capture whatever the device / `--ai` overlay produced for N frames:
-./build/bin/fake2d_hello --headless --ai --mario-demo --frames 120 \
-    --record /tmp/mario_attract.f2ir
+./build/bin/fake2d_hello --headless --ai --windmill-demo --frames 120 \
+    --record /tmp/windmill_attract.f2ir
 
 # Drive the same demo from the fixture (device poll skipped):
-./build/bin/fake2d_hello --headless --mario-demo --frames 120 \
-    --replay /tmp/mario_attract.f2ir
+./build/bin/fake2d_hello --headless --windmill-demo --frames 120 \
+    --replay /tmp/windmill_attract.f2ir
 
 # Self-test: synthetic record → save → load → identical reads + hash
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.replay
@@ -959,7 +959,7 @@ the same input stream **and** seed produce a matching digest:
 
 ```bash
 # Pin the splitmix64 stream at Init (scripts may still call rng_seed later):
-./build/bin/fake2d_hello --headless --ai --mario-demo --frames 120     --rng-seed 0xC0FFEE --record /tmp/mario.f2ir
+./build/bin/fake2d_hello --headless --ai --windmill-demo --frames 120     --rng-seed 0xC0FFEE --record /tmp/windmill.f2ir
 
 # Self-test: two identically seeded synthetic sessions → matching hashes
 ./build/bin/fake2d_engine_tests --gtest_filter=EngineContracts.determinism
@@ -1281,7 +1281,7 @@ anim_draw_flip(hero, px, py, fw, fh, facing < 0, false)
 
 Animations live in a fixed C++ pool (like `ent_*`), so they survive the
 per-frame Lua arena reset; pair every `anim_create` with an `anim_destroy`
-when the owner despawns. The mario demo stores the goomba's anim id in
+when the owner despawns. The windmill demo stores enemy state in
 entity number slot 7 and destroys both together.
 
 ### Tilemap
@@ -1472,7 +1472,7 @@ markup. Layers are identified by index (Tiled order) or by name:
 | `map_obj_prop_num(id, layer, i, name) -> f` | Int/float property (0.0 if missing/non-numeric). |
 | `map_obj_prop_str(id, layer, i, name) -> s` | String property; `file`/`color` properties are returned as strings (`""` if missing). |
 
-A typical spawn read at level boot — the mario demo reads its `"spawns"`
+A typical spawn read at level boot — the windmill demo reads its `"spawns"`
 layer exactly like this and parks the results in the entity store so level
 resets never rescan the map:
 
@@ -1483,8 +1483,8 @@ if layer >= 0 then
         local nm = map_obj_name(map_id, layer, i)
         local x = map_obj_x(map_id, layer, i)
         local y = map_obj_y(map_id, layer, i)
-        if nm == "goomba" then
-            spawn_goomba_at(x, y)
+        if nm == "beetle" then
+            spawn_enemy(E_BEETLE, x, y, -52.0, 0.0)
         elseif nm == "player_start" then
             player_start_x, player_start_y = x, y
         end
@@ -1797,7 +1797,7 @@ effects, render into a target and present it with `rt_present(id, shader)`
 instead of routing every sprite through the override.
 
 A worked example lives in `assets/flag_shimmer.{vert,frag}` and is used by
-`examples/hello/scripts/mario.lua` to make the goal pole shimmer: the fragment stage computes
+`examples/hello/scripts/windmill.lua` to make the goal pole shimmer: the fragment stage computes
 a wrapped distance to a band that travels along the quad diagonal, driven by
 `u_time` / `u_speed` / `u_width`, and re-tintable per level via `u_tint`.
 

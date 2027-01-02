@@ -129,8 +129,8 @@ def parse_native_api(bindings: Path):
 
 # ------------------------------------------------------------------- prelude
 
-def build_prelude(mario_grid, plat_grid, slope_grid, object_section):
-    mw, mh, mg = mario_grid
+def build_prelude(windmill_grid, plat_grid, slope_grid, object_section):
+    mw, mh, mg = windmill_grid
     pw, ph, pg = plat_grid
     sw, sh, sg = slope_grid
 
@@ -214,7 +214,7 @@ local function fix_load_grid(s, c, r)
 end
 
 function map_load(path)
-    if path == "assets/mario.json" then
+    if path == "assets/windmill.json" then
         fix_load_grid(fix_tget(fix_grids, 1.0), {mw}, {mh})
         fix_load_objs(1)
     elseif path == "assets/platformer.json" then
@@ -649,7 +649,7 @@ TAIL = '''-- AUTO-GENERATED driver tail. Scenario selected by FIX_SCENARIO.
 local FSX = get_global_obj("fixtures")
 
 -- Split into helpers so no single function grows near the interpreter's
--- 255-register ceiling (mario.lua's own step is already close to it).
+-- 255-register ceiling (windmill.lua's own step is already close to it).
 local function fix_run_frames()
     local i = 0
     while i < FSX.frames do
@@ -707,14 +707,14 @@ def write_fixtures(repo: Path, out: Path):
     api = parse_native_api(repo / "src" / "script" / "script_bindings.cpp")
 
     map_metas = [
-        load_map_meta(repo, "mario.json"),
+        load_map_meta(repo, "windmill.json"),
         load_map_meta(repo, "platformer.json"),
         load_map_meta(repo, "slope.json"),
     ]
     object_section = build_object_loaders(map_metas)
 
     prelude = to_object_state(build_prelude(
-        load_grid(repo, "mario.json"),
+        load_grid(repo, "windmill.json"),
         load_grid(repo, "platformer.json"),
         load_grid(repo, "slope.json"),
         object_section,

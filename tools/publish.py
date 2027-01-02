@@ -122,7 +122,7 @@ def find_emscripten() -> Path | None:
 
 
 def ensure_assets(native: Path | None) -> None:
-    required = ["mario.json", "platformer.json", "slope.json", "path.json", "music.wav", "white.png",
+    required = ["windmill.json", "platformer.json", "slope.json", "path.json", "music.wav", "white.png",
                 "lang/en.tsv", "vn/bg/gate.png"]
     missing = [f for f in required if not (ROOT / "assets" / f).is_file()]
     if not missing:

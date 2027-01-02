@@ -10,7 +10,7 @@
 #       -DFAKE2D_FAKELUA_SOURCE_DIR=/path/to/fakelua -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build-web --target fake2d_hello_web -j
 #   python3 -m http.server 8123 -d build-web/web
-#   open http://127.0.0.1:8123/fake2d_hello.html[?demo=mario]
+#   open http://127.0.0.1:8123/fake2d_hello.html[?demo=windmill]
 
 # The demo asset tree must be complete: generated maps/sheets/clips are made by
 # a native fake2d_hello --generate-assets run (generated files are not in git).

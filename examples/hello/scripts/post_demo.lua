@@ -14,7 +14,7 @@
 -- A minimap is baked once with map_draw_scaled (parallax-free, whole map at
 -- a uniform scale) and blitted every frame under a viewport rectangle.
 --
--- The level is assets/mario.json when it has been generated (--mario-demo
+-- The level is assets/windmill.json when it has been generated (--windmill-demo
 -- writes it); without it the demo falls back to a procedural skyline, so the
 -- post pass itself is always demonstrated.
 --
@@ -117,7 +117,7 @@ local function init()
     S.scene_rt = rt_create(SCREEN_W, SCREEN_H)
     S.mini_rt = rt_create(320, 100)
     S.fx = shader_load("assets/post_grade.vert", "assets/post_grade.frag")
-    S.map_id = map_load("assets/mario.json")
+    S.map_id = map_load("assets/windmill.json")
     if S.map_id > 0 then
         S.world_w = map_cols(S.map_id) * map_tilew(S.map_id) + 0.0
         S.world_h = map_rows(S.map_id) * map_tileh(S.map_id) + 0.0
@@ -264,7 +264,7 @@ local function update_body(dt)
     draw_quad(28, 464, 632, 60, 0.04, 0.06, 0.11, 0.88)
     local where = "world: procedural skyline"
     if S.map_id > 0 then
-        where = "world: assets/mario.json (" .. istr(map_cols(S.map_id)) .. "x"
+        where = "world: assets/windmill.json (" .. istr(map_cols(S.map_id)) .. "x"
                     .. istr(map_rows(S.map_id)) .. " tiles)"
     end
     draw_text(where, 40, 476, 0.65, 0.6, 0.7, 0.8, 1.0)

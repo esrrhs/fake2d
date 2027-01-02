@@ -44,13 +44,13 @@ from generate_fixtures import parse_native_api, write_fixtures  # noqa: E402
 
 # scenario: name, demo script, fixed-step frames, extra environment vars
 SCENARIOS = [
-    ("mario_smoke", "scripts/mario.lua", 200, {}),
-    ("mario_death", "scripts/mario.lua", 300, {"MARIO_TEST_DEATH": "60"}),
-    ("mario_win", "scripts/mario.lua", 360, {"MARIO_TEST_WIN": "60"}),
-    ("mario_die3", "scripts/mario.lua", 400,
-     {"MARIO_TEST_DIE3": "1", "MARIO_TEST_JUMP": "1"}),
-    ("mario_phys", "scripts/mario.lua", 600, {"MARIO_TEST_PHYS": "1"}),
-    ("mario_blocks", "scripts/mario.lua", 1800, {"MARIO_TEST_BLOCKS": "1"}),
+    ("windmill_smoke", "scripts/windmill.lua", 200, {}),
+    ("windmill_death", "scripts/windmill.lua", 300, {"WINDMILL_TEST_DEATH": "60"}),
+    ("windmill_win", "scripts/windmill.lua", 360, {"WINDMILL_TEST_WIN": "60"}),
+    ("windmill_die3", "scripts/windmill.lua", 400,
+     {"WINDMILL_TEST_DIE3": "1", "WINDMILL_TEST_JUMP": "1"}),
+    ("windmill_phys", "scripts/windmill.lua", 360, {"WINDMILL_TEST_PHYS": "1"}),
+    ("windmill_blocks", "scripts/windmill.lua", 320, {"WINDMILL_TEST_BLOCKS": "1"}),
     ("slope_smoke", "scripts/slope_demo.lua", 120, {}),
     ("platformer_smoke", "scripts/platformer_demo.lua", 120,
      {"FIX_AI": "1"}),
@@ -58,9 +58,9 @@ SCENARIOS = [
 
 # Script test hooks that must never leak between scenarios.
 TEST_ENV_VARS = [
-    "MARIO_TEST_DEATH", "MARIO_TEST_WIN", "MARIO_TEST_BIG",
-    "MARIO_TEST_RIGHT", "MARIO_TEST_JUMP", "MARIO_TEST_DIE3", "MARIO_TEST_TP",
-    "MARIO_TEST_MUSH", "MARIO_TEST_PHYS", "MARIO_TEST_BLOCKS",
+    "WINDMILL_TEST_DEATH", "WINDMILL_TEST_WIN",
+    "WINDMILL_TEST_JUMP", "WINDMILL_TEST_DIE3",
+    "WINDMILL_TEST_PHYS", "WINDMILL_TEST_BLOCKS",
     "SLOPE_TEST_RIGHT", "SLOPE_TEST_JUMP", "SLOPE_TEST_SURFACE",
     "FIX_AI",
 ]

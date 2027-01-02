@@ -14,7 +14,7 @@ def main():
     bindir=Path(sys.argv[2]).resolve() if len(sys.argv)>2 else ROOT/'build/bin'
     binary=bindir/('fake2d_hello.exe' if os.name=='nt' else 'fake2d_hello')
     tracked=subprocess.check_output(['git','-C',str(ROOT),'ls-files','--','assets'],text=True).splitlines()
-    generated='''assets/mario.json assets/platformer.json assets/slope.json assets/level.json assets/path.json assets/tiles.png assets/pf_tiles.png assets/_tile_anim.json assets/_tile_anim.png assets/ta_level.json assets/ta_sheet.png assets/white.png assets/ball.png assets/brick.png assets/paddle.png assets/coin.png assets/music.wav assets/lang/en.tsv assets/lang/zh.tsv'''.split()
+    generated='''assets/windmill.json assets/platformer.json assets/slope.json assets/level.json assets/path.json assets/tiles.png assets/pf_tiles.png assets/_tile_anim.json assets/_tile_anim.png assets/ta_level.json assets/ta_sheet.png assets/white.png assets/ball.png assets/brick.png assets/paddle.png assets/coin.png assets/music.wav assets/lang/en.tsv assets/lang/zh.tsv'''.split()
     jobs=[case('StagedPackage','AssetTreeAndLaunchers',binary,[],kind='package_static',stage=str(stage),required_files=tracked+generated)]
     launcher=next((stage/n for n in ['run.sh','run.command'] if os.access(stage/n,os.X_OK)),None)
     with tempfile.TemporaryDirectory(prefix='fake2d-verify-') as tmp:
@@ -38,7 +38,7 @@ def main():
             native('stress_seed42','fake2d_engine_tests',['--gtest_filter=Seeds/UIStress.states/Seed42'])
             native('ui_benchmark','fake2d_ui_benchmark',['--benchmark_filter=UI/'],['version=1.56.0','rich_batches_max='])
             native('art','fake2d_engine_tests',['--gtest_filter=EngineContracts.art'],['[art] PASS'])
-            for name,frames,shot in [('mario',180,None),('snooker',900,500),('contra',2500,1800)]:
+            for name,frames,shot in [('windmill',180,None),('snooker',900,500),('contra',2500,1800)]:
                 image=str(Path(tmp)/(name+'.png'));args=['--headless','--ai','--frames',str(frames),'--'+name+'-demo','--screenshot',image]
                 if shot is not None:args+=['--shot-frame',str(shot)]
                 args+=['--shot-min-colors','12'];demo(name,args,screenshot=image)

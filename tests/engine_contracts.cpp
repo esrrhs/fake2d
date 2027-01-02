@@ -2791,9 +2791,7 @@ int RunArtTest(fake2d::Engine &engine) {
     // The map-driven sheets stay at the assets/ root because the generated
     // Tiled JSON references them by name.
     static const char *const kRootSheets[] = {
-        "assets/m_tiles.png",   "assets/p_tiles.png", "assets/s_tiles.png",
-        "assets/m_goomba.png",  "assets/m_mushroom.png",
-        "assets/m_player_s.png", "assets/m_player_b.png",
+        "assets/w_tiles.png",   "assets/p_tiles.png", "assets/s_tiles.png",
         "assets/player.png",    "assets/s_player.png",
     };
 
@@ -7935,7 +7933,7 @@ int RunMapObjectTest(fake2d::Engine &engine) {
          "data": [0, 0, 0, 0, 0, 0, 0, 0]},
         {"name": "spawns", "type": "objectgroup", "visible": true,
          "draworder": "topdown", "objects": [
-          {"id": 1, "name": "goomba", "type": "enemy",
+          {"id": 1, "name": "beetle", "type": "enemy",
            "x": 18, "y": 36, "width": 0, "height": 0,
            "rotation": 0, "visible": true, "point": true,
            "properties": [
@@ -7973,27 +7971,27 @@ int RunMapObjectTest(fake2d::Engine &engine) {
     const auto *objs = map.ObjectsAt(1);
     check(objs != nullptr && objs->size() == 5, "five objects parsed");
     if (objs != nullptr && objs->size() == 5) {
-        const fake2d::MapObject &goomba = (*objs)[0];
-        check(goomba.id == 1 && goomba.name == "goomba" &&
-                  goomba.class_name == "enemy",
+        const fake2d::MapObject &beetle = (*objs)[0];
+        check(beetle.id == 1 && beetle.name == "beetle" &&
+                  beetle.class_name == "enemy",
               "object id/name/type");
-        check(near(goomba.x, 18.0f) && near(goomba.y, 36.0f), "object x/y");
-        check(goomba.shape == fake2d::MapObjectShape::Point, "point shape");
-        check(goomba.visible, "object defaults visible");
-        check(goomba.HasProperty("hp") && goomba.HasProperty("mood"),
+        check(near(beetle.x, 18.0f) && near(beetle.y, 36.0f), "object x/y");
+        check(beetle.shape == fake2d::MapObjectShape::Point, "point shape");
+        check(beetle.visible, "object defaults visible");
+        check(beetle.HasProperty("hp") && beetle.HasProperty("mood"),
               "has properties");
-        check(!goomba.HasProperty("nope"), "missing property");
-        check(goomba.PropBool("patrol"), "bool property");
-        check(near(static_cast<float>(goomba.PropNum("hp")), 3.0f), "int property");
-        check(near(static_cast<float>(goomba.PropNum("speed")), 42.5f),
+        check(!beetle.HasProperty("nope"), "missing property");
+        check(beetle.PropBool("patrol"), "bool property");
+        check(near(static_cast<float>(beetle.PropNum("hp")), 3.0f), "int property");
+        check(near(static_cast<float>(beetle.PropNum("speed")), 42.5f),
               "float property");
-        check(goomba.PropStr("mood") == "angry", "string property");
-        check(near(static_cast<float>(goomba.PropNum("nope", 7.0f)), 7.0f),
+        check(beetle.PropStr("mood") == "angry", "string property");
+        check(near(static_cast<float>(beetle.PropNum("nope", 7.0f)), 7.0f),
               "numeric default");
-        check(!goomba.PropBool("nope"), "bool default");
-        check(goomba.PropStr("nope").empty(), "string default");
+        check(!beetle.PropBool("nope"), "bool default");
+        check(beetle.PropStr("nope").empty(), "string default");
         // Type mismatch must yield the default, not the stored value.
-        check(near(static_cast<float>(goomba.PropNum("patrol", 9.0f)), 9.0f),
+        check(near(static_cast<float>(beetle.PropNum("patrol", 9.0f)), 9.0f),
               "typed access rejects kind mismatch");
 
         const fake2d::MapObject &zone = (*objs)[1];
@@ -8026,28 +8024,28 @@ int RunMapObjectTest(fake2d::Engine &engine) {
     check(!map.SolidAt(0, 0), "no solids from object layer");
     check(map.TileAt(0, 0) == 0, "tile accessor skips object layer");
 
-    // --- End to end: the host-generated mario level + spawns layer --------
-    EnsureMarioAssets(false);
-    fake2d::Tilemap mario;
-    check(mario.LoadFromFile("assets/mario.json", engine.GetResources()),
-          "generated mario.json loads");
-    int spawn_layer = mario.FindLayer("spawns");
-    check(spawn_layer >= 0 && mario.LayerTypeAt(static_cast<std::size_t>(spawn_layer)) == 2,
-          "mario.json has an object spawns layer");
-    const auto *spawns = spawn_layer >= 0 ? mario.ObjectsAt(spawn_layer) : nullptr;
-    int goombas = 0;
+    // --- End to end: the host-generated windmill level + spawns layer -----
+    EnsureWindmillAssets(false);
+    fake2d::Tilemap windmill;
+    check(windmill.LoadFromFile("assets/windmill.json", engine.GetResources()),
+          "generated windmill.json loads");
+    int spawn_layer = windmill.FindLayer("spawns");
+    check(spawn_layer >= 0 && windmill.LayerTypeAt(static_cast<std::size_t>(spawn_layer)) == 2,
+          "windmill.json has an object spawns layer");
+    const auto *spawns = spawn_layer >= 0 ? windmill.ObjectsAt(spawn_layer) : nullptr;
+    int enemies = 0;
     int starts = 0;
     if (spawns != nullptr) {
-        check(spawns->size() == 8, "spawns: 7 goombas + 1 player start");
+        check(spawns->size() == 11, "spawns: 9 enemies + 1 checkpoint + 1 player start");
         for (const fake2d::MapObject &obj : *spawns) {
-            if (obj.name == "goomba") {
-                ++goombas;
-                if (goombas == 1) {
-                    check(near(obj.x, 22 * 32 + 2) && near(obj.y, 12 * 32 + 4),
-                          "first goomba matches authored cell");
+            if (obj.class_name == "enemy") {
+                ++enemies;
+                if (enemies == 1) {
+                    check(near(obj.x, 28 * 32 + 2) && near(obj.y, 12 * 32 + 4),
+                          "first beetle matches authored cell");
                     check(obj.shape == fake2d::MapObjectShape::Point &&
-                              obj.class_name == "enemy",
-                          "goomba is an enemy point");
+                              obj.name == "beetle",
+                          "first enemy is a beetle point");
                 }
             } else if (obj.name == "player_start") {
                 ++starts;
@@ -8056,19 +8054,19 @@ int RunMapObjectTest(fake2d::Engine &engine) {
             }
         }
     }
-    check(goombas == 7, "seven goomba spawns");
+    check(enemies == 9, "nine enemy spawns");
     check(starts == 1, "one player start");
 
     // The old marker tile (gid 15) must no longer appear anywhere in the grid.
     bool marker_left = false;
-    for (int r = 0; r < mario.Rows(); ++r) {
-        for (int c = 0; c < mario.Cols(); ++c) {
-            if (mario.TileAt(c, r) == 15) {
+    for (int r = 0; r < windmill.Rows(); ++r) {
+        for (int c = 0; c < windmill.Cols(); ++c) {
+            if (windmill.TileAt(c, r) == 99) {
                 marker_left = true;
             }
         }
     }
-    check(!marker_left, "no goomba marker gid left in tile grid");
+    check(!marker_left, "no enemy marker gid left in tile grid");
 
     std::printf("[map-obj] %s: %d checks, %d failures\n",
                 failures == 0 ? "PASS" : "FAILED", checks, failures);
@@ -8539,20 +8537,20 @@ int RunLauncherTest() {
     // and an explicit backend choice has to cross it too — otherwise the child
     // quietly picks a different one than the player asked for.
     {
-        const std::vector<std::string> plain = DemoArgs("mario", 0, -1);
-        check(plain.size() == 1 && plain[0] == "--mario-demo",
+        const std::vector<std::string> plain = DemoArgs("windmill", 0, -1);
+        check(plain.size() == 1 && plain[0] == "--windmill-demo",
               "a child gets its demo flag and nothing else");
-        const std::vector<std::string> budgeted = DemoArgs("mario", 240, -1);
+        const std::vector<std::string> budgeted = DemoArgs("windmill", 240, -1);
         check(budgeted.size() == 3 && budgeted[1] == "--frames" &&
                   budgeted[2] == "240",
               "the frame budget is forwarded to the child");
-        const std::vector<std::string> forced = DemoArgs("mario", 0, 1);
+        const std::vector<std::string> forced = DemoArgs("windmill", 0, 1);
         check(forced.size() == 2 && forced[1] == "--jit",
               "an explicit --jit reaches the child");
-        const std::vector<std::string> interp = DemoArgs("mario", 0, 0);
+        const std::vector<std::string> interp = DemoArgs("windmill", 0, 0);
         check(interp.size() == 2 && interp[1] == "--interp",
               "an explicit --interp reaches the child");
-        const std::vector<std::string> attracted = DemoArgs("mario", 0, -1, true);
+        const std::vector<std::string> attracted = DemoArgs("windmill", 0, -1, true);
         check(attracted.size() == 2 && attracted[1] == "--ai",
               "the attract driver survives the handoff to the child");
         const fake2d::DemoInfo *child = nullptr;
