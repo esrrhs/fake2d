@@ -353,6 +353,90 @@ local function ground_check()
 end
 
 -- ---------------------------------------------------------------------------
+-- Stable camera: horizontal deadzone independent of facing, vertical anchor
+-- on the last platform. Only spawn/respawn cut directly to a new view.
+-- ---------------------------------------------------------------------------
+local function cam_clamp(x, y, vw, vh)
+    -- Existing level bounds include the scenery below the trail and the
+    -- summit area above y=0.
+    local min_x, max_x = -40.0, WORLD_W - vw
+    local min_y, max_y = -260.0, 500.0 - vh
+    if max_x < min_x then
+        x = (min_x + max_x) * 0.5
+    else
+        x = clampf(x, min_x, max_x)
+    end
+    if max_y < min_y then
+        y = (min_y + max_y) * 0.5
+    else
+        y = clampf(y, min_y, max_y)
+    end
+    return x, y
+end
+
+local function cam_target(vw, vh)
+    return cam_clamp(S.cam_focus_x - vw * 0.5,
+        S.cam_anchor_y - PH * 0.5 - 20.0 - vh * 0.5, vw, vh)
+end
+
+local function cam_reset()
+    local vw, vh = camera_viewport_w(), camera_viewport_h()
+    camera_set_bounds(-40.0, -260.0, WORLD_W + 40.0, 760.0)
+    S.cam_focus_x = S.px + PW * 0.5
+    S.cam_anchor_y = S.py + PH
+    S.cam_air = false
+    S.cam_x, S.cam_y = cam_target(vw, vh)
+    -- camera_snap takes the engine position (top-left), not the view centre.
+    camera_snap(S.cam_x, S.cam_y)
+end
+
+local function cam_damp(value, target, rate, dt)
+    if dt <= 0.0 then return value end
+    local d = target - value
+    local next_value = value + d * (1.0 - math.exp(-rate * dt))
+    if math.abs(target - next_value) < 0.01 then return target end
+    return next_value
+end
+
+local function cam_update(dt)
+    local vw, vh = camera_viewport_w(), camera_viewport_h()
+    camera_set_bounds(-40.0, -260.0, WORLD_W + 40.0, 760.0)
+    if S.cam_x == nil then cam_reset() end
+    if dt > 0.0 and S.dead <= 0.0 and S.shot == "" then
+        local cx = S.px + PW * 0.5
+        local feet = S.py + PH
+        if cx > S.cam_focus_x + 55.0 then
+            S.cam_focus_x = cx - 55.0
+        elseif cx < S.cam_focus_x - 55.0 then
+            S.cam_focus_x = cx + 55.0
+        end
+
+        if S.on_ground then
+            -- Ignore insignificant landing differences; accumulate against
+            -- the existing anchor so successive small steps still count.
+            if S.cam_air or math.abs(feet - S.cam_anchor_y) >= 20.0 then
+                S.cam_anchor_y = feet
+            end
+            S.cam_air = false
+        elseif feet < S.cam_anchor_y - 110.0 then
+            -- A full normal jump rises about 86px. Larger launches and
+            -- wall-jump climbs push the upper edge of the safe band.
+            S.cam_anchor_y = feet + 110.0
+            S.cam_air = true
+        elseif feet > S.cam_anchor_y + 100.0 then
+            S.cam_anchor_y = feet - 100.0
+            S.cam_air = true
+        end
+    end
+
+    local tx, ty = cam_target(vw, vh)
+    S.cam_x = cam_damp(S.cam_x, tx, 6.0, dt)
+    S.cam_y = cam_damp(S.cam_y, ty, 4.5, dt)
+    S.cam_x, S.cam_y = cam_clamp(S.cam_x, S.cam_y, vw, vh)
+    camera_snap(S.cam_x, S.cam_y)
+end
+
+-- ---------------------------------------------------------------------------
 -- lifecycle
 -- ---------------------------------------------------------------------------
 local function respawn()
@@ -380,7 +464,7 @@ local function respawn()
         S["cru_state" .. i] = 0.0
         S["cru_t" .. i] = 0.0
     end
-    camera_snap(S.px + PW * 0.5, S.py + PH * 0.5)
+    cam_reset()
 end
 
 local function full_restart()
@@ -408,7 +492,6 @@ local function kill_player()
     burst(S.px + PW * 0.5, S.py + PH * 0.5, 18, 190.0, 0.45, 3.0, 0.95, 0.45, 0.55, 200.0)
     burst(S.px + PW * 0.5, S.py + PH * 0.5, 10, 120.0, 0.4, 2.0, 0.85, 0.92, 1.0, 60.0)
     audio_play("death", 0.35)
-    camera_shake(0.35)
 end
 
 -- ---------------------------------------------------------------------------
@@ -538,7 +621,6 @@ local function start_dash(mx, my)
     S.vx = dx * DASH_SPEED
     S.vy = dy * DASH_SPEED
     time_hitstop(DASH_FREEZE)
-    camera_shake(0.22)
     audio_play("launch", 0.3)
     burst(S.px + PW * 0.5, S.py + PH * 0.5, 12, 150.0, 0.35, 2.5, 0.62, 0.92, 1.0, 0.0)
     add_afterimage(9.0)
@@ -817,7 +899,6 @@ local function update_objects(dt)
         S.win_t = 0.0
         audio_play("win", 0.45)
         burst(cx, cy - 10.0, 30, 180.0, 1.2, 3.0, 0.95, 0.97, 1.0, 120.0)
-        camera_shake(0.3)
     end
     if S.won > 0.0 then
         S.win_t = S.win_t + dt
@@ -1199,7 +1280,7 @@ local function apply_shot(mode)
         S.win_t = 0.5
         S.straw_count = 3.0
     end
-    camera_snap(S.px + PW * 0.5, S.py + PH * 0.5)
+    cam_reset()
 end
 
 -- ---------------------------------------------------------------------------
@@ -1347,16 +1428,9 @@ local function update_body(dt)
     update_hair(dt)
 
     local vw, vh = camera_viewport_w(), camera_viewport_h()
-    camera_smoothing(8.0)
-    camera_set_bounds(-40.0, -260.0, WORLD_W + 40.0, 760.0)
-    local look = S.facing * 40.0
-    camera_follow(S.px + PW * 0.5 + look, S.py + PH * 0.5 - 20.0)
-    local z = camera_zoom()
-    local left = camera_x() + vw * 0.5 - vw * 0.5 / z
-    local top = camera_y() + vh * 0.5 - vh * 0.5 / z
-    -- camera_x is top-left at zoom 1
-    left = camera_x()
-    top = camera_y()
+    cam_update(dt)
+    local left = camera_x()
+    local top = camera_y()
 
     draw_background(left, top, vw, vh)
     for i = 1, N_SOLIDS do
